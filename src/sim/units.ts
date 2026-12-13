@@ -1,7 +1,7 @@
 import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE, UNITS } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
-import { bodyFits } from './map';
+import { canOccupy } from './map';
 import { dist, edgeDistance } from './geometry';
 import { findPath } from './pathfinding';
 import type { Building, GameState, Unit, Vec } from './types';
@@ -90,7 +90,7 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
     nx = u.x + ((wp.x - u.x) / d) * step;
     ny = u.y + ((wp.y - u.y) / d) * step;
   }
-  if (!bodyFits(state, nx, ny, def.radius * 0.9)) {
+  if (!canOccupy(state, u.x, u.y, nx, ny, def.radius * 0.9)) {
     // Something new blocks the way (e.g. a building). Re-path soon.
     u.pathGoal = null;
     u.stuckTicks++;
@@ -214,11 +214,11 @@ export function separateUnits(state: GameState): void {
       const ay = a.y - ny * push * aHold;
       const bx = b.x + nx * push * bHold;
       const by = b.y + ny * push * bHold;
-      if (bodyFits(state, ax, ay, ra * 0.9)) {
+      if (canOccupy(state, a.x, a.y, ax, ay, ra * 0.9)) {
         a.x = ax;
         a.y = ay;
       }
-      if (bodyFits(state, bx, by, UNITS[b.type].radius * 0.9)) {
+      if (canOccupy(state, b.x, b.y, bx, by, UNITS[b.type].radius * 0.9)) {
         b.x = bx;
         b.y = by;
       }

@@ -142,6 +142,23 @@ export function bodyFits(state: GameState, x: number, y: number, r: number): boo
   );
 }
 
+/**
+ * Movement rule: a body may move to (x1,y1) if it fits there, or — when it is
+ * already overlapping something (e.g. a building was placed next to it) — if
+ * the new center is on a walkable tile. The second case lets stuck units escape.
+ */
+export function canOccupy(state: GameState, x0: number, y0: number, x1: number, y1: number, r: number): boolean {
+  if (bodyFits(state, x1, y1, r)) return true;
+  return !bodyFits(state, x0, y0, r) && pointWalkable(state, x1, y1);
+}
+
+/** Center of the nearest tile where a body of radius r (< 0.5) fits. */
+export function nearestFreeSpot(state: GameState, x: number, y: number): Vec | null {
+  const p = nearestWalkable(state, x, y);
+  if (!p) return null;
+  return { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
+}
+
 /** Nearest walkable tile center to (x,y), searching outward in rings. */
 export function nearestWalkable(state: GameState, x: number, y: number): Vec | null {
   const cx = Math.floor(x);

@@ -91,7 +91,8 @@ export class ScriptedBot implements Controller {
     // First barracks on the style's schedule; more whenever money piles up faster than one HQ can spend it.
     const wantBarracks =
       barracks < MAX_BARRACKS &&
-      ((barracks === 0 && obs.tick >= this.style.barracksAt * TICK_RATE) || obs.resources >= FLOAT_LIMIT);
+      ((barracks === 0 && obs.tick >= this.style.barracksAt * TICK_RATE) ||
+        (obs.resources >= FLOAT_LIMIT && obs.pop.used + obs.pop.queued < obs.pop.cap - 4));
     const saveForBarracks = wantBarracks ? BUILDINGS.barracks.cost : 0;
     for (const b of myBuildings) {
       if (!b.complete || (b.queue?.length ?? 0) >= 2) continue;

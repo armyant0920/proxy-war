@@ -331,3 +331,30 @@ describe('determinism', () => {
     expect(scriptedRun(11).at(-1)).not.toEqual(scriptedRun(12).at(-1));
   });
 });
+
+describe('regressions', () => {
+  it('a unit straddling a new building edge is pushed clear and can still move', () => {
+    const s = testGame();
+    s.players[0]!.resources = 10000;
+    const u = addUnit(s, 0, 'heavy', 6.95, 12.5); // body overlaps tile x=7
+    cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 7, ty: 12 });
+    cmd(s, 0, { type: 'move', unitIds: [u.id], x: 5.5, y: 3.5 });
+    run(s, 20 * 15, () => u.order.type === 'idle');
+    expect(Math.abs(u.x - 5.5) + Math.abs(u.y - 3.5)).toBeLessThan(1);
+  });
+
+  it('units produced next to a crowded building all walk away (seed 384307412 stall)', () => {
+    const s = testGame();
+    s.players[0]!.resources = 10000;
+    const hq = s.buildings.find((b) => b.owner === 0)!;
+    // Barracks hugging the HQ, leaving a one-tile corridor, like the bots build.
+    cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: hq.tx + hq.w + 1, ty: hq.ty });
+    for (let i = 0; i < 5; i++) cmd(s, 0, { type: 'produce', buildingId: hq.id, unitType: 'rifleman' });
+    run(s, UNITS.rifleman.buildTime * 5 + 5);
+    const ids = s.units.filter((u) => u.owner === 0).map((u) => u.id);
+    expect(ids).toHaveLength(5);
+    cmd(s, 0, { type: 'move', unitIds: ids, x: 20, y: 3 });
+    run(s, 20 * 20);
+    for (const u of s.units) expect(Math.abs(u.x - 20) + Math.abs(u.y - 3)).toBeLessThan(4);
+  });
+});

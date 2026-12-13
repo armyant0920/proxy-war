@@ -30,3 +30,10 @@ describe('scripted bots', () => {
     expect(r.winner).toBe(1);
   });
 });
+
+describe('bot regressions', () => {
+  it('seed 384307412 mirror match no longer stalls with armies stuck at home', () => {
+    const r = runMatch([new ScriptedBot(STYLES.balanced), new ScriptedBot(STYLES.balanced)], { seed: 384307412, maxTicks: MAX });
+    expect(r.state.over).toBe(true);
+  });
+});

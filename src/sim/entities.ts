@@ -1,6 +1,6 @@
 import { BUILDINGS, UNITS, type BuildingType, type UnitType } from './config';
 import { buildingCenter } from './geometry';
-import { nearestWalkable, tileWalkable } from './map';
+import { bodyFits, nearestFreeSpot, nearestWalkable, tileWalkable } from './map';
 import type { Building, EntityId, GameState, PlayerId, Unit, Vec } from './types';
 
 export function newId(state: GameState): EntityId {
@@ -75,11 +75,13 @@ export function createBuilding(
   for (let y = ty; y < ty + def.h; y++)
     for (let x = tx; x < tx + def.w; x++) state.occupancy[y * state.map.width + x] = b.id;
   state.buildings.push(b);
-  // Push any unit standing on the footprint out of it.
+  // Push any unit whose body overlaps the footprint out of it (not only those
+  // whose center is inside: a body straddling the edge would be stuck).
   for (const u of state.units) {
     if (u.hp <= 0) continue;
-    if (u.x >= tx && u.x < tx + def.w && u.y >= ty && u.y < ty + def.h) {
-      const p = nearestWalkable(state, u.x, u.y);
+    const near = u.x > tx - 1 && u.x < tx + def.w + 1 && u.y > ty - 1 && u.y < ty + def.h + 1;
+    if (near && !bodyFits(state, u.x, u.y, UNITS[u.type].radius)) {
+      const p = nearestFreeSpot(state, u.x, u.y);
       if (p) {
         u.x = p.x;
         u.y = p.y;
@@ -106,7 +108,8 @@ export function spawnPointFor(state: GameState, b: Building, toward: Vec | null)
   const dy = dir.y - c.y;
   const len = Math.sqrt(dx * dx + dy * dy) || 1;
   const reach = Math.max(b.w, b.h) / 2 + 1;
-  const p = nearestWalkable(state, c.x + (dx / len) * reach, c.y + (dy / len) * reach);
+  // Spawn on a tile center so the new unit's body never overlaps a building edge.
+  const p = nearestFreeSpot(state, c.x + (dx / len) * reach, c.y + (dy / len) * reach);
   return p ?? { x: c.x, y: b.ty + b.h + 0.5 };
 }
 
