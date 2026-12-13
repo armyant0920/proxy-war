@@ -129,14 +129,15 @@ export function updateUnits(state: GameState): void {
 
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && !visibleTo(state, target, u.owner)) target = undefined;
-    if (target && u.order.type === 'idle' && edgeDistance(u, target) > idleAcquireRadius(u) + 3) target = undefined;
+    const holding = u.order.type === 'idle' || u.order.type === 'capture';
+    if (target && holding && edgeDistance(u, target) > idleAcquireRadius(u) + 3) target = undefined;
     if (!target) {
       if (u.targetId !== null) resetMotion(u);
       u.targetId = null;
       if (u.order.type === 'attack') u.order = { type: 'idle' };
     }
-    if (!target && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
-      target = acquire(state, u, u.order.type === 'idle' ? idleAcquireRadius(u) : def.sight);
+    if (!target && (holding || u.order.type === 'attackMove')) {
+      target = acquire(state, u, holding ? idleAcquireRadius(u) : def.sight);
       if (target) {
         u.targetId = target.id;
         resetMotion(u);
@@ -171,6 +172,11 @@ export function updateUnits(state: GameState): void {
       if (moveToward(state, u, u.order)) {
         u.order = { type: 'idle' };
         resetMotion(u);
+      }
+    } else if (u.order.type === 'capture') {
+      // Walk to the assigned spot, then stay; capture progress is handled in updateCapture.
+      if (u.path || dist(u.x, u.y, u.order.x, u.order.y) > 0.3) {
+        if (moveToward(state, u, u.order)) resetMotion(u);
       }
     }
   }

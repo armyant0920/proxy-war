@@ -18,10 +18,15 @@ import {
 } from '../sim/index';
 import { applyCommand } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
+import type { Controller } from '../bots/controller';
+import { collectCommands } from '../bots/match';
+import { ScriptedBot, STYLES } from '../bots/scripted';
 import { HELP_HTML, orderText, REASON_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
+/** Opponent choices, cycled by the topbar button. null = no AI (passive side). */
+const OPPONENTS: (keyof typeof STYLES | null)[] = ['balanced', 'rush', null];
 
 type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType };
 
@@ -65,6 +70,9 @@ class App {
   acc = 0;
   last = performance.now();
   pending: Command[] = [];
+  opponent: keyof typeof STYLES | null = 'balanced';
+  spectate = false;
+  bots: (Controller | null)[] = [];
   selection = new Set<number>();
   groups = new Map<number, number[]>();
   mode: Mode = { kind: 'normal' };
@@ -88,6 +96,7 @@ class App {
     this.prev = null;
     this.acc = 0;
     this.renderer.effects = [];
+    this.rebuildBots();
     this.obs = this.observe();
     this.renderer.resize();
     this.centerOnHq();
@@ -99,6 +108,15 @@ class App {
     } catch {
       /* sandboxed */
     }
+  }
+
+  /** Bots play every side the human is not controlling (all sides when spectating). */
+  rebuildBots(): void {
+    this.bots = this.state.players.map((p) => {
+      if (p.id === this.pid && !this.spectate) return null;
+      const style = this.spectate && p.id === this.pid ? 'balanced' : this.opponent;
+      return style ? new ScriptedBot(STYLES[style]) : null;
+    });
   }
 
   /** The only data the client draws from. Debug "reveal all" is the single marked exception. */
@@ -178,10 +196,10 @@ class App {
       this.acc += dt * this.speed;
       let steps = 0;
       while (this.acc >= TICK_MS && steps < 12) {
-        const cmds = this.pending.map((c) => ({ player: this.pid, command: c }));
+        const human = this.pending.map((c) => ({ player: this.pid, command: c }));
         this.pending = [];
-        const results = step(this.state, cmds);
-        results.forEach((r) => this.handleResult(r));
+        const results = step(this.state, [...human, ...collectCommands(this.state, this.bots)]);
+        results.slice(0, human.length).forEach((r) => this.handleResult(r));
         this.prev = this.obs;
         this.obs = this.observe();
         this.renderer.addShots(this.obs.events, this.obs, now);
@@ -311,9 +329,13 @@ class App {
     const ids = units.map((u) => u.id);
     const hit = pickEntity(this.obs, wx, wy);
     const target = hit.unit ?? hit.building;
+    const point = this.obs.points.find((p) => Math.hypot(p.x - wx, p.y - wy) <= 1.2);
     if (target && target.owner !== this.pid) {
       this.send({ type: 'attack', unitIds: ids, targetId: target.id });
       this.renderer.addMarker('attackMark', wx, wy, performance.now());
+    } else if (point) {
+      this.send({ type: 'capture', unitIds: ids, pointId: point.id });
+      this.renderer.addMarker('moveMark', point.x, point.y, performance.now());
     } else {
       this.send({ type: 'move', unitIds: ids, x: wx, y: wy });
       this.renderer.addMarker('moveMark', wx, wy, performance.now());
@@ -517,6 +539,8 @@ class App {
     const controls = `
       <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}
+      <button data-action="opponent" title="敵方由誰操控">對手：${this.opponent ? STYLES[this.opponent]!.name + ' bot' : '無 AI'}</button>
+      <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>
       <span class="dim">除錯：</span>
       <button data-action="reveal" class="${this.revealAll ? 'on' : ''}">全圖</button>
       <button data-action="switch">切換操控方</button>
@@ -603,10 +627,23 @@ class App {
         this.obs = this.observe();
         this.prev = null;
         break;
+      case 'opponent': {
+        const i = OPPONENTS.indexOf(this.opponent);
+        this.opponent = OPPONENTS[(i + 1) % OPPONENTS.length]!;
+        this.rebuildBots();
+        this.toast(`對手：${this.opponent ? STYLES[this.opponent]!.name + ' bot' : '無 AI'}`);
+        break;
+      }
+      case 'spectate':
+        this.spectate = !this.spectate;
+        this.rebuildBots();
+        this.toast(this.spectate ? '觀戰：雙方都由 bot 操控' : '觀戰結束：你重新操控' + PLAYER_NAMES[this.pid]);
+        break;
       case 'switch':
         this.pid = (this.pid + 1) % this.state.players.length;
         this.selection.clear();
         this.pending = [];
+        this.rebuildBots();
         this.obs = this.observe();
         this.prev = null;
         this.centerOnHq();

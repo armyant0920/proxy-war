@@ -23,7 +23,9 @@ export type Order =
   | { type: 'idle' }
   | { type: 'move'; x: number; y: number }
   | { type: 'attackMove'; x: number; y: number }
-  | { type: 'attack'; targetId: EntityId };
+  | { type: 'attack'; targetId: EntityId }
+  /** Go to a spot inside the point's circle and capture it; fights back if enemies come close. */
+  | { type: 'capture'; pointId: EntityId; x: number; y: number };
 
 export interface Unit {
   id: EntityId;

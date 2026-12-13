@@ -54,29 +54,69 @@ describe('pathfinding', () => {
 });
 
 describe('capture points', () => {
-  it('captures a neutral point, then an enemy drains it to neutral and takes it', () => {
+  it('requires an explicit capture order: standing or passing by does nothing', () => {
     const s = testGame();
     const cp = s.points[0]!;
-    const a = addUnit(s, 0, 'rifleman', cp.x, cp.y);
-    run(s, CAPTURE.max + 5);
+    addUnit(s, 0, 'rifleman', cp.x, cp.y);
+    run(s, 50);
+    expect(cp.progress).toBe(0);
+    const walker = addUnit(s, 0, 'rifleman', cp.x - 6, cp.y);
+    cmd(s, 0, { type: 'move', unitIds: [walker.id], x: cp.x + 6, y: cp.y });
+    run(s, 20 * 6);
+    expect(cp.progress).toBe(0);
+  });
+
+  it('captures with a capture order, units then go idle; an enemy drains it to neutral and takes it', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const a = addUnit(s, 0, 'rifleman', cp.x - 4, cp.y);
+    expect(cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id }).ok).toBe(true);
+    run(s, CAPTURE.max + 60, () => cp.owner === 0);
     expect(cp.owner).toBe(0);
+    run(s, 1);
+    expect(a.order.type).toBe('idle');
+    expect(cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id })).toEqual({ ok: false, reason: 'ALREADY_OWNED' });
     a.hp = 0;
-    addUnit(s, 1, 'assault', cp.x, cp.y);
-    run(s, CAPTURE.max + 2);
+    const b = addUnit(s, 1, 'assault', cp.x, cp.y);
+    cmd(s, 1, { type: 'capture', unitIds: [b.id], pointId: cp.id });
+    run(s, CAPTURE.max + 20, () => cp.owner === null);
     expect(cp.owner).toBeNull();
-    run(s, CAPTURE.max + 2);
+    run(s, CAPTURE.max + 20, () => cp.owner === 1);
     expect(cp.owner).toBe(1);
   });
 
-  it('freezes while contested', () => {
+  it('more capturers capture faster, up to the cap', () => {
     const s = testGame();
     const cp = s.points[0]!;
-    // Far apart from each other so they do not fight (out of sight), but both in radius.
-    addUnit(s, 0, 'rifleman', cp.x - 2, cp.y);
-    addUnit(s, 1, 'rifleman', cp.x + 2, cp.y);
+    const ids = [0, 1, 2, 3].map((i) => addUnit(s, 0, 'rifleman', cp.x - 0.5 + (i % 2), cp.y - 0.5 + Math.floor(i / 2)).id);
+    cmd(s, 0, { type: 'capture', unitIds: ids, pointId: cp.id });
+    run(s, 40);
+    expect(cp.progress).toBeGreaterThan(40 * 2);
+    expect(cp.progress).toBeLessThanOrEqual(41 * CAPTURE.maxRatePerTick); // command tick + 40
+  });
+
+  it('freezes while any enemy unit is inside the circle', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const a = addUnit(s, 0, 'rifleman', cp.x - 1, cp.y);
+    const e = addUnit(s, 1, 'rifleman', cp.x + 2, cp.y);
     s.units.forEach((u) => (u.cooldown = 1e9));
-    run(s, 50);
+    a.hp = e.hp = 1e9;
+    cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id });
+    run(s, 60);
     expect(cp.progress).toBe(0);
+  });
+
+  it('capturers fight back instead of standing idle under attack', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const a = addUnit(s, 0, 'rifleman', cp.x, cp.y);
+    a.hp = 1e9;
+    cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id });
+    const e = addUnit(s, 1, 'rifleman', cp.x + 4.5, cp.y);
+    run(s, 20 * 3);
+    expect(e.hp).toBeLessThan(UNITS.rifleman.hp);
+    expect(a.order.type).toBe('capture');
   });
 
   it('owned points add income', () => {

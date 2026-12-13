@@ -2,7 +2,7 @@ import { BUILDINGS, CAPTURE, ECONOMY, TICK_RATE, UNITS } from './config';
 import { createUnit, spawnPointFor } from './entities';
 import { dist } from './geometry';
 import { nearestWalkable } from './map';
-import type { GameState, PlayerId } from './types';
+import type { GameState, PlayerId, Unit } from './types';
 
 export function updateConstruction(state: GameState): void {
   for (const b of state.buildings) {
@@ -43,19 +43,30 @@ export function updateIncome(state: GameState): void {
 }
 
 /**
- * One player alone in range advances the bar (rate = units present, capped).
- * An enemy-held bar must first be drained to neutral. Contested = frozen.
+ * Capturing is an explicit order. A point advances only when:
+ * - units of exactly one player hold a capture order on it, are inside the
+ *   circle, standing still and not fighting (rate = their number, capped), and
+ * - no enemy unit of any kind is inside the circle (contested = frozen).
+ * An enemy-held bar must first be drained to neutral. When the point is fully
+ * owned, the capturers go idle (and stay to defend).
  */
 export function updateCapture(state: GameState): void {
   for (const cp of state.points) {
-    const counts = new Map<PlayerId, number>();
+    const present = new Set<PlayerId>();
+    const capturers = new Map<PlayerId, Unit[]>();
     for (const u of state.units) {
       if (u.hp <= 0) continue;
-      if (dist(u.x, u.y, cp.x, cp.y) <= CAPTURE.radius) counts.set(u.owner, (counts.get(u.owner) ?? 0) + 1);
+      if (dist(u.x, u.y, cp.x, cp.y) > CAPTURE.radius) continue;
+      present.add(u.owner);
+      if (u.order.type === 'capture' && u.order.pointId === cp.id && u.targetId === null && u.path === null) {
+        const list = capturers.get(u.owner) ?? [];
+        list.push(u);
+        capturers.set(u.owner, list);
+      }
     }
-    if (counts.size !== 1) continue;
-    const [pid, n] = [...counts][0]!;
-    const rate = Math.min(n, CAPTURE.maxRatePerTick);
+    if (capturers.size !== 1 || present.size !== 1) continue;
+    const [pid, list] = [...capturers][0]!;
+    const rate = Math.min(list.length, CAPTURE.maxRatePerTick);
     if (cp.progressOwner === null || cp.progressOwner === pid) {
       cp.progressOwner = pid;
       cp.progress = Math.min(CAPTURE.max, cp.progress + rate);
@@ -65,6 +76,12 @@ export function updateCapture(state: GameState): void {
       if (cp.progress === 0) {
         cp.progressOwner = null;
         cp.owner = null;
+      }
+    }
+    if (cp.owner === pid && cp.progress >= CAPTURE.max) {
+      for (const u of list) {
+        u.order = { type: 'idle' };
+        u.path = null;
       }
     }
   }
