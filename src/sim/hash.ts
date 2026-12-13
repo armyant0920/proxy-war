@@ -38,6 +38,7 @@ export function hashState(state: GameState): string {
     str(u.order.type);
     num(u.targetId ?? -1);
     num(u.cooldown);
+    num(u.stuckTicks);
   }
   for (const b of state.buildings) {
     num(b.id);

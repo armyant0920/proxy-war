@@ -358,3 +358,43 @@ describe('regressions', () => {
     for (const u of s.units) expect(Math.abs(u.x - 20) + Math.abs(u.y - 3)).toBeLessThan(4);
   });
 });
+
+describe('movement robustness', () => {
+  it.each([744993943, 384307412, 7, 11])('opening units all fit and can leave the HQ (seed %i)', (seed) => {
+    const s = createGame({ seed });
+    const pid0 = s.units.filter((u) => u.owner === 0);
+    const start = pid0.map((u) => ({ x: u.x, y: u.y }));
+    step(s, [{ player: 0, command: { type: 'move', unitIds: pid0.map((u) => u.id), x: s.map.width / 2, y: s.map.height / 2 } }]);
+    for (let i = 0; i < 20 * 5; i++) step(s);
+    pid0.forEach((u, i) => expect(Math.abs(u.x - start[i]!.x) + Math.abs(u.y - start[i]!.y)).toBeGreaterThan(3));
+  });
+
+  it('a unit does not clip a rock corner on a diagonal (seed 744993943 bottom-left stall)', () => {
+    // Rock at (19,30); the unit stands just below-right of its corner and heads down-left.
+    const s = testGame([[19, 10]]);
+    const u = addUnit(s, 1, 'rifleman', 20.34, 11.16);
+    cmd(s, 1, { type: 'move', unitIds: [u.id], x: 16.5, y: 13.5 });
+    run(s, 20 * 5, () => u.order.type === 'idle');
+    expect(u.order.type).toBe('idle');
+    expect(Math.abs(u.x - 16.5) + Math.abs(u.y - 13.5)).toBeLessThan(1);
+  });
+
+  it('a move goal too tight for the body still ends (no endless "moving")', () => {
+    const s = testGame([[11, 5]]);
+    const u = addUnit(s, 0, 'heavy', 14.5, 5.5);
+    cmd(s, 0, { type: 'move', unitIds: [u.id], x: 12.05, y: 5.5 });
+    run(s, 20 * 6, () => u.order.type === 'idle');
+    expect(u.order.type).toBe('idle');
+  });
+});
+
+describe('path start', () => {
+  it('a unit pushed off its tile center next to a diagonal squeeze still gets out', () => {
+    // Rocks at (11,8) and (13,7): from tile (12,7) the way down passes their corners.
+    const s = testGame([[11, 8], [13, 7], [11, 7]]);
+    const u = addUnit(s, 0, 'rifleman', 12.19, 7.71);
+    cmd(s, 0, { type: 'move', unitIds: [u.id], x: 16.5, y: 9.5 });
+    run(s, 20 * 6, () => u.order.type === 'idle');
+    expect(Math.abs(u.x - 16.5) + Math.abs(u.y - 9.5)).toBeLessThan(1);
+  });
+});

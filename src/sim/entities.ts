@@ -37,6 +37,7 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     pathGoal: null,
     repathCooldown: 0,
     stuckTicks: 0,
+    bestDist: Infinity,
   };
   state.units.push(u);
   return u;

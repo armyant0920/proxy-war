@@ -3,7 +3,7 @@ import { applyCommand, type Command, type CommandResult } from './commands';
 import { createBuilding, createUnit, removeBuildingFootprint, spawnPointFor } from './entities';
 import { updateCapture, updateConstruction, updateIncome, updateProduction } from './economy';
 import { updateFog } from './fog';
-import { generateMap } from './map';
+import { generateMap, nearestFreeSpot } from './map';
 import type { GameMap, GameState, PlayerId } from './types';
 import { separateUnits, updateUnits } from './units';
 
@@ -39,9 +39,11 @@ export function createGame(opts: GameOptions): GameState {
   map.starts.forEach((s, pid) => {
     const hq = createBuilding(state, pid, 'hq', s.x, s.y, true);
     const toward = { x: map.width / 2, y: map.height / 2 };
+    const p = spawnPointFor(state, hq, toward);
     START_UNITS.forEach((t, i) => {
-      const p = spawnPointFor(state, hq, toward);
-      createUnit(state, pid, t, p.x + (i - 1) * 0.8, p.y);
+      // Spread across the HQ's front, each on a spot the body fits.
+      const spot = nearestFreeSpot(state, p.x, p.y + (i - 1));
+      createUnit(state, pid, t, spot?.x ?? p.x, spot?.y ?? p.y);
     });
   });
   updateFog(state);

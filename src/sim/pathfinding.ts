@@ -1,5 +1,5 @@
 import { lineWalkable } from './geometry';
-import { nearestWalkable, tileWalkable } from './map';
+import { bodyFits, nearestWalkable, tileWalkable } from './map';
 import type { GameState, Vec } from './types';
 
 const SQRT2 = Math.SQRT2;
@@ -66,8 +66,11 @@ function octile(ax: number, ay: number, bx: number, by: number): number {
  */
 export function findPath(state: GameState, from: Vec, to: Vec, radius: number): Vec[] | null {
   const { width, height } = state.map;
-  const goal = nearestWalkable(state, to.x, to.y);
+  let goal = nearestWalkable(state, to.x, to.y);
   if (!goal) return null;
+  // A goal hugging an obstacle may be on a walkable tile yet too tight for the
+  // body; use that tile's center instead, which always fits (radius < 0.5).
+  if (!bodyFits(state, goal.x, goal.y, radius)) goal = { x: Math.floor(goal.x) + 0.5, y: Math.floor(goal.y) + 0.5 };
   if (lineWalkable(state, from.x, from.y, goal.x, goal.y, radius)) return [goal];
 
   const sx = Math.floor(from.x);
@@ -129,6 +132,13 @@ function smooth(state: GameState, from: Vec, pts: Vec[], radius: number): Vec[] 
   const out: Vec[] = [];
   let cur = from;
   let i = 0;
+  // A unit is rarely at its tile's center (crowds push it around). If it cannot
+  // reach the first waypoint in a straight line, step to its own tile center
+  // first: from there every A* step is clear.
+  if (pts.length && !lineWalkable(state, from.x, from.y, pts[0]!.x, pts[0]!.y, radius)) {
+    cur = { x: Math.floor(from.x) + 0.5, y: Math.floor(from.y) + 0.5 };
+    out.push(cur);
+  }
   while (i < pts.length) {
     let j = pts.length - 1;
     while (j > i && !lineWalkable(state, cur.x, cur.y, pts[j]!.x, pts[j]!.y, radius)) j--;

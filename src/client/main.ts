@@ -21,6 +21,8 @@ import { Renderer, renderMinimap, type Ghost } from './render';
 import type { Controller } from '../bots/controller';
 import { collectCommands } from '../bots/match';
 import { ScriptedBot, STYLES } from '../bots/scripted';
+import { BUILD, makeReplay, parseReplay, runReplay, type LoggedCommand } from '../bots/replay';
+import { hashState } from '../sim/index';
 import { HELP_HTML, orderText, REASON_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
@@ -73,6 +75,8 @@ class App {
   opponent: keyof typeof STYLES | null = 'balanced';
   spectate = false;
   bots: (Controller | null)[] = [];
+  /** Every command applied this game (human and bots), for replay export. */
+  log: LoggedCommand[] = [];
   selection = new Set<number>();
   groups = new Map<number, number[]>();
   mode: Mode = { kind: 'normal' };
@@ -96,6 +100,7 @@ class App {
     this.prev = null;
     this.acc = 0;
     this.renderer.effects = [];
+    this.log = [];
     this.rebuildBots();
     this.obs = this.observe();
     this.renderer.resize();
@@ -151,6 +156,7 @@ class App {
   send(cmd: Command): void {
     if (this.paused) {
       // While paused, orders apply immediately (handy for testing).
+      this.log.push([this.state.tick, this.pid, cmd]);
       this.handleResult(applyCommand(this.state, this.pid, cmd));
       this.prev = null;
       this.obs = this.observe();
@@ -198,7 +204,9 @@ class App {
       while (this.acc >= TICK_MS && steps < 12) {
         const human = this.pending.map((c) => ({ player: this.pid, command: c }));
         this.pending = [];
-        const results = step(this.state, [...human, ...collectCommands(this.state, this.bots)]);
+        const all = [...human, ...collectCommands(this.state, this.bots)];
+        for (const c of all) this.log.push([this.state.tick, c.player, c.command]);
+        const results = step(this.state, all);
         results.slice(0, human.length).forEach((r) => this.handleResult(r));
         this.prev = this.obs;
         this.obs = this.observe();
@@ -397,6 +405,11 @@ class App {
   }
 
   onKey(e: KeyboardEvent): void {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'TEXTAREA' || tag === 'INPUT') {
+      if (e.key === 'Escape') (e.target as HTMLElement).blur();
+      return;
+    }
     const k = e.key;
     if (k.startsWith('Arrow')) {
       this.keys.add(k);
@@ -498,6 +511,59 @@ class App {
     }
   }
 
+  copy(text: string, done: string): void {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => this.toast(done))
+      .catch(() => this.toast('瀏覽器不允許自動複製，請手動選取複製'));
+  }
+
+  replayJson(): string {
+    return JSON.stringify(
+      makeReplay(this.state, this.log, { pid: this.pid, opponent: this.opponent, spectate: this.spectate }),
+    );
+  }
+
+  showReplay(): void {
+    if (!this.paused) this.togglePause();
+    const json = this.replayJson();
+    overlayCard.innerHTML = `<h3>重播</h3>
+      <p class="dim">種子 ${this.seed}・遊戲時間 ${fmtTime(this.state.tick)}・${this.log.length} 個指令・版本 ${BUILD}。
+      重播檔包含種子與這一局所有指令，可以精確重現到目前這一刻。回報問題時把它貼給 Claude 即可。</p>
+      <textarea id="replayOut" readonly rows="5" style="width:100%">${escapeHtml(json)}</textarea>
+      <p><button data-action="copyReplay">複製重播</button> <button data-action="copySeed">只複製種子</button></p>
+      <h3>載入重播</h3>
+      <textarea id="replayIn" rows="4" style="width:100%" placeholder="貼上重播 JSON"></textarea>
+      <p><button data-action="loadReplay">載入並快轉到記錄時間</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
+    overlay.classList.add('show');
+    this.helpShown = true; // Esc closes it
+  }
+
+  loadReplay(text: string): void {
+    let r;
+    try {
+      r = parseReplay(text);
+    } catch (e) {
+      this.toast(e instanceof Error ? e.message : '重播格式錯誤');
+      return;
+    }
+    this.start(r.seed);
+    this.state = runReplay(r);
+    this.log = r.commands.slice();
+    this.pid = r.pid ?? 0;
+    this.spectate = r.spectate ?? false;
+    if (r.opponent !== undefined) this.opponent = (r.opponent as keyof typeof STYLES | null) ?? null;
+    this.rebuildBots();
+    this.paused = true;
+    this.prev = null;
+    this.obs = this.observe();
+    this.centerOnHq();
+    this.helpShown = false;
+    overlay.classList.remove('show');
+    const ok = hashState(this.state) === r.hash;
+    this.toast(ok ? `重播載入完成（${fmtTime(r.tick)}），狀態與記錄一致，已暫停` : '重播載入完成，但狀態與記錄不一致（版本可能不同）');
+  }
+
   showGameOver(): void {
     const win = this.state.winner === this.pid;
     overlayCard.innerHTML = `<h2>${win ? '勝利' : '戰敗'}</h2>
@@ -544,6 +610,8 @@ class App {
       <span class="dim">除錯：</span>
       <button data-action="reveal" class="${this.revealAll ? 'on' : ''}">全圖</button>
       <button data-action="switch">切換操控方</button>
+      <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
+      <button data-action="replay" title="匯出／載入重播（可精確重現這一局）">重播…</button>
       <button data-action="newMap">新地圖</button>
       <button data-action="help">說明 (H)</button>`;
     if (stats !== this.hudParts.stats) {
@@ -655,6 +723,27 @@ class App {
       case 'restart':
         this.start(this.seed);
         break;
+      case 'copySeed':
+        this.copy(String(this.seed), '已複製種子');
+        break;
+      case 'replay':
+        this.showReplay();
+        break;
+      case 'copyReplay': {
+        const ta = overlayCard.querySelector('#replayOut') as HTMLTextAreaElement;
+        ta.select();
+        this.copy(ta.value, '已複製重播');
+        break;
+      }
+      case 'loadReplay': {
+        const ta = overlayCard.querySelector('#replayIn') as HTMLTextAreaElement;
+        this.loadReplay(ta.value);
+        break;
+      }
+      case 'closeOverlay':
+        overlay.classList.remove('show');
+        this.helpShown = false;
+        break;
       case 'help':
       case 'closeHelp':
         this.toggleHelp();
@@ -678,6 +767,10 @@ class App {
         break;
     }
   }
+}
+
+function escapeHtml(t: string): string {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function fmtTime(tick: number): string {

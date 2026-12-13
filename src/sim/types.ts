@@ -43,7 +43,10 @@ export interface Unit {
   /** Where the current path leads; used to decide when to re-path. */
   pathGoal: Vec | null;
   repathCooldown: number;
+  /** Ticks without getting closer to the end of the current path. */
   stuckTicks: number;
+  /** Closest distance reached to the end of the current path. */
+  bestDist: number;
 }
 
 export interface Building {
