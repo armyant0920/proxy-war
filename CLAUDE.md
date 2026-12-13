@@ -1,0 +1,30 @@
+# proxy-war — AI 協作開發說明
+
+這份檔案給接手本專案的 AI（Claude、Claude Code 或其他代理）閱讀。開工前先讀完，並讀 `docs/design.md` 與 `docs/milestones.md`。
+
+## 專案是什麼
+
+一款 RTS，重點不是畫面或陣營，而是「讓 AI 能輕易接入、在公平且有上限的規則下打代理戰爭」。
+人類可以自己玩、與 AI 協同、指揮多個 AI 代理，或讓 AI 完全代打。詳見 `docs/design.md`。
+
+## 不可違反的架構規則
+
+1. **模擬核心 `src/sim/` 不得依賴 DOM、計時器或任何 I/O。** 它必須能在瀏覽器、Node 伺服器、測試中跑出完全相同的結果。
+2. **確定性**：模擬只能用 `src/sim/rng.ts` 的種子亂數；數學只用 `+ - * /`、`Math.sqrt`、`Math.floor/ceil/round/abs/min/max`（IEEE 保證一致）。禁止 `Math.random`、`Math.sin/cos/atan2/pow/exp/log`、`Date`。迭代實體時一律依 id 排序，不依賴 Map/物件的插入順序以外的東西。
+3. **所有控制都走指令（`Command`）。** 人類 UI、腳本 bot、LLM 代理都只能送指令，由 `applyCommand` 驗證。沒有任何捷徑可以直接改狀態。
+4. **客戶端只能看 `observe(state, playerId)` 的結果。** 不准讀原始 `GameState` 來畫畫面（除錯模式的「全圖」開關例外，且必須明確標示）。這條規則是之後伺服器權威與防作弊的基礎。
+5. 數值（單位、建築、經濟）集中在 `src/sim/config.ts`，不要散落在邏輯裡。
+
+## 工作流程
+
+- 依 `docs/milestones.md` 進行。使用者說「執行 Mx」時：做到該里程碑的完成條件全部通過、開 PR、回報結果與偏差。
+- 每個里程碑一個分支（例如 `m1a-world`）＋ PR。
+- **每個版本都要在 `docs/version-history.md` 新增一筆**：為什麼改、解決什麼、重要決策。README 的功能列表要與實際一致。
+- 遇到會影響玩法或架構的設計決策，停下來問使用者，不要自己猜。使用者給的例子是方向示意，不是硬性規格，不要把它展開成一堆設定或列舉。
+- 提交前執行 `npm run check`（typecheck + test + build）。
+
+## 指令
+
+- `npm run dev` — 本地開發（瀏覽器開 Vite 給的網址）
+- `npm test` — 單元測試
+- `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
