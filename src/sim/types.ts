@@ -1,0 +1,120 @@
+import type { BuildingType, UnitType } from './config';
+
+export type PlayerId = number;
+export type EntityId = number;
+
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+/** Terrain: 0 = ground, 1 = blocked (rock). */
+export interface GameMap {
+  width: number;
+  height: number;
+  terrain: Uint8Array;
+  /** Start positions (HQ top-left tile) per player. */
+  starts: Vec[];
+  /** Capture point centers. */
+  points: Vec[];
+}
+
+export type Order =
+  | { type: 'idle' }
+  | { type: 'move'; x: number; y: number }
+  | { type: 'attackMove'; x: number; y: number }
+  | { type: 'attack'; targetId: EntityId };
+
+export interface Unit {
+  id: EntityId;
+  type: UnitType;
+  owner: PlayerId;
+  x: number;
+  y: number;
+  hp: number;
+  order: Order;
+  /** Current engagement target (from attack order or auto-acquire). */
+  targetId: EntityId | null;
+  cooldown: number;
+  path: Vec[] | null;
+  pathIndex: number;
+  /** Where the current path leads; used to decide when to re-path. */
+  pathGoal: Vec | null;
+  repathCooldown: number;
+  stuckTicks: number;
+}
+
+export interface Building {
+  id: EntityId;
+  type: BuildingType;
+  owner: PlayerId;
+  tx: number; // top-left tile
+  ty: number;
+  w: number;
+  h: number;
+  hp: number;
+  /** Ticks of construction done; complete when >= def.buildTime. */
+  built: number;
+  complete: boolean;
+  queue: UnitType[];
+  produceProgress: number;
+  rally: Vec | null;
+}
+
+export interface CapturePoint {
+  id: EntityId;
+  x: number;
+  y: number;
+  owner: PlayerId | null;
+  /** Player currently holding the progress bar (owner or capturer). */
+  progressOwner: PlayerId | null;
+  progress: number;
+}
+
+export interface Player {
+  id: PlayerId;
+  resources: number;
+  alive: boolean;
+}
+
+/** What a player last saw of an enemy building (shown under fog). */
+export interface BuildingMemory {
+  id: EntityId;
+  type: BuildingType;
+  owner: PlayerId;
+  tx: number;
+  ty: number;
+  w: number;
+  h: number;
+}
+
+export interface ShotEvent {
+  shooterId: EntityId;
+  targetId: EntityId;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  melee: boolean;
+}
+
+export interface GameState {
+  tick: number;
+  seed: number;
+  rngState: number;
+  nextId: number;
+  map: GameMap;
+  /** Building id per tile, 0 if none. */
+  occupancy: Int32Array;
+  players: Player[];
+  units: Unit[]; // always sorted by id
+  buildings: Building[]; // always sorted by id
+  points: CapturePoint[];
+  /** Per player: 0 unexplored, 1 explored, 2 visible now. */
+  vision: Uint8Array[];
+  memory: Map<EntityId, BuildingMemory>[];
+  /** Events produced during the last tick. */
+  events: ShotEvent[];
+  winner: PlayerId | null;
+  over: boolean;
+}

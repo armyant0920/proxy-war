@@ -1,0 +1,60 @@
+import type { GameState } from './types';
+
+/**
+ * FNV-1a hash over the whole simulation state. Two runs with the same seed
+ * and the same commands must produce the same hash at every tick.
+ */
+export function hashState(state: GameState): string {
+  let h = 0x811c9dc5;
+  const buf = new DataView(new ArrayBuffer(8));
+  const num = (n: number): void => {
+    buf.setFloat64(0, n);
+    for (let i = 0; i < 8; i++) {
+      h ^= buf.getUint8(i);
+      h = Math.imul(h, 0x01000193);
+    }
+  };
+  const str = (s: string): void => {
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+  };
+  num(state.tick);
+  num(state.rngState);
+  num(state.nextId);
+  for (const p of state.players) {
+    num(p.id);
+    num(p.resources);
+    num(p.alive ? 1 : 0);
+  }
+  for (const u of state.units) {
+    num(u.id);
+    str(u.type);
+    num(u.owner);
+    num(u.x);
+    num(u.y);
+    num(u.hp);
+    str(u.order.type);
+    num(u.targetId ?? -1);
+    num(u.cooldown);
+  }
+  for (const b of state.buildings) {
+    num(b.id);
+    str(b.type);
+    num(b.owner);
+    num(b.tx);
+    num(b.ty);
+    num(b.hp);
+    num(b.built);
+    num(b.produceProgress);
+    str(b.queue.join(','));
+  }
+  for (const cp of state.points) {
+    num(cp.owner ?? -1);
+    num(cp.progressOwner ?? -1);
+    num(cp.progress);
+  }
+  num(state.winner ?? -1);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}

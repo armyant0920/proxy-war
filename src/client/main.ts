@@ -1,1 +1,717 @@
-document.getElementById('app')!.textContent = 'proxy-war';
+import './style.css';
+import {
+  BUILDINGS,
+  BUILD_RADIUS,
+  TICK_RATE,
+  UNEXPLORED,
+  UNITS,
+  createGame,
+  observe,
+  step,
+  type BuildingType,
+  type Command,
+  type CommandResult,
+  type GameState,
+  type Observation,
+  type ObsBuilding,
+  type UnitType,
+} from '../sim/index';
+import { applyCommand } from '../sim/index';
+import { Renderer, renderMinimap, type Ghost } from './render';
+import { HELP_HTML, orderText, REASON_TEXT } from './text';
+import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
+
+const TICK_MS = 1000 / TICK_RATE;
+
+type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType };
+
+document.getElementById('app')!.innerHTML = `
+  <div id="topbar"></div>
+  <div id="view">
+    <canvas id="game"></canvas>
+    <div id="debugbanner"></div>
+    <div id="toasts"></div>
+    <div id="overlay"><div class="card"></div></div>
+  </div>
+  <div id="bottom">
+    <canvas id="minimap" width="220" height="151"></canvas>
+    <div id="info"></div>
+    <div id="commands"></div>
+  </div>`;
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('game');
+const minimap = $<HTMLCanvasElement>('minimap');
+const topbar = $('topbar');
+topbar.innerHTML = '<span id="stats"></span><span class="grow"></span><span id="controls"></span>';
+const statsEl = $('stats');
+const controlsEl = $('controls');
+const info = $('info');
+const commands = $('commands');
+const toasts = $('toasts');
+const overlay = $('overlay');
+const overlayCard = overlay.querySelector('.card') as HTMLElement;
+const debugBanner = $('debugbanner');
+
+class App {
+  state!: GameState;
+  seed = 0;
+  pid = 0;
+  speed = 1;
+  paused = false;
+  revealAll = false;
+  obs!: Observation;
+  prev: Observation | null = null;
+  acc = 0;
+  last = performance.now();
+  pending: Command[] = [];
+  selection = new Set<number>();
+  groups = new Map<number, number[]>();
+  mode: Mode = { kind: 'normal' };
+  camera = new Camera();
+  renderer = new Renderer(canvas, this.camera);
+  mouse = { x: 0, y: 0, inside: false };
+  drag: { x0: number; y0: number; x1: number; y1: number; button: number } | null = null;
+  pan: { x: number; y: number; cx: number; cy: number } | null = null;
+  keys = new Set<string>();
+  lastClick = { t: 0, id: -1 };
+  lastGroupKey = { t: 0, n: -1 };
+  helpShown = false;
+
+  start(seed: number): void {
+    this.seed = seed;
+    this.state = createGame({ seed });
+    this.pid = 0;
+    this.selection.clear();
+    this.groups.clear();
+    this.mode = { kind: 'normal' };
+    this.prev = null;
+    this.acc = 0;
+    this.renderer.effects = [];
+    this.obs = this.observe();
+    this.renderer.resize();
+    this.centerOnHq();
+    overlay.classList.remove('show');
+    const url = new URL(location.href);
+    url.searchParams.set('seed', String(seed));
+    try {
+      history.replaceState(null, '', url);
+    } catch {
+      /* sandboxed */
+    }
+  }
+
+  /** The only data the client draws from. Debug "reveal all" is the single marked exception. */
+  observe(): Observation {
+    const o = observe(this.state, this.pid);
+    if (!this.revealAll) return o;
+    // DEBUG ONLY: reads raw state to reveal the whole map.
+    const s = this.state;
+    o.vision = new Uint8Array(o.vision.length).fill(2);
+    const known = new Set(o.units.map((u) => u.id));
+    for (const u of s.units)
+      if (!known.has(u.id))
+        o.units.push({ id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: UNITS[u.type].hp });
+    o.buildings = o.buildings.filter((b) => b.visible);
+    const kb = new Set(o.buildings.map((b) => b.id));
+    for (const b of s.buildings)
+      if (!kb.has(b.id))
+        o.buildings.push({
+          id: b.id, type: b.type, owner: b.owner, tx: b.tx, ty: b.ty, w: b.w, h: b.h,
+          maxHp: BUILDINGS[b.type].hp, visible: true, hp: b.hp, complete: b.complete,
+          buildProgress: BUILDINGS[b.type].buildTime ? b.built / BUILDINGS[b.type].buildTime : 1,
+        });
+    return o;
+  }
+
+  centerOnHq(): void {
+    const hq = this.obs.buildings.find((b) => b.owner === this.pid && b.type === 'hq');
+    if (hq) this.camera.centerOn(hq.tx + hq.w / 2 + 6, hq.ty + hq.h / 2);
+    this.camera.clamp(this.obs.map.width, this.obs.map.height);
+  }
+
+  send(cmd: Command): void {
+    if (this.paused) {
+      // While paused, orders apply immediately (handy for testing).
+      this.handleResult(applyCommand(this.state, this.pid, cmd));
+      this.prev = null;
+      this.obs = this.observe();
+    } else {
+      this.pending.push(cmd);
+    }
+  }
+
+  handleResult(r: CommandResult): void {
+    if (!r.ok) this.toast(REASON_TEXT[r.reason] ?? r.reason);
+  }
+
+  toast(msg: string): void {
+    const d = document.createElement('div');
+    d.textContent = msg;
+    toasts.appendChild(d);
+    setTimeout(() => d.remove(), 2200);
+    while (toasts.children.length > 4) toasts.firstChild!.remove();
+  }
+
+  // ---- selection helpers ----
+  ownUnits() {
+    return this.obs.units.filter((u) => u.owner === this.pid);
+  }
+  selectedUnits() {
+    return this.ownUnits().filter((u) => this.selection.has(u.id));
+  }
+  selectedBuilding(): ObsBuilding | undefined {
+    if (this.selection.size !== 1) return undefined;
+    const id = [...this.selection][0];
+    return this.obs.buildings.find((b) => b.id === id && b.visible);
+  }
+  pruneSelection(): void {
+    const alive = new Set([...this.obs.units.map((u) => u.id), ...this.obs.buildings.filter((b) => b.visible).map((b) => b.id)]);
+    for (const id of this.selection) if (!alive.has(id)) this.selection.delete(id);
+  }
+
+  // ---- main loop ----
+  frame = (now: number): void => {
+    const dt = Math.min(250, now - this.last);
+    this.last = now;
+    if (!this.paused && !this.state.over) {
+      this.acc += dt * this.speed;
+      let steps = 0;
+      while (this.acc >= TICK_MS && steps < 12) {
+        const cmds = this.pending.map((c) => ({ player: this.pid, command: c }));
+        this.pending = [];
+        const results = step(this.state, cmds);
+        results.forEach((r) => this.handleResult(r));
+        this.prev = this.obs;
+        this.obs = this.observe();
+        this.renderer.addShots(this.obs.events, this.obs, now);
+        this.acc -= TICK_MS;
+        steps++;
+        if (this.state.over) break;
+      }
+      if (steps === 12) this.acc = 0;
+    }
+    this.pruneSelection();
+    this.edgeScroll(dt);
+    this.camera.clamp(this.obs.map.width, this.obs.map.height);
+    this.renderer.render({
+      obs: this.obs,
+      prev: this.paused ? null : this.prev,
+      alpha: Math.min(1, this.acc / TICK_MS),
+      selection: this.selection,
+      box: this.drag && this.drag.button === 0 && this.isDragging() ? this.drag : null,
+      ghost: this.ghost(),
+      now,
+      debugRevealAll: this.revealAll,
+    });
+    renderMinimap(minimap, this.obs, this.camera, this.revealAll);
+    this.updateHud();
+    if (this.state.over && !overlay.classList.contains('show')) this.showGameOver();
+    requestAnimationFrame(this.frame);
+  };
+
+  edgeScroll(dt: number): void {
+    const speed = (dt / 1000) * 900 / this.camera.zoom;
+    let dx = 0;
+    let dy = 0;
+    if (this.keys.has('ArrowLeft')) dx -= 1;
+    if (this.keys.has('ArrowRight')) dx += 1;
+    if (this.keys.has('ArrowUp')) dy -= 1;
+    if (this.keys.has('ArrowDown')) dy += 1;
+    if (this.mouse.inside && !this.drag && !this.pan && document.hasFocus()) {
+      const m = 10;
+      if (this.mouse.x < m) dx -= 1;
+      if (this.mouse.x > this.camera.viewW - m) dx += 1;
+      if (this.mouse.y < m) dy -= 1;
+      if (this.mouse.y > this.camera.viewH - m) dy += 1;
+    }
+    this.camera.x += dx * speed;
+    this.camera.y += dy * speed;
+  }
+
+  isDragging(): boolean {
+    return !!this.drag && Math.abs(this.drag.x1 - this.drag.x0) + Math.abs(this.drag.y1 - this.drag.y0) > 6;
+  }
+
+  // ---- build placement (client-side preview from observation only) ----
+  ghost(): Ghost | null {
+    if (this.mode.kind !== 'build') return null;
+    const def = BUILDINGS[this.mode.type];
+    const w = this.camera.toWorld(this.mouse.x, this.mouse.y);
+    const tx = Math.round(w.x - def.w / 2);
+    const ty = Math.round(w.y - def.h / 2);
+    const anchors = [
+      ...this.obs.buildings.filter((b) => b.owner === this.pid && b.type === 'hq').map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 })),
+      ...this.obs.points.filter((p) => p.owner === this.pid).map((p) => ({ x: p.x, y: p.y })),
+    ];
+    return { type: this.mode.type, tx, ty, ok: this.placementOk(this.mode.type, tx, ty, anchors), anchors };
+  }
+
+  placementOk(type: BuildingType, tx: number, ty: number, anchors: { x: number; y: number }[]): boolean {
+    const def = BUILDINGS[type];
+    const { width, height, terrain } = this.obs.map;
+    if (tx < 0 || ty < 0 || tx + def.w > width || ty + def.h > height) return false;
+    for (let y = ty; y < ty + def.h; y++)
+      for (let x = tx; x < tx + def.w; x++) {
+        const i = y * width + x;
+        if (terrain[i] !== 0 || this.obs.vision[i] === UNEXPLORED) return false;
+      }
+    for (const b of this.obs.buildings)
+      if (tx < b.tx + b.w && tx + def.w > b.tx && ty < b.ty + b.h && ty + def.h > b.ty) return false;
+    const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
+    return anchors.some((a) => Math.hypot(a.x - c.x, a.y - c.y) <= BUILD_RADIUS) && this.obs.resources >= def.cost;
+  }
+
+  // ---- input ----
+  onMouseDown(e: MouseEvent): void {
+    const r = canvas.getBoundingClientRect();
+    const sx = e.clientX - r.left;
+    const sy = e.clientY - r.top;
+    if (e.button === 1) {
+      this.pan = { x: sx, y: sy, cx: this.camera.x, cy: this.camera.y };
+      e.preventDefault();
+      return;
+    }
+    if (e.button === 0) {
+      if (this.mode.kind === 'build') {
+        const g = this.ghost()!;
+        this.send({ type: 'build', buildingType: g.type, tx: g.tx, ty: g.ty });
+        if (!e.shiftKey) this.mode = { kind: 'normal' };
+        return;
+      }
+      if (this.mode.kind === 'attackMove') {
+        const w = this.camera.toWorld(sx, sy);
+        const ids = this.selectedUnits().map((u) => u.id);
+        if (ids.length) {
+          this.send({ type: 'attackMove', unitIds: ids, x: w.x, y: w.y });
+          this.renderer.addMarker('attackMark', w.x, w.y, performance.now());
+        }
+        if (!e.shiftKey) this.setMode({ kind: 'normal' });
+        return;
+      }
+      this.drag = { x0: sx, y0: sy, x1: sx, y1: sy, button: 0 };
+    }
+    if (e.button === 2) {
+      if (this.mode.kind !== 'normal') {
+        this.setMode({ kind: 'normal' });
+        return;
+      }
+      const w = this.camera.toWorld(sx, sy);
+      this.rightClick(w.x, w.y);
+    }
+  }
+
+  rightClick(wx: number, wy: number): void {
+    const units = this.selectedUnits();
+    const b = this.selectedBuilding();
+    if (!units.length) {
+      if (b && b.owner === this.pid) this.send({ type: 'setRally', buildingId: b.id, x: wx, y: wy });
+      return;
+    }
+    const ids = units.map((u) => u.id);
+    const hit = pickEntity(this.obs, wx, wy);
+    const target = hit.unit ?? hit.building;
+    if (target && target.owner !== this.pid) {
+      this.send({ type: 'attack', unitIds: ids, targetId: target.id });
+      this.renderer.addMarker('attackMark', wx, wy, performance.now());
+    } else {
+      this.send({ type: 'move', unitIds: ids, x: wx, y: wy });
+      this.renderer.addMarker('moveMark', wx, wy, performance.now());
+    }
+  }
+
+  onMouseMove(e: MouseEvent): void {
+    const r = canvas.getBoundingClientRect();
+    this.mouse.x = e.clientX - r.left;
+    this.mouse.y = e.clientY - r.top;
+    if (this.drag) {
+      this.drag.x1 = this.mouse.x;
+      this.drag.y1 = this.mouse.y;
+    }
+    if (this.pan) {
+      this.camera.x = this.pan.cx - (this.mouse.x - this.pan.x) / this.camera.zoom;
+      this.camera.y = this.pan.cy - (this.mouse.y - this.pan.y) / this.camera.zoom;
+    }
+  }
+
+  onMouseUp(e: MouseEvent): void {
+    if (e.button === 1) this.pan = null;
+    if (e.button !== 0 || !this.drag) return;
+    const d = this.drag;
+    this.drag = null;
+    if (!e.shiftKey) this.selection.clear();
+    if (Math.abs(d.x1 - d.x0) + Math.abs(d.y1 - d.y0) > 6) {
+      const a = this.camera.toWorld(Math.min(d.x0, d.x1), Math.min(d.y0, d.y1));
+      const b = this.camera.toWorld(Math.max(d.x0, d.x1), Math.max(d.y0, d.y1));
+      for (const u of this.ownUnits()) if (u.x >= a.x && u.x <= b.x && u.y >= a.y && u.y <= b.y) this.selection.add(u.id);
+      return;
+    }
+    const w = this.camera.toWorld(d.x1, d.y1);
+    const hit = pickEntity(this.obs, w.x, w.y);
+    const now = performance.now();
+    if (hit.unit) {
+      if (hit.unit.owner === this.pid && now - this.lastClick.t < 350 && this.lastClick.id === hit.unit.id) {
+        // Double click: same type on screen.
+        const tl = this.camera.toWorld(0, 0);
+        const br = this.camera.toWorld(this.camera.viewW, this.camera.viewH);
+        for (const u of this.ownUnits())
+          if (u.type === hit.unit.type && u.x >= tl.x && u.x <= br.x && u.y >= tl.y && u.y <= br.y) this.selection.add(u.id);
+      } else if (e.shiftKey && this.selection.has(hit.unit.id)) {
+        this.selection.delete(hit.unit.id);
+      } else if (hit.unit.owner === this.pid || this.selection.size === 0) {
+        if (hit.unit.owner !== this.pid) this.selection.clear();
+        this.selection.add(hit.unit.id);
+      }
+      this.lastClick = { t: now, id: hit.unit.id };
+    } else if (hit.building) {
+      this.selection.clear();
+      this.selection.add(hit.building.id);
+    }
+  }
+
+  setMode(m: Mode): void {
+    this.mode = m;
+    canvas.classList.toggle('target', m.kind !== 'normal');
+  }
+
+  onKey(e: KeyboardEvent): void {
+    const k = e.key;
+    if (k.startsWith('Arrow')) {
+      this.keys.add(k);
+      e.preventDefault();
+      return;
+    }
+    if (this.helpShown && k === 'Escape') {
+      this.toggleHelp();
+      return;
+    }
+    const lower = k.toLowerCase();
+    if (/^[1-9]$/.test(k)) {
+      const n = Number(k);
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        this.groups.set(n, this.selectedUnits().map((u) => u.id));
+      } else {
+        const ids = this.groups.get(n) ?? [];
+        this.selection = new Set(ids);
+        const now = performance.now();
+        if (this.lastGroupKey.n === n && now - this.lastGroupKey.t < 400) this.centerOnSelection();
+        this.lastGroupKey = { t: now, n };
+      }
+      return;
+    }
+    switch (lower) {
+      case 'escape':
+        if (this.mode.kind !== 'normal') this.setMode({ kind: 'normal' });
+        else this.selection.clear();
+        break;
+      case 'a':
+        if (this.selectedUnits().length) this.setMode({ kind: 'attackMove' });
+        break;
+      case 's': {
+        const ids = this.selectedUnits().map((u) => u.id);
+        if (ids.length) this.send({ type: 'stop', unitIds: ids });
+        break;
+      }
+      case 'b':
+        this.beginBuild('barracks');
+        break;
+      case 'q':
+      case 'w': {
+        const b = this.selectedBuilding();
+        if (b && b.owner === this.pid) {
+          const t = BUILDINGS[b.type].produces[lower === 'q' ? 0 : 1];
+          if (t) this.produce(b.id, t);
+        }
+        break;
+      }
+      case 'p':
+        this.togglePause();
+        break;
+      case 'h':
+      case '?':
+        this.toggleHelp();
+        break;
+      case ' ':
+        e.preventDefault();
+        this.centerOnSelection();
+        break;
+    }
+  }
+
+  beginBuild(type: BuildingType): void {
+    if (this.obs.resources < BUILDINGS[type].cost) {
+      this.toast(REASON_TEXT.NOT_ENOUGH_RESOURCES);
+      return;
+    }
+    this.setMode({ kind: 'build', type });
+  }
+
+  produce(buildingId: number, t: UnitType): void {
+    this.send({ type: 'produce', buildingId, unitType: t });
+  }
+
+  centerOnSelection(): void {
+    const us = this.selectedUnits();
+    if (us.length) {
+      this.camera.centerOn(us.reduce((a, u) => a + u.x, 0) / us.length, us.reduce((a, u) => a + u.y, 0) / us.length);
+      return;
+    }
+    const b = this.selectedBuilding();
+    if (b) this.camera.centerOn(b.tx + b.w / 2, b.ty + b.h / 2);
+    else this.centerOnHq();
+  }
+
+  togglePause(): void {
+    this.paused = !this.paused;
+  }
+
+  toggleHelp(): void {
+    this.helpShown = !this.helpShown;
+    if (this.helpShown) {
+      overlayCard.innerHTML = HELP_HTML + '<p><button data-action="closeHelp">關閉（Esc）</button></p>';
+      overlay.classList.add('show');
+    } else {
+      overlay.classList.remove('show');
+    }
+  }
+
+  showGameOver(): void {
+    const win = this.state.winner === this.pid;
+    overlayCard.innerHTML = `<h2>${win ? '勝利' : '戰敗'}</h2>
+      <p>${this.state.winner === null ? '平手' : `${PLAYER_NAMES[this.state.winner]}摧毀了敵方主堡。`}</p>
+      <p class="dim">遊戲時間 ${fmtTime(this.state.tick)}　種子 ${this.seed}</p>
+      <p><button data-action="restart">同一張地圖再來一場</button> <button data-action="newMap">換新地圖</button></p>`;
+    overlay.classList.add('show');
+  }
+
+  // ---- HUD ----
+  hudParts = { stats: '', controls: '', info: '', commands: '' };
+
+  /**
+   * Re-render a HUD block only when its structure changes. Progress-bar widths
+   * are patched in place so buttons are not replaced every tick (keeps hover/click stable).
+   */
+  patch(el: HTMLElement, part: keyof App['hudParts'], html: string): void {
+    const structure = html.replace(/style="width:[^"]*"/g, '');
+    if (structure !== this.hudParts[part]) {
+      this.hudParts[part] = structure;
+      el.innerHTML = html;
+      return;
+    }
+    const widths = [...html.matchAll(/style="width:([^"]*)"/g)].map((m) => m[1]!);
+    el.querySelectorAll<HTMLElement>('[data-bar]').forEach((bar, i) => {
+      const w = widths[i];
+      if (w !== undefined) bar.style.width = w.replace(/;$/, '');
+    });
+  }
+
+  updateHud(): void {
+    const o = this.obs;
+    const stats = `
+      <span class="stat" style="color:${playerColor(this.pid)}">● ${PLAYER_NAMES[this.pid]}</span>
+      <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
+      <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
+      <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
+      <span class="stat">據點 <b>${o.points.filter((p) => p.owner === this.pid).length}</b>/${o.points.length}</span>`;
+    const controls = `
+      <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
+      ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}
+      <span class="dim">除錯：</span>
+      <button data-action="reveal" class="${this.revealAll ? 'on' : ''}">全圖</button>
+      <button data-action="switch">切換操控方</button>
+      <button data-action="newMap">新地圖</button>
+      <button data-action="help">說明 (H)</button>`;
+    if (stats !== this.hudParts.stats) {
+      this.hudParts.stats = stats;
+      statsEl.innerHTML = stats;
+    }
+    this.patch(controlsEl, 'controls', controls);
+    this.patch(info, 'info', this.infoHtml());
+    this.patch(commands, 'commands', this.commandsHtml());
+    debugBanner.textContent = this.revealAll ? '除錯：全圖模式（顯示原始狀態，非正常視野）' : '';
+  }
+
+  infoHtml(): string {
+    const o = this.obs;
+    const b = this.selectedBuilding();
+    if (b) {
+      const def = BUILDINGS[b.type];
+      const own = b.owner === this.pid;
+      let h = `<h4 style="color:${playerColor(b.owner)}">${def.name}${own ? '' : `（${PLAYER_NAMES[b.owner]}）`}</h4>`;
+      h += `<div class="row">耐久 ${Math.ceil(b.hp ?? 0)} / ${def.hp}</div>`;
+      if (b.complete === false) h += `<div class="row">建造中 ${Math.floor((b.buildProgress ?? 0) * 100)}%<span class="bar"><i data-bar style="width:${(b.buildProgress ?? 0) * 100}%"></i></span></div>`;
+      if (own && b.queue) {
+        if (b.queue.length) {
+          h += `<div class="row queue">佇列：${b.queue.map((t) => `<span>${UNITS[t].name}</span>`).join('')}
+            <span class="bar"><i data-bar style="width:${(b.produceProgress ?? 0) * 100}%"></i></span></div>`;
+        } else if (b.complete) h += `<div class="row dim">佇列空。右鍵地面設定集結點。</div>`;
+      }
+      return h;
+    }
+    const units = o.units.filter((u) => this.selection.has(u.id));
+    if (units.length === 1) {
+      const u = units[0]!;
+      const def = UNITS[u.type];
+      return `<h4 style="color:${playerColor(u.owner)}">${def.name}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
+        <div class="row">生命 ${Math.ceil(u.hp)} / ${def.hp}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}</div>
+        <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>`;
+    }
+    if (units.length > 1) {
+      const counts = new Map<UnitType, number>();
+      for (const u of units) counts.set(u.type, (counts.get(u.type) ?? 0) + 1);
+      return `<h4>已選取 ${units.length} 個單位</h4>${[...counts].map(([t, n]) => `<span class="chip">${UNITS[t].name} × ${n}</span>`).join('')}`;
+    }
+    return `<div class="dim">左鍵選取單位或建築。佔領據點增加收入，摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
+      <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
+  }
+
+  commandsHtml(): string {
+    const o = this.obs;
+    const b = this.selectedBuilding();
+    const parts: string[] = [];
+    if (b && b.owner === this.pid && b.complete) {
+      BUILDINGS[b.type].produces.forEach((t, i) => {
+        const def = UNITS[t];
+        const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < 5;
+        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" ${can ? '' : 'disabled'}>
+          ${def.name} <small>(${i === 0 ? 'Q' : 'W'})</small><br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
+      });
+      if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
+    }
+    if (this.selectedUnits().length) {
+      parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
+      parts.push(`<button data-action="stop">停止 <small>(S)</small></button>`);
+    }
+    const bdef = BUILDINGS.barracks;
+    parts.push(`<button data-action="build" data-t="barracks" class="${this.mode.kind === 'build' ? 'on' : ''}" ${o.resources >= bdef.cost ? '' : 'disabled'}>
+      建造${bdef.name} <small>(B)</small><br><small>${bdef.cost} 資源・${bdef.buildTime / TICK_RATE} 秒</small></button>`);
+    return parts.join('');
+  }
+
+  onHudAction(el: HTMLElement): void {
+    const a = el.dataset.action;
+    switch (a) {
+      case 'pause':
+        this.togglePause();
+        break;
+      case 'speed':
+        this.speed = Number(el.dataset.v);
+        break;
+      case 'reveal':
+        this.revealAll = !this.revealAll;
+        this.obs = this.observe();
+        this.prev = null;
+        break;
+      case 'switch':
+        this.pid = (this.pid + 1) % this.state.players.length;
+        this.selection.clear();
+        this.pending = [];
+        this.obs = this.observe();
+        this.prev = null;
+        this.centerOnHq();
+        this.toast(`現在操控：${PLAYER_NAMES[this.pid]}`);
+        break;
+      case 'newMap':
+        this.start((Math.random() * 1e9) | 0);
+        break;
+      case 'restart':
+        this.start(this.seed);
+        break;
+      case 'help':
+      case 'closeHelp':
+        this.toggleHelp();
+        break;
+      case 'produce':
+        this.produce(Number(el.dataset.b), el.dataset.t as UnitType);
+        break;
+      case 'cancel':
+        this.send({ type: 'cancelProduce', buildingId: Number(el.dataset.b) });
+        break;
+      case 'attackMove':
+        this.setMode({ kind: 'attackMove' });
+        break;
+      case 'stop': {
+        const ids = this.selectedUnits().map((u) => u.id);
+        if (ids.length) this.send({ type: 'stop', unitIds: ids });
+        break;
+      }
+      case 'build':
+        this.beginBuild(el.dataset.t as BuildingType);
+        break;
+    }
+  }
+}
+
+function fmtTime(tick: number): string {
+  const s = Math.floor(tick / TICK_RATE);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+const app = new App();
+const seedParam = Number(new URLSearchParams(location.search).get('seed'));
+app.start(Number.isFinite(seedParam) && seedParam > 0 ? seedParam : (Math.random() * 1e9) | 0);
+
+canvas.addEventListener('mousedown', (e) => app.onMouseDown(e));
+window.addEventListener('mousemove', (e) => {
+  if (e.target === canvas) app.mouse.inside = true;
+  app.onMouseMove(e);
+});
+canvas.addEventListener('mouseleave', () => (app.mouse.inside = false));
+window.addEventListener('mouseup', (e) => app.onMouseUp(e));
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    app.camera.zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.15 : 1 / 1.15);
+  },
+  { passive: false },
+);
+window.addEventListener('keydown', (e) => app.onKey(e));
+window.addEventListener('keyup', (e) => app.keys.delete(e.key));
+window.addEventListener('blur', () => app.keys.clear());
+window.addEventListener('resize', () => app.renderer.resize());
+// HUD buttons act on mousedown so a HUD refresh between press and release cannot eat the click.
+for (const el of [topbar, commands, overlay]) {
+  el.addEventListener('mousedown', (e) => {
+    const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
+    if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {
+      e.preventDefault();
+      app.onHudAction(t);
+    }
+  });
+}
+// Minimap: left = move camera, right = move order.
+const minimapTo = (e: MouseEvent) => {
+  const r = minimap.getBoundingClientRect();
+  return {
+    x: ((e.clientX - r.left) / r.width) * app.obs.map.width,
+    y: ((e.clientY - r.top) / r.height) * app.obs.map.height,
+  };
+};
+let minimapDrag = false;
+minimap.addEventListener('mousedown', (e) => {
+  const w = minimapTo(e);
+  if (e.button === 0 && app.mode.kind === 'attackMove') {
+    const ids = app.selectedUnits().map((u) => u.id);
+    if (ids.length) app.send({ type: 'attackMove', unitIds: ids, x: w.x, y: w.y });
+    app.setMode({ kind: 'normal' });
+  } else if (e.button === 0) {
+    minimapDrag = true;
+    app.camera.centerOn(w.x, w.y);
+  } else if (e.button === 2) {
+    app.rightClick(w.x, w.y);
+  }
+});
+window.addEventListener('mousemove', (e) => {
+  if (minimapDrag) {
+    const w = minimapTo(e);
+    app.camera.centerOn(w.x, w.y);
+  }
+});
+window.addEventListener('mouseup', () => (minimapDrag = false));
+minimap.addEventListener('contextmenu', (e) => e.preventDefault());
+
+requestAnimationFrame(app.frame);
