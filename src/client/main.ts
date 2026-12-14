@@ -32,7 +32,9 @@ import {
   type ReplayFile,
 } from '../bots/replay';
 import { hashState } from '../sim/index';
-import { HELP_HTML, orderText, REASON_TEXT } from './text';
+import { debugRevealObservation } from '../gateway/debug';
+import { RemoteLink, detectServer, type ServerInfo } from './remote';
+import { HELP_HTML, orderText, REASON_TEXT, reasonText } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -100,6 +102,11 @@ class App {
   /** Watching a replay: commands come from the file, not from the player or bots. */
   playback: { file: ReplayFile; cursor: ReplayCursor } | null = null;
   seeking = false;
+  /** Online mode: the server owns the game; we only render its observations. */
+  remote: RemoteLink | null = null;
+  serverInfo: ServerInfo | null = null;
+  needCenter = false;
+  lobbyShown = '';
   selection = new Set<number>();
   groups = new Map<number, number[]>();
   mode: Mode = { kind: 'normal' };
@@ -148,27 +155,31 @@ class App {
     });
   }
 
+  /** Switch to online mode: connect to the server that served this page. */
+  goOnline(info: ServerInfo): void {
+    this.serverInfo = info;
+    this.playback = null;
+    this.bots = [];
+    this.remote = new RemoteLink(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`, {
+      onReject: (reason) => this.toast(reasonText(reason)),
+      onReplay: (r) => this.showExport(r),
+      onError: (reason, detail) => this.toast(reason === 'NO_SEAT' ? '伺服器上沒有空的人類座位' : `伺服器：${reason} ${detail ?? ''}`),
+      onWelcome: () => {
+        this.pid = this.remote!.seat;
+        this.seed = this.remote!.seed;
+        this.selection.clear();
+        this.needCenter = true;
+        overlay.classList.remove('show');
+        this.lobbyShown = '';
+        this.toast(`已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
+      },
+      onClose: () => this.toast('與伺服器的連線中斷，請重新整理頁面'),
+    });
+  }
+
   /** The only data the client draws from. Debug "reveal all" is the single marked exception. */
   observe(): Observation {
-    const o = observe(this.state, this.pid);
-    if (!this.revealAll) return o;
-    // DEBUG ONLY: reads raw state to reveal the whole map.
-    const s = this.state;
-    o.vision = new Uint8Array(o.vision.length).fill(2);
-    const known = new Set(o.units.map((u) => u.id));
-    for (const u of s.units)
-      if (!known.has(u.id))
-        o.units.push({ id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: UNITS[u.type].hp });
-    o.buildings = o.buildings.filter((b) => b.visible);
-    const kb = new Set(o.buildings.map((b) => b.id));
-    for (const b of s.buildings)
-      if (!kb.has(b.id))
-        o.buildings.push({
-          id: b.id, type: b.type, owner: b.owner, tx: b.tx, ty: b.ty, w: b.w, h: b.h,
-          maxHp: BUILDINGS[b.type].hp, visible: true, hp: b.hp, complete: b.complete,
-          buildProgress: BUILDINGS[b.type].buildTime ? b.built / BUILDINGS[b.type].buildTime : 1,
-        });
-    return o;
+    return this.revealAll ? debugRevealObservation(this.state, this.pid) : observe(this.state, this.pid);
   }
 
   centerOnHq(): void {
@@ -178,6 +189,10 @@ class App {
   }
 
   send(cmd: Command): void {
+    if (this.remote) {
+      this.remote.send(cmd);
+      return;
+    }
     if (this.playback) {
       this.toast('重播中無法下指令：按「接手繼續玩」後才能操作');
       return;
@@ -226,7 +241,22 @@ class App {
   frame = (now: number): void => {
     const dt = Math.min(250, now - this.last);
     this.last = now;
-    if (!this.paused && !this.state.over) {
+    if (this.remote) {
+      const r = this.remote;
+      if (r.obs && r.obs !== this.obs) {
+        this.prev = r.prev;
+        this.obs = r.obs;
+        this.renderer.addShots(this.obs.events, this.obs, now);
+        if (this.needCenter) {
+          this.needCenter = false;
+          this.centerOnHq();
+        }
+      }
+      this.paused = r.paused;
+      this.speed = r.speed;
+      this.acc = Math.min(TICK_MS / r.speed, now - r.obsAt) * r.speed;
+      this.showLobby();
+    } else if (!this.paused && !this.state.over) {
       this.acc += dt * this.speed;
       let steps = 0;
       while (this.acc >= TICK_MS && steps < 12) {
@@ -265,7 +295,8 @@ class App {
     });
     renderMinimap(minimap, this.obs, this.camera, this.revealAll);
     this.updateHud();
-    if (this.state.over && !overlay.classList.contains('show')) this.showGameOver();
+    const over = this.remote ? !!this.remote.over : this.state.over;
+    if (over && !overlay.classList.contains('show')) this.showGameOver();
     requestAnimationFrame(this.frame);
   };
 
@@ -531,6 +562,10 @@ class App {
   }
 
   togglePause(): void {
+    if (this.remote) {
+      this.remote.control(this.remote.paused ? 'resume' : 'pause');
+      return;
+    }
     if (this.playback && this.paused && this.state.tick >= this.playback.file.tick) {
       this.toast('已經是記錄的最後一刻：拖曳時間軸回看，或按「接手繼續玩」');
       return;
@@ -646,11 +681,51 @@ class App {
     this.toast(`已接手 ${PLAYER_NAMES[this.pid]}，按「繼續」開始`);
   }
 
+  onlineLabel(): string {
+    const r = this.remote!;
+    const name = (i: number) => {
+      const st = r.seats[i];
+      if (!st) return '?';
+      return st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : '人類';
+    };
+    return `<span class="dim" title="伺服器權威模式">線上：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
+  }
+
+  showLobby(): void {
+    const r = this.remote!;
+    const key = r.started || !r.welcomeSeen() ? '' : r.waitingFor.join(',');
+    if (key === this.lobbyShown) return;
+    this.lobbyShown = key;
+    if (!key) {
+      if (overlayCard.dataset.kind === 'lobby') overlay.classList.remove('show');
+      return;
+    }
+    overlayCard.dataset.kind = 'lobby';
+    overlayCard.innerHTML = `<h3>等待玩家加入</h3>
+      <p>你是 ${PLAYER_NAMES[this.pid]}。還在等：${r.waitingFor.map((i) => `${PLAYER_NAMES[i]}（${r.seats[i]?.kind === 'agent' ? 'AI 代理' : '人類'}）`).join('、')}</p>
+      <p class="dim">AI 代理可用 <code>npm run agent -- --seat ${r.waitingFor[0]}</code> 接入。</p>`;
+    overlay.classList.add('show');
+  }
+
+  showExport(r: ReplayFile): void {
+    overlayCard.dataset.kind = 'export';
+    overlayCard.innerHTML = `<h3>匯出這一局（伺服器記錄）</h3>
+      <p class="dim">種子 ${r.seed}・遊戲時間 ${fmtTime(r.tick)}・${r.commands.length} 個指令・版本 ${r.build}<br>
+      複製貼給 Claude 即可精確重建。觀看重播請用離線版（試玩版 artifact 或 npm run dev）。</p>
+      <textarea id="replayOut" readonly rows="5" style="width:100%">${escapeHtml(JSON.stringify(r))}</textarea>
+      <p><button data-action="copyReplay">複製這一局</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
+    overlay.classList.add('show');
+    this.helpShown = true;
+  }
+
   showGameOver(): void {
-    const win = this.state.winner === this.pid;
+    const winner = this.remote ? this.remote.over!.winner : this.state.winner;
+    const tick = this.remote ? this.remote.over!.tick : this.state.tick;
+    const win = winner === this.pid;
+    overlayCard.dataset.kind = 'over';
     overlayCard.innerHTML = `<h2>${win ? '勝利' : '戰敗'}</h2>
-      <p>${this.state.winner === null ? '平手' : `${PLAYER_NAMES[this.state.winner]}摧毀了敵方主堡。`}</p>
-      <p class="dim">遊戲時間 ${fmtTime(this.state.tick)}　種子 ${this.seed}</p>
+      <p>${winner === null ? '平手' : `${PLAYER_NAMES[winner]}摧毀了敵方主堡。`}</p>
+      <p class="dim">遊戲時間 ${fmtTime(tick)}　種子 ${this.seed}</p>
       <p><button data-action="restart">同一張地圖再來一場</button> <button data-action="newMap">換新地圖</button></p>`;
     overlay.classList.add('show');
   }
@@ -687,11 +762,12 @@ class App {
     const controls = `
       <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}
+      ${this.remote ? this.onlineLabel() : `
       <button data-action="opponent" title="敵方由誰操控">對手：${this.opponent ? STYLES[this.opponent]!.name + ' bot' : '無 AI'}</button>
-      <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>
+      <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>`}
       <span class="dim">除錯：</span>
-      <button data-action="reveal" class="${this.revealAll ? 'on' : ''}">全圖</button>
-      <button data-action="switch">切換操控方</button>
+      ${!this.remote || this.remote.debug ? `<button data-action="reveal" class="${(this.remote ? this.remote.reveal : this.revealAll) ? 'on' : ''}">全圖</button>` : ''}
+      ${this.remote ? '' : '<button data-action="switch">切換操控方</button>'}
       <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
@@ -703,7 +779,7 @@ class App {
     this.patch(controlsEl, 'controls', controls);
     this.patch(info, 'info', this.infoHtml());
     this.patch(commands, 'commands', this.commandsHtml());
-    debugBanner.textContent = this.revealAll ? '除錯：全圖模式（顯示原始狀態，非正常視野）' : '';
+    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? '除錯：全圖模式（顯示原始狀態，非正常視野）' : '';
     replayBar.classList.toggle('show', !!this.playback);
     if (this.playback) {
       const end = this.playback.file.tick;
@@ -779,9 +855,14 @@ class App {
         this.togglePause();
         break;
       case 'speed':
-        this.speed = Number(el.dataset.v);
+        if (this.remote) this.remote.control('speed', Number(el.dataset.v));
+        else this.speed = Number(el.dataset.v);
         break;
       case 'reveal':
+        if (this.remote) {
+          this.remote.control('reveal');
+          break;
+        }
         this.revealAll = !this.revealAll;
         this.obs = this.observe();
         this.prev = null;
@@ -809,16 +890,21 @@ class App {
         this.toast(`現在操控：${PLAYER_NAMES[this.pid]}`);
         break;
       case 'newMap':
-        this.start((Math.random() * 1e9) | 0);
+        if (this.remote) this.remote.control('restart');
+        else this.start((Math.random() * 1e9) | 0);
+        overlay.classList.remove('show');
         break;
       case 'restart':
-        this.start(this.seed);
+        if (this.remote) this.remote.control('restart', this.seed);
+        else this.start(this.seed);
+        overlay.classList.remove('show');
         break;
       case 'copySeed':
         this.copy(String(this.seed), '已複製種子');
         break;
       case 'replay':
-        this.showReplay();
+        if (this.remote) this.remote.control('export');
+        else this.showReplay();
         break;
       case 'copyReplay': {
         const ta = overlayCard.querySelector('#replayOut') as HTMLTextAreaElement;
@@ -949,3 +1035,6 @@ window.addEventListener('mouseup', () => (minimapDrag = false));
 minimap.addEventListener('contextmenu', (e) => e.preventDefault());
 
 requestAnimationFrame(app.frame);
+void detectServer().then((info) => {
+  if (info) app.goOnline(info);
+});

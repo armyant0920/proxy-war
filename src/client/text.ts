@@ -19,6 +19,17 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   ALREADY_OWNED: '這個據點已經是你的',
 };
 
+const GATEWAY_TEXT: Record<string, string> = {
+  ACTION_BUDGET: '超過指令預算（下令太快）',
+  OBSERVE_BUDGET: '超過觀察預算',
+  NOT_SEATED: '你沒有座位',
+  NOT_STARTED: '遊戲尚未開始',
+};
+
+export function reasonText(reason: string): string {
+  return (REASON_TEXT as Record<string, string>)[reason] ?? GATEWAY_TEXT[reason] ?? reason;
+}
+
 export function orderText(o: Order | undefined, hasTarget: boolean): string {
   if (!o) return '';
   if (hasTarget) return '交戰中';
