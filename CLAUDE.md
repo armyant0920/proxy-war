@@ -1,6 +1,6 @@
 # proxy-war — AI 協作開發說明
 
-這份檔案給接手本專案的 AI（Claude、Claude Code 或其他代理）閱讀。開工前先讀完，並讀 `docs/design.md` 與 `docs/milestones.md`。
+這份檔案給接手本專案的 AI（Claude、Claude Code 或其他代理）閱讀。開工前先讀完，並讀 `docs/vision.md`（玩法方向與決策）、`docs/design.md`（架構與機制）與 `docs/milestones.md`。
 
 ## 專案是什麼
 
@@ -21,6 +21,7 @@
 - 依 `docs/milestones.md` 進行。使用者說「執行 Mx」時：做到該里程碑的完成條件全部通過、開 PR、回報結果與偏差。
 - 每個里程碑一個分支（例如 `m1a-world`）＋ PR。
 - **每個版本都要在 `docs/version-history.md` 新增一筆**：為什麼改、解決什麼、重要決策。README 的功能列表要與實際一致。
+- **和使用者討論出新的玩法方向或決定時，更新 `docs/vision.md`**（標記 ✅ 已決定／💭 構想中／❓ 待討論，並在「討論紀錄」加一行）。使用者的例子是方向示意，記錄時不要擴寫成硬性規格。
 - 遇到會影響玩法或架構的設計決策，停下來問使用者，不要自己猜。使用者給的例子是方向示意，不是硬性規格，不要把它展開成一堆設定或列舉。
 - 提交前執行 `npm run check`（typecheck + test + build）。
 

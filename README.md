@@ -39,6 +39,7 @@ npm run build:mcp                                 # 打包 MCP 橋接 dist-mcp/p
 
 ## 文件
 
+- `docs/vision.md` — 玩法構想與設計紀錄（持續更新）
 - `docs/design.md` — 設計理念、架構、機制
 - `docs/milestones.md` — 里程碑與完成條件
 - `docs/protocol.md` — 伺服器／代理連線協定
