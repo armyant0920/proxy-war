@@ -27,6 +27,7 @@ export function runWsAgent(url: string, controller: Controller, seat?: number): 
     let terrain: Uint8Array | undefined;
     let nextId = 1;
     let waiting = false;
+    let windowOpen = false;
     const send = (m: ClientMessage) => ws.send(JSON.stringify(m));
     ws.on('open', () => send({ t: 'hello', role: 'agent', seat, name: controller.name }));
     ws.on('error', reject);
@@ -37,6 +38,11 @@ export function runWsAgent(url: string, controller: Controller, seat?: number): 
           stats.seat = m.seat;
           map = m.map;
           terrain = b64ToBytes(m.map.terrain);
+          break;
+        case 'window':
+          windowOpen = true;
+          waiting = true;
+          send({ t: 'observe', id: nextId++ });
           break;
         case 'tick':
           if (m.tick % DECISION_INTERVAL === 0 && !waiting) {
@@ -53,11 +59,21 @@ export function runWsAgent(url: string, controller: Controller, seat?: number): 
             stats.sent++;
             send({ t: 'cmd', id: nextId++, command });
           }
+          if (windowOpen) {
+            windowOpen = false;
+            send({ t: 'ready' });
+          }
           break;
         }
         case 'result':
           if (!m.ok) {
-            if (m.reason === 'OBSERVE_BUDGET') waiting = false;
+            if (m.reason === 'OBSERVE_BUDGET') {
+              waiting = false;
+              if (windowOpen) {
+                windowOpen = false;
+                send({ t: 'ready' });
+              }
+            }
             else if (m.reason === 'ACTION_BUDGET') stats.overBudget++;
             else stats.rejected++;
           }

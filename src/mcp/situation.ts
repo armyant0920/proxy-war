@@ -1,0 +1,251 @@
+/**
+ * Turns an Observation into a compact text briefing for a language-model
+ * commander, and the difference between two observations into events.
+ * Pure functions: no I/O. Agent-facing text is English (fewer tokens, and
+ * small local models follow it more reliably).
+ */
+import {
+  BUILDINGS,
+  BUDGETS,
+  BUILD_RADIUS,
+  CAPTURE,
+  ECONOMY,
+  TICK_RATE,
+  UNITS,
+  type Observation,
+  type ObsBuilding,
+  type ObsUnit,
+  type UnitType,
+} from '../sim/index';
+import type { BudgetStatus } from '../gateway/gateway';
+
+export const pointLabel = (i: number): string => String.fromCharCode(65 + i);
+const r1 = (v: number): number => Math.round(v * 10) / 10;
+const xy = (x: number, y: number): string => `(${r1(x)},${r1(y)})`;
+export const fmtTime = (tick: number): string => {
+  const s = Math.floor(tick / TICK_RATE);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export interface Group {
+  label: string;
+  ids: number[];
+  x: number;
+  y: number;
+}
+
+/** Greedy proximity clustering, deterministic (id order). */
+export function cluster(units: ObsUnit[], radius = 4): { units: ObsUnit[]; x: number; y: number }[] {
+  const out: { units: ObsUnit[]; x: number; y: number }[] = [];
+  for (const u of [...units].sort((a, b) => a.id - b.id)) {
+    const c = out.find((g) => Math.hypot(g.x - u.x, g.y - u.y) <= radius);
+    if (c) {
+      c.units.push(u);
+      c.x = c.units.reduce((a, v) => a + v.x, 0) / c.units.length;
+      c.y = c.units.reduce((a, v) => a + v.y, 0) / c.units.length;
+    } else out.push({ units: [u], x: u.x, y: u.y });
+  }
+  return out;
+}
+
+function counts(units: ObsUnit[]): string {
+  const m = new Map<UnitType, number>();
+  for (const u of units) m.set(u.type, (m.get(u.type) ?? 0) + 1);
+  return [...m].map(([t, n]) => `${t}×${n}`).join(' ');
+}
+
+function orderSummary(units: ObsUnit[], obs: Observation): string {
+  const m = new Map<string, number>();
+  for (const u of units) {
+    const o = u.order;
+    let k: string;
+    if (u.targetId) k = 'fighting';
+    else if (!o || o.type === 'idle') k = 'idle';
+    else if (o.type === 'capture') k = `capturing ${pointLabel(obs.points.findIndex((p) => p.id === o.pointId))}`;
+    else if (o.type === 'attack') k = `attacking #${o.targetId}`;
+    else k = `${o.type === 'move' ? 'moving' : 'attack-moving'}→${xy(o.x, o.y)}`;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  return [...m].map(([k, n]) => (m.size === 1 ? k : `${k}×${n}`)).join(', ');
+}
+
+function buildingLine(b: ObsBuilding, mine: boolean): string {
+  const def = BUILDINGS[b.type];
+  let s = `${b.type}#${b.id} at ${xy(b.tx, b.ty)} size ${b.w}x${b.h}`;
+  if (!b.visible) return `${s} (last seen, may have changed)`;
+  s += ` hp ${Math.ceil(b.hp ?? 0)}/${def.hp}`;
+  if (b.complete === false) s += ` UNDER CONSTRUCTION ${Math.floor((b.buildProgress ?? 0) * 100)}%`;
+  if (mine && b.complete) {
+    s += ` produces ${def.produces.join('/')}`;
+    if (b.queue?.length) s += ` queue: ${b.queue.map((t, i) => (i === 0 ? `${t} ${Math.floor((b.produceProgress ?? 0) * 100)}%` : t)).join(', ')}`;
+    else s += ' queue empty';
+    if (b.rally) s += ` rally ${xy(b.rally.x, b.rally.y)}`;
+  }
+  return s;
+}
+
+export interface Briefing {
+  text: string;
+  /** Group label → unit ids, so tools can accept "G1". */
+  groups: Map<string, number[]>;
+}
+
+/** The full situation report for one observation. */
+export function briefing(obs: Observation & { budget?: BudgetStatus }, events: string[] = []): Briefing {
+  const me = obs.playerId;
+  const lines: string[] = [];
+  const b = obs.budget;
+  lines.push(
+    `time ${fmtTime(obs.tick)} (tick ${obs.tick}) | you are player ${me} | resources ${Math.floor(obs.resources)} (+${obs.incomePerSec}/s) | pop ${obs.pop.used}${obs.pop.queued ? `+${obs.pop.queued} queued` : ''}/${obs.pop.cap}`,
+  );
+  if (b)
+    lines.push(
+      `budget: ${b.commands} orders available (+${b.commandsPerSecond}/s)` +
+        (b.observations === null ? '' : `, ${b.observations} looks (+${b.observationsPerSecond}/s)`),
+    );
+  if (obs.over) lines.push(`GAME OVER — ${obs.winner === me ? 'YOU WON' : obs.winner === null ? 'draw' : 'you lost'}`);
+
+  lines.push('', 'Capture points (income +' + ECONOMY.pointIncomePerSec + '/s each):');
+  obs.points.forEach((p, i) => {
+    const owner = p.owner === null ? 'neutral' : p.owner === me ? 'OURS' : 'ENEMY';
+    const prog = p.progress > 0 && p.progress < 1 && p.progressOwner !== null ? ` (${p.progressOwner === me ? 'we are' : 'enemy is'} at ${Math.floor(p.progress * 100)}%)` : '';
+    lines.push(`  ${pointLabel(i)} ${xy(p.x, p.y)} ${owner}${prog}`);
+  });
+
+  const mine = obs.units.filter((u) => u.owner === me);
+  const groups = new Map<string, number[]>();
+  lines.push('', `Your units (${mine.length}):`);
+  cluster(mine).forEach((g, i) => {
+    const label = `G${i + 1}`;
+    groups.set(label, g.units.map((u) => u.id));
+    const hp = g.units.reduce((a, u) => a + u.hp, 0) / g.units.reduce((a, u) => a + u.maxHp, 0);
+    lines.push(
+      `  ${label} at ${xy(g.x, g.y)}: ${counts(g.units)} | ${orderSummary(g.units, obs)} | hp ${Math.round(hp * 100)}% | ids ${g.units.map((u) => u.id).join(',')}`,
+    );
+  });
+  if (!mine.length) lines.push('  (none)');
+
+  lines.push('', 'Your buildings:');
+  for (const bl of obs.buildings.filter((x) => x.owner === me)) lines.push(`  ${buildingLine(bl, true)}`);
+
+  const enemies = obs.units.filter((u) => u.owner !== me);
+  lines.push('', `Visible enemy units (${enemies.length}):`);
+  cluster(enemies).forEach((g, i) => {
+    lines.push(`  E${i + 1} at ${xy(g.x, g.y)}: ${counts(g.units)} | ids ${g.units.map((u) => `${u.id}(${Math.ceil(u.hp)}hp)`).join(',')}`);
+  });
+  if (!enemies.length) lines.push('  (none in sight)');
+  const eb = obs.buildings.filter((x) => x.owner !== me);
+  lines.push('Known enemy buildings:');
+  for (const bl of eb) lines.push(`  ${buildingLine(bl, false)}`);
+  if (!eb.length) {
+    const s = obs.map.starts.find((_, i) => i !== me);
+    lines.push(`  (none seen) enemy start position: ${s ? xy(s.x + BUILDINGS.hq.w / 2, s.y + BUILDINGS.hq.h / 2) : '?'}`);
+  }
+
+  if (events.length) lines.push('', 'Since last report:', ...events.map((e) => `  - ${e}`));
+  return { text: lines.join('\n'), groups };
+}
+
+export interface ObsEvent {
+  text: string;
+  /** Major events end wait_for_event early. */
+  major: boolean;
+}
+
+/** What changed between two observations of the same player. */
+export function diffEvents(prev: Observation, cur: Observation): ObsEvent[] {
+  const me = cur.playerId;
+  const ev: ObsEvent[] = [];
+  const t = fmtTime(cur.tick);
+  const prevUnits = new Map(prev.units.map((u) => [u.id, u]));
+  const curUnits = new Map(cur.units.map((u) => [u.id, u]));
+
+  const lost = prev.units.filter((u) => u.owner === me && !curUnits.has(u.id));
+  if (lost.length) ev.push({ text: `${t} lost ${counts(lost)} near ${xy(lost[0]!.x, lost[0]!.y)}`, major: true });
+
+  const hit = cur.units.filter((u) => u.owner === me && (prevUnits.get(u.id)?.hp ?? u.hp) > u.hp);
+  if (hit.length) {
+    const g = cluster(hit, 6);
+    for (const c of g) ev.push({ text: `${t} under attack near ${xy(c.x, c.y)} (${c.units.length} of our units hit)`, major: true });
+  }
+
+  const fresh = cur.units.filter((u) => u.owner === me && !prevUnits.has(u.id));
+  if (fresh.length) ev.push({ text: `${t} new units ready: ${fresh.map((u) => `${u.type}#${u.id}`).join(', ')}`, major: false });
+
+  const spotted = cur.units.filter((u) => u.owner !== me && !prevUnits.has(u.id));
+  if (spotted.length) for (const c of cluster(spotted, 6)) ev.push({ text: `${t} enemy spotted near ${xy(c.x, c.y)}: ${counts(c.units)}`, major: true });
+
+  const prevB = new Map(prev.buildings.map((b) => [b.id, b]));
+  for (const b of cur.buildings.filter((x) => x.owner === me)) {
+    const p = prevB.get(b.id);
+    if (p && (p.hp ?? 0) > (b.hp ?? 0) + 0.5 && b.complete !== false) ev.push({ text: `${t} our ${b.type}#${b.id} is under attack (hp ${Math.ceil(b.hp ?? 0)})`, major: true });
+    if (p && p.complete === false && b.complete) ev.push({ text: `${t} ${b.type}#${b.id} construction finished`, major: false });
+  }
+  const curB = new Set(cur.buildings.map((b) => b.id));
+  for (const p of prev.buildings) if (p.owner === me && !curB.has(p.id)) ev.push({ text: `${t} our ${p.type}#${p.id} was destroyed`, major: true });
+
+  cur.points.forEach((p, i) => {
+    const q = prev.points.find((x) => x.id === p.id);
+    if (!q || q.owner === p.owner) return;
+    const who = p.owner === null ? 'neutral' : p.owner === me ? 'OURS' : 'ENEMY';
+    ev.push({ text: `${t} point ${pointLabel(i)} is now ${who}`, major: true });
+  });
+
+  if (cur.over && !prev.over) ev.push({ text: `${t} GAME OVER — ${cur.winner === me ? 'you won' : 'you lost'}`, major: true });
+  return ev;
+}
+
+/** ASCII map from this player's point of view. */
+export function asciiMap(obs: Observation): string {
+  const { width, height, terrain } = obs.map;
+  const me = obs.playerId;
+  const grid: string[][] = [];
+  for (let y = 0; y < height; y++) {
+    const row: string[] = [];
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      row.push(obs.vision[i] === 0 ? '?' : terrain[i] ? '#' : '.');
+    }
+    grid.push(row);
+  }
+  for (const b of obs.buildings) {
+    const ch = b.type === 'hq' ? 'H' : 'B';
+    for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) grid[y]![x] = b.owner === me ? ch : ch.toLowerCase();
+  }
+  obs.points.forEach((p, i) => (grid[Math.floor(p.y)]![Math.floor(p.x)] = pointLabel(i)));
+  const ruler = '    ' + Array.from({ length: width }, (_, x) => (x % 10 === 0 ? String((x / 10) % 10) : ' ')).join('');
+  const body = grid.map((r, y) => `${String(y).padStart(3)} ${r.join('')}`).join('\n');
+  return [
+    `Map ${width}x${height} tiles. x grows right (0..${width - 1}), y grows down (0..${height - 1}). Ruler shows tens of x.`,
+    `Legend: . ground  # rock (impassable)  ? unexplored  H/B your HQ/barracks  h/b enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points`,
+    ruler,
+    body,
+  ].join('\n');
+}
+
+/** Static rules text (numbers come from config so it never goes stale). */
+export function rulesText(): string {
+  const u = Object.entries(UNITS)
+    .map(
+      ([k, d]) =>
+        `  ${k}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s, pop ${d.pop}`,
+    )
+    .join('\n');
+  const bl = Object.entries(BUILDINGS)
+    .map(([k, d]) => `  ${k}: hp ${d.hp}, size ${d.w}x${d.h}, produces ${d.produces.join('/')}${d.buildable ? `, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s` : ' (start building)'}`)
+    .join('\n');
+  const a = BUDGETS.agent;
+  return `proxy-war — real-time strategy, you command one side against an opponent.
+WIN: destroy the enemy hq. LOSE: your hq is destroyed.
+MAP: tile grid, x right, y down; positions are tile coordinates (decimals allowed). Fog of war: you only see near your units/buildings.
+ECONOMY: no workers. Income = ${ECONOMY.baseIncomePerSec}/s base + ${ECONOMY.pointIncomePerSec}/s per capture point you own. Pop cap ${ECONOMY.popCap}.
+CAPTURE: explicit order only. Units with a capture order walk into the point's circle (radius ${CAPTURE.radius}), stand still and capture (more units = faster, up to ${CAPTURE.maxRatePerTick}). Any enemy unit inside the circle freezes progress. An enemy point must first be drained to neutral. Capturing units fight back but stay at the point.
+ORDERS: move ignores enemies (use it to retreat or reposition). attack_move fights anything on the way. attack targets one visible entity. Idle units defend themselves nearby.
+BUILD: barracks must be placed on explored, free ground within ${BUILD_RADIUS} tiles of your hq or a point you own. No builder needed.
+UNITS:
+${u}
+BUILDINGS:
+${bl}
+BUDGET: you get ${a.commands.perSecond} orders per second of game time (store up to ${a.commands.capacity}) and ${a.observations!.perSecond} looks per second (store up to ${a.observations!.capacity}). One order can command any number of units — prefer orders to whole groups. Orders over budget are refused.
+TIME: the game keeps running while you think, unless the server uses decision windows (then it pauses until you call wait_for_event).`;
+}

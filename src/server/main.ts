@@ -1,6 +1,7 @@
 /**
  * Authoritative game server.
  *   npm run server -- [--port 8787] [--seed N] [--p0 human] [--p1 bot:balanced] [--tick-ms 50] [--debug]
+ *                      [--window 5] [--window-timeout 60]   (decision windows: pause every 5 s of game time for agents)
  * Seat kinds: human | agent | bot:<style>   (styles: balanced, rush)
  * Serves the browser client from dist/ and the WebSocket protocol on /ws.
  */
@@ -26,12 +27,22 @@ export interface ServerOptions {
   debug?: boolean;
   autoStart?: boolean;
   staticDir?: string;
+  window?: number;
+  windowTimeoutMs?: number;
 }
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 export function startServer(opts: ServerOptions) {
-  const room = new Room({ seats: opts.seats, seed: opts.seed, tickMs: opts.tickMs, debug: opts.debug, autoStart: opts.autoStart });
+  const room = new Room({
+    seats: opts.seats,
+    seed: opts.seed,
+    tickMs: opts.tickMs,
+    debug: opts.debug,
+    autoStart: opts.autoStart,
+    window: opts.window,
+    windowTimeoutMs: opts.windowTimeoutMs,
+  });
   const root = resolve(opts.staticDir ?? 'dist');
   const http = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
@@ -107,10 +118,13 @@ if (process.argv[1] && /main\.ts$/.test(process.argv[1])) {
     seed,
     tickMs: arg('tick-ms') ? Number(arg('tick-ms')) : undefined,
     debug: process.argv.includes('--debug'),
+    window: arg('window') ? Number(arg('window')) : undefined,
+    windowTimeoutMs: arg('window-timeout') ? Number(arg('window-timeout')) * 1000 : undefined,
   };
   startServer(opts).then(({ port, room }) => {
     const desc = seats.map((s, i) => `P${i}=${s.kind === 'bot' ? `bot:${s.style}` : s.kind}`).join('  ');
-    console.log(`proxy-war server ${BUILD} on http://localhost:${port}   ${desc}   seed ${room.state.seed}${opts.debug ? '   [debug]' : ''}`);
+    const mode = room.windowTicks ? `   decision windows every ${opts.window}s` : '';
+    console.log(`proxy-war server ${BUILD} on http://localhost:${port}   ${desc}   seed ${room.state.seed}${mode}${opts.debug ? '   [debug]' : ''}`);
     console.log(`agents connect to ws://localhost:${port}/ws`);
   });
 }

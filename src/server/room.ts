@@ -22,6 +22,13 @@ export interface RoomOptions {
   debug?: boolean;
   /** Start without waiting for every seat (tests, agent-only runs). */
   autoStart?: boolean;
+  /**
+   * Decision-window mode: every `window` seconds of game time the game pauses
+   * until every agent seat sends `ready` (or `windowTimeoutMs` passes).
+   * Thinking time then does not cost game time. 0/undefined = real time.
+   */
+  window?: number;
+  windowTimeoutMs?: number;
 }
 
 interface Client {
@@ -53,6 +60,12 @@ export class Room {
   readonly tickMs: number;
   readonly debug: boolean;
   private autoStart: boolean;
+  readonly windowTicks: number;
+  readonly windowTimeoutMs: number;
+  /** Agent seats we are waiting on in the current decision window (null = no window open). */
+  awaiting: Set<number> | null = null;
+  private nextWindowAt = 0;
+  private windowTimer: ReturnType<typeof setTimeout> | null = null;
   /** Called after every tick (tests). */
   onTick?: (room: Room) => void;
 
@@ -61,6 +74,8 @@ export class Room {
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
     this.autoStart = !!opts.autoStart;
+    this.windowTicks = Math.round((opts.window ?? 0) * TICK_RATE);
+    this.windowTimeoutMs = opts.windowTimeoutMs ?? 60_000;
     this.newGame(opts.seed ?? ((Math.random() * 1e9) | 0));
   }
 
@@ -71,6 +86,8 @@ export class Room {
     this.log = [];
     this.pendingMeta = [];
     this.paused = false;
+    this.closeWindow();
+    this.nextWindowAt = 0;
   }
 
   // ---- connections ----
@@ -80,7 +97,12 @@ export class Room {
   }
 
   disconnect(conn: Conn): void {
+    const c = this.clients.get(conn);
     this.clients.delete(conn);
+    if (c && this.awaiting) {
+      this.awaiting.delete(c.seat);
+      if (this.awaiting.size === 0) this.closeWindow();
+    }
   }
 
   private seatTaken(seat: number): boolean {
@@ -105,6 +127,7 @@ export class Room {
       budget: this.gateway.budget(c.seat),
       debug: this.debug,
       started: this.started,
+      window: this.windowTicks / TICK_RATE,
     });
     if (c.role === 'human') this.pushObservation(conn, c);
   }
@@ -145,6 +168,14 @@ export class Room {
         const r = this.gateway.observe(c.seat);
         if (!r.ok) return conn.send({ t: 'result', id: msg.id, ok: false, reason: r.reason, retryInTicks: r.retryInTicks });
         conn.send({ t: 'obs', id: msg.id, obs: obsToWire(r.obs), paused: this.paused, speed: this.speed, reveal: false });
+        return;
+      }
+      case 'ready': {
+        if (c.role !== 'agent' || c.seat < 0) return;
+        if (this.awaiting) {
+          this.awaiting.delete(c.seat);
+          if (this.awaiting.size === 0) this.closeWindow();
+        }
         return;
       }
       case 'control': {
@@ -204,6 +235,10 @@ export class Room {
   /** Advance one tick. Public for tests. */
   tick(): void {
     if (!this.started || this.paused || this.state.over) return;
+    if (this.windowTicks > 0) {
+      if (this.awaiting) return; // waiting for decisions
+      if (this.state.tick >= this.nextWindowAt && this.openWindow()) return;
+    }
     // In-server bots decide through the same gateway and budgets as remote agents.
     if (this.state.tick % DECISION_INTERVAL === 0) {
       this.bots.forEach((bot, pid) => {
@@ -230,6 +265,26 @@ export class Room {
     this.onTick?.(this);
   }
 
+  /** Pause for decisions. Returns false when there is no remote agent to wait for. */
+  private openWindow(): boolean {
+    const agents = new Set<number>();
+    for (const v of this.clients.values()) if (v.role === 'agent' && v.seat >= 0) agents.add(v.seat);
+    this.nextWindowAt = this.state.tick + this.windowTicks;
+    if (!agents.size) return false;
+    this.awaiting = agents;
+    for (const [k, v] of this.clients)
+      if (v.role === 'agent' && v.seat >= 0)
+        k.send({ t: 'window', tick: this.state.tick, nextAt: this.nextWindowAt, timeoutMs: this.windowTimeoutMs });
+    this.windowTimer = setTimeout(() => this.closeWindow(), this.windowTimeoutMs);
+    return true;
+  }
+
+  private closeWindow(): void {
+    this.awaiting = null;
+    if (this.windowTimer) clearTimeout(this.windowTimer);
+    this.windowTimer = null;
+  }
+
   private pushObservation(conn: Conn, c: Client): void {
     const o = c.reveal && this.debug ? debugRevealObservation(this.state, c.seat) : observe(this.state, c.seat);
     conn.send({ t: 'obs', obs: obsToWire(o), paused: this.paused, speed: this.speed, reveal: c.reveal && this.debug });
@@ -254,6 +309,7 @@ export class Room {
 
   stop(): void {
     this.stopped = true;
+    this.closeWindow();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }

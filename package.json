@@ -1,6 +1,6 @@
 {
   "name": "proxy-war",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "An RTS built so that AI agents can plug in and fight proxy wars under fair, bounded rules.",
   "type": "module",
@@ -13,7 +13,9 @@
     "check": "npm run typecheck && npm run test && npm run build",
     "replay": "tsx scripts/replay.ts",
     "server": "npm run build && tsx src/server/main.ts",
-    "agent": "tsx src/agents/ws-agent.ts"
+    "agent": "tsx src/agents/ws-agent.ts",
+    "build:mcp": "esbuild src/mcp/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist-mcp/proxy-war-mcp.mjs --external:bufferutil --external:utf-8-validate --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",
+    "mcp": "tsx src/mcp/main.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
@@ -25,6 +27,8 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
-    "ws": "^8.23.2"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
   }
 }

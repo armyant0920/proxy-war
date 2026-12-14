@@ -1,0 +1,407 @@
+/**
+ * MCP bridge: lets an MCP client (Claude Desktop, local-model clients, …)
+ * command one side of a proxy-war game. It connects to the game server as an
+ * agent seat, so every look and every order goes through the server's
+ * Gateway and its budgets — exactly like any other agent.
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import WebSocket from 'ws';
+import { z } from 'zod';
+import { BUILD } from '../bots/replay';
+import type { ClientMessage, ServerMessage } from '../gateway/protocol';
+import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
+import { BUILDINGS, TICK_RATE, type Command, type Observation, type UnitType } from '../sim/index';
+import type { BudgetStatus } from '../gateway/gateway';
+import { asciiMap, briefing, diffEvents, fmtTime, pointLabel, rulesText } from './situation';
+
+type Obs = Observation & { budget?: BudgetStatus };
+
+/** One agent connection to the game server, with promise-based helpers. */
+export class GameLink {
+  private ws: WebSocket | null = null;
+  private ready: Promise<void> | null = null;
+  private nextId = 1;
+  private pending = new Map<number, (m: ServerMessage) => void>();
+  private tickWaiters: { at: number; ok: () => void }[] = [];
+  private windowWaiters: (() => void)[] = [];
+  map: WireMap | null = null;
+  private terrain: Uint8Array | undefined;
+  seat = -1;
+  tick = 0;
+  started = false;
+  windowMode = false;
+  windowOpen = false;
+  over: { winner: number | null } | null = null;
+  lastObs: Obs | null = null;
+  groups = new Map<string, number[]>();
+  /** Events not yet shown to the commander. */
+  events: { text: string; major: boolean }[] = [];
+
+  constructor(
+    readonly url: string,
+    readonly wantSeat?: number,
+    readonly name = 'mcp-bridge',
+  ) {}
+
+  /** Connect (once) and wait for the seat to be assigned. */
+  ensure(): Promise<void> {
+    if (this.ready) return this.ready;
+    this.ready = new Promise<void>((ok, fail) => {
+      const ws = new WebSocket(this.url);
+      this.ws = ws;
+      ws.on('error', (e) => {
+        this.ready = null;
+        fail(new Error(`cannot reach the game server at ${this.url} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
+      });
+      ws.on('close', () => {
+        this.ready = null;
+        this.ws = null;
+      });
+      ws.on('open', () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name }));
+      ws.on('message', (d) => {
+        const m = JSON.parse(String(d)) as ServerMessage;
+        if (m.t === 'welcome') ok();
+        if (m.t === 'error' && m.reason === 'NO_SEAT') fail(new Error(`the server has no free agent seat (${m.detail ?? ''})`));
+        this.receive(m);
+      });
+    });
+    return this.ready;
+  }
+
+  private raw(m: ClientMessage): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+  }
+
+  private receive(m: ServerMessage): void {
+    switch (m.t) {
+      case 'welcome':
+        this.seat = m.seat;
+        this.map = m.map;
+        this.terrain = b64ToBytes(m.map.terrain);
+        this.started = m.started;
+        this.windowMode = m.window > 0;
+        this.over = null;
+        this.lastObs = null;
+        break;
+      case 'start':
+        this.started = true;
+        break;
+      case 'tick':
+        this.tick = m.tick;
+        this.windowOpen = false;
+        this.tickWaiters = this.tickWaiters.filter((w) => (m.tick >= w.at ? (w.ok(), false) : true));
+        break;
+      case 'window':
+        this.windowMode = true;
+        this.windowOpen = true;
+        this.tick = m.tick;
+        for (const w of this.windowWaiters.splice(0)) w();
+        break;
+      case 'over':
+        this.over = { winner: m.winner };
+        for (const w of this.windowWaiters.splice(0)) w();
+        for (const w of this.tickWaiters.splice(0)) w.ok();
+        break;
+      case 'obs':
+      case 'result':
+        if (m.id !== undefined) {
+          const p = this.pending.get(m.id);
+          if (p) {
+            this.pending.delete(m.id);
+            p(m);
+          } else if (m.t === 'result' && !m.ok) {
+            this.events.push({ text: `an earlier order was refused: ${m.reason}`, major: false });
+          }
+        }
+        break;
+    }
+  }
+
+  private request(msg: ClientMessage & { id: number }, timeoutMs: number): Promise<ServerMessage | null> {
+    return new Promise((ok) => {
+      const t = setTimeout(() => {
+        this.pending.delete(msg.id);
+        ok(null);
+      }, timeoutMs);
+      this.pending.set(msg.id, (m) => {
+        clearTimeout(t);
+        ok(m);
+      });
+      this.raw(msg);
+    });
+  }
+
+  /** Resolve after `ticks` more game ticks (or at game over). */
+  waitTicks(ticks: number): Promise<void> {
+    if (this.over) return Promise.resolve();
+    return new Promise((ok) => this.tickWaiters.push({ at: this.tick + ticks, ok }));
+  }
+
+  /** Resolve at the next decision window (or game over). */
+  waitWindow(): Promise<void> {
+    if (this.over) return Promise.resolve();
+    return new Promise((ok) => this.windowWaiters.push(ok));
+  }
+
+  endTurn(): void {
+    this.windowOpen = false;
+    this.raw({ t: 'ready' });
+  }
+
+  /**
+   * Look at the battlefield (costs one look). If the look budget is empty,
+   * waits for it in real time; inside a decision window (no refill) it
+   * returns the last view instead, marked stale.
+   */
+  async observe(): Promise<{ obs: Obs; stale: boolean }> {
+    await this.ensure();
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const id = this.nextId++;
+      const m = await this.request({ t: 'observe', id }, 5000);
+      if (m?.t === 'obs' && this.map) {
+        const obs: Obs = obsFromWire(m.obs, this.map, this.terrain);
+        if (this.lastObs) this.events.push(...diffEvents(this.lastObs, obs));
+        this.lastObs = obs;
+        this.tick = Math.max(this.tick, obs.tick);
+        return { obs, stale: false };
+      }
+      if (m?.t === 'result' && !m.ok && m.reason === 'OBSERVE_BUDGET') {
+        if (this.windowOpen && this.lastObs) return { obs: this.lastObs, stale: true };
+        await this.waitTicks(Math.max(1, m.retryInTicks ?? 5));
+        continue;
+      }
+      if (this.lastObs) return { obs: this.lastObs, stale: true };
+      throw new Error('no answer from the game server');
+    }
+    if (this.lastObs) return { obs: this.lastObs, stale: true };
+    throw new Error('could not observe');
+  }
+
+  /** Send one order. Waits briefly for the result; inside a decision window it is only queued. */
+  async command(command: Command): Promise<string> {
+    await this.ensure();
+    const id = this.nextId++;
+    const m = await this.request({ t: 'cmd', id, command }, this.windowOpen ? 150 : 1500);
+    if (!m) return 'queued (it applies when the game advances; refusals will be reported in the next situation)';
+    if (m.t === 'result') {
+      if (m.ok) return 'ok';
+      return `refused: ${m.reason}${m.retryInTicks ? ` (budget refills in ${(m.retryInTicks / TICK_RATE).toFixed(1)}s of game time)` : ''}`;
+    }
+    return 'ok';
+  }
+
+  close(): void {
+    this.ws?.close();
+  }
+}
+
+const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
+Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
+Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …).
+Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
+The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
+
+const unitsSchema = z
+  .array(z.union([z.number().int(), z.string()]))
+  .min(1)
+  .describe('Unit ids, group labels from the last situation (e.g. "G1"), or "all"');
+
+/** Build the MCP server for one game link. */
+export function createMcpServer(link: GameLink): McpServer {
+  const server = new McpServer({ name: 'proxy-war', version: BUILD }, { instructions: INSTRUCTIONS });
+  const text = (t: string, isError = false) => ({ content: [{ type: 'text' as const, text: t }], ...(isError ? { isError: true } : {}) });
+  const guard =
+    <A>(fn: (a: A) => Promise<string>) =>
+    async (a: A) => {
+      try {
+        return text(await fn(a));
+      } catch (e) {
+        return text(e instanceof Error ? e.message : String(e), true);
+      }
+    };
+
+  /** Turn ids / group labels / "all" into unit ids. */
+  const resolveUnits = (refs: (number | string)[]): number[] => {
+    const own = (link.lastObs?.units ?? []).filter((u) => u.owner === link.seat).map((u) => u.id);
+    const out = new Set<number>();
+    for (const r of refs) {
+      if (typeof r === 'number') out.add(r);
+      else if (r.toLowerCase() === 'all') own.forEach((id) => out.add(id));
+      else {
+        const g = link.groups.get(r.toUpperCase());
+        if (!g) throw new Error(`unknown unit reference "${r}". Use ids, "all", or a group label from the latest get_situation.`);
+        g.forEach((id) => out.add(id));
+      }
+    }
+    return [...out];
+  };
+  const resolvePoint = (label: string): number => {
+    const i = label.trim().toUpperCase().charCodeAt(0) - 65;
+    const p = link.lastObs?.points[i];
+    if (!p) throw new Error(`unknown point "${label}". Points are letters A..${pointLabel((link.lastObs?.points.length ?? 1) - 1)}.`);
+    return p.id;
+  };
+  const situation = async (): Promise<string> => {
+    await link.ensure();
+    // In decision-window mode, always act inside a window: if the game is
+    // between windows, wait for the next one (it comes within N game seconds).
+    if (link.windowMode && link.started && !link.windowOpen && !link.over) await link.waitWindow();
+    const { obs, stale } = await link.observe();
+    const ev = link.events.splice(0).map((e) => e.text);
+    const b = briefing(obs, ev);
+    link.groups = b.groups;
+    const head = !link.started ? 'Waiting for the game to start (other seats not filled yet).\n' : '';
+    const mode = link.windowMode ? 'Decision windows: the game is paused while you decide; call wait_for_event to end your turn.\n' : '';
+    return head + mode + (stale ? '(look budget empty — this is your last view)\n' : '') + b.text;
+  };
+
+  server.registerTool('get_rules', { description: 'Rules, unit stats, costs and your order/look budget. Call once at the start.' }, guard(async () => rulesText()));
+
+  server.registerTool(
+    'get_map',
+    { description: 'ASCII map from your point of view: rocks, fog, buildings, capture point letters, coordinate rulers. Costs one look.' },
+    guard(async () => asciiMap((await link.observe()).obs)),
+  );
+
+  server.registerTool(
+    'get_situation',
+    { description: 'Current situation report: resources, budget, capture points, your groups (with ids), buildings and queues, visible enemies, and events since the last report. Costs one look.' },
+    guard(situation),
+  );
+
+  const orderTool = (
+    name: string,
+    description: string,
+    shape: Record<string, z.ZodType>,
+    build: (a: Record<string, unknown>) => { command: Command; what: string },
+  ) =>
+    server.registerTool(
+      name,
+      { description, inputSchema: shape },
+      guard(async (a: Record<string, unknown>) => {
+        await link.ensure();
+        const { command, what } = build(a);
+        const r = await link.command(command);
+        return r === 'ok' ? `ok: ${what}` : `${what} → ${r}`;
+      }) as never,
+    );
+
+  orderTool(
+    'move',
+    'Move units to a point, ignoring enemies on the way (reposition, retreat). Costs one order however many units.',
+    { units: unitsSchema, x: z.number(), y: z.number() },
+    (a) => {
+      const ids = resolveUnits(a.units as (number | string)[]);
+      return { command: { type: 'move', unitIds: ids, x: a.x as number, y: a.y as number }, what: `${ids.length} units moving to (${a.x},${a.y})` };
+    },
+  );
+  orderTool(
+    'attack_move',
+    'Move units toward a point, fighting any enemy met on the way. Costs one order.',
+    { units: unitsSchema, x: z.number(), y: z.number() },
+    (a) => {
+      const ids = resolveUnits(a.units as (number | string)[]);
+      return { command: { type: 'attackMove', unitIds: ids, x: a.x as number, y: a.y as number }, what: `${ids.length} units attack-moving to (${a.x},${a.y})` };
+    },
+  );
+  orderTool(
+    'attack',
+    'Attack one visible enemy unit or building by id (chases it). Costs one order.',
+    { units: unitsSchema, target_id: z.number().int() },
+    (a) => {
+      const ids = resolveUnits(a.units as (number | string)[]);
+      return { command: { type: 'attack', unitIds: ids, targetId: a.target_id as number }, what: `${ids.length} units attacking #${a.target_id}` };
+    },
+  );
+  orderTool(
+    'capture',
+    'Send units to capture a point (letter). They walk in, stand still and capture; they fight back but stay. Costs one order.',
+    { units: unitsSchema, point: z.string().describe('Point letter, e.g. "C"') },
+    (a) => {
+      const ids = resolveUnits(a.units as (number | string)[]);
+      return { command: { type: 'capture', unitIds: ids, pointId: resolvePoint(a.point as string) }, what: `${ids.length} units capturing ${String(a.point).toUpperCase()}` };
+    },
+  );
+  orderTool('stop', 'Stop units (they hold position and defend). Costs one order.', { units: unitsSchema }, (a) => {
+    const ids = resolveUnits(a.units as (number | string)[]);
+    return { command: { type: 'stop', unitIds: ids }, what: `${ids.length} units stopped` };
+  });
+
+  server.registerTool(
+    'produce',
+    {
+      description: 'Queue units in a building (hq: rifleman/assault, barracks: rifleman/heavy). Each unit queued costs one order and its price.',
+      inputSchema: {
+        building_id: z.number().int(),
+        unit_type: z.enum(['rifleman', 'assault', 'heavy']),
+        count: z.number().int().min(1).max(5).optional().describe('How many to queue (default 1, each is one order)'),
+      },
+    },
+    guard(async (a: { building_id: number; unit_type: UnitType; count?: number }) => {
+      const out: string[] = [];
+      for (let i = 0; i < (a.count ?? 1); i++) {
+        const r = await link.command({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type });
+        out.push(r);
+        if (r !== 'ok' && !r.startsWith('queued')) break;
+      }
+      const ok = out.filter((r) => r === 'ok').length;
+      const last = out[out.length - 1];
+      return `${ok}/${a.count ?? 1} ${a.unit_type} queued${last && last !== 'ok' ? ` (${last})` : ''}`;
+    }),
+  );
+
+  server.registerTool(
+    'build',
+    {
+      description: `Build a barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.w}x${BUILDINGS.barracks.h}) with its top-left tile at (x, y). Must be explored free ground near your hq or an owned point. Costs one order.`,
+      inputSchema: { x: z.number().int(), y: z.number().int() },
+    },
+    guard(async (a: { x: number; y: number }) => {
+      const r = await link.command({ type: 'build', buildingType: 'barracks', tx: a.x, ty: a.y });
+      return r === 'ok' ? `ok: barracks placed at (${a.x},${a.y})` : `barracks at (${a.x},${a.y}) → ${r}`;
+    }),
+  );
+
+  server.registerTool(
+    'set_rally',
+    { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number() } },
+    guard(async (a: { building_id: number; x: number; y: number }) => {
+      const r = await link.command({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y });
+      return r === 'ok' ? `ok: rally set to (${a.x},${a.y})` : `rally → ${r}`;
+    }),
+  );
+
+  server.registerTool(
+    'wait_for_event',
+    {
+      description:
+        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
+      inputSchema: { max_seconds: z.number().min(1).max(30).optional().describe('Game seconds to wait at most (default 10, max 30)') },
+    },
+    guard(async (a: { max_seconds?: number }) => {
+      await link.ensure();
+      if (link.over) return situation();
+      if (link.windowMode) {
+        const w = link.waitWindow();
+        link.endTurn();
+        await w;
+        return situation();
+      }
+      const start = link.tick;
+      const limit = Math.round((a.max_seconds ?? 10) * TICK_RATE);
+      const from = link.events.length;
+      for (;;) {
+        await link.waitTicks(TICK_RATE);
+        if (link.over) break;
+        if (link.windowOpen) break;
+        await link.observe();
+        if (link.events.slice(from).some((e) => e.major)) break;
+        if (link.tick - start >= limit) break;
+      }
+      const waited = fmtTime(Math.max(0, link.tick - start));
+      return `(waited ${waited} of game time)\n` + (await situation());
+    }),
+  );
+
+  return server;
+}
