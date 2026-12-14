@@ -21,7 +21,16 @@ import { Renderer, renderMinimap, type Ghost } from './render';
 import type { Controller } from '../bots/controller';
 import { collectCommands } from '../bots/match';
 import { ScriptedBot, STYLES } from '../bots/scripted';
-import { BUILD, makeReplay, parseReplay, runReplay, type LoggedCommand } from '../bots/replay';
+import {
+  BUILD,
+  ReplayCursor,
+  advanceReplay,
+  applyTrailing,
+  makeReplay,
+  parseReplay,
+  type LoggedCommand,
+  type ReplayFile,
+} from '../bots/replay';
 import { hashState } from '../sim/index';
 import { HELP_HTML, orderText, REASON_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
@@ -38,6 +47,7 @@ document.getElementById('app')!.innerHTML = `
     <canvas id="game"></canvas>
     <div id="debugbanner"></div>
     <div id="toasts"></div>
+    <div id="replaybar"></div>
     <div id="overlay"><div class="card"></div></div>
   </div>
   <div id="bottom">
@@ -59,6 +69,16 @@ const toasts = $('toasts');
 const overlay = $('overlay');
 const overlayCard = overlay.querySelector('.card') as HTMLElement;
 const debugBanner = $('debugbanner');
+const replayBar = $('replaybar');
+replayBar.innerHTML = `
+  <span class="tag">重播中</span>
+  <button data-action="pause" id="rbPlay"></button>
+  ${[1, 2, 4, 8].map((v) => `<button data-action="speed" data-v="${v}">${v}×</button>`).join('')}
+  <input id="rbSlider" type="range" min="0" value="0" step="20">
+  <span id="rbTime"></span>
+  <button data-action="takeOver" title="從目前這一刻開始自己操作，bot 接手另一方">接手繼續玩</button>
+  <button data-action="exitPlayback">離開重播</button>`;
+const rbSlider = $<HTMLInputElement>('rbSlider');
 
 class App {
   state!: GameState;
@@ -77,6 +97,9 @@ class App {
   bots: (Controller | null)[] = [];
   /** Every command applied this game (human and bots), for replay export. */
   log: LoggedCommand[] = [];
+  /** Watching a replay: commands come from the file, not from the player or bots. */
+  playback: { file: ReplayFile; cursor: ReplayCursor } | null = null;
+  seeking = false;
   selection = new Set<number>();
   groups = new Map<number, number[]>();
   mode: Mode = { kind: 'normal' };
@@ -101,6 +124,7 @@ class App {
     this.acc = 0;
     this.renderer.effects = [];
     this.log = [];
+    this.playback = null;
     this.rebuildBots();
     this.obs = this.observe();
     this.renderer.resize();
@@ -154,6 +178,10 @@ class App {
   }
 
   send(cmd: Command): void {
+    if (this.playback) {
+      this.toast('重播中無法下指令：按「接手繼續玩」後才能操作');
+      return;
+    }
     if (this.paused) {
       // While paused, orders apply immediately (handy for testing).
       this.log.push([this.state.tick, this.pid, cmd]);
@@ -202,18 +230,23 @@ class App {
       this.acc += dt * this.speed;
       let steps = 0;
       while (this.acc >= TICK_MS && steps < 12) {
-        const human = this.pending.map((c) => ({ player: this.pid, command: c }));
-        this.pending = [];
-        const all = [...human, ...collectCommands(this.state, this.bots)];
-        for (const c of all) this.log.push([this.state.tick, c.player, c.command]);
-        const results = step(this.state, all);
-        results.slice(0, human.length).forEach((r) => this.handleResult(r));
+        if (this.playback) {
+          step(this.state, this.playback.cursor.take(this.state.tick));
+          if (this.state.tick >= this.playback.file.tick) this.finishPlayback();
+        } else {
+          const human = this.pending.map((c) => ({ player: this.pid, command: c }));
+          this.pending = [];
+          const all = [...human, ...collectCommands(this.state, this.bots)];
+          for (const c of all) this.log.push([this.state.tick, c.player, c.command]);
+          const results = step(this.state, all);
+          results.slice(0, human.length).forEach((r) => this.handleResult(r));
+        }
         this.prev = this.obs;
         this.obs = this.observe();
         this.renderer.addShots(this.obs.events, this.obs, now);
         this.acc -= TICK_MS;
         steps++;
-        if (this.state.over) break;
+        if (this.state.over || this.paused) break;
       }
       if (steps === 12) this.acc = 0;
     }
@@ -498,6 +531,10 @@ class App {
   }
 
   togglePause(): void {
+    if (this.playback && this.paused && this.state.tick >= this.playback.file.tick) {
+      this.toast('已經是記錄的最後一刻：拖曳時間軸回看，或按「接手繼續玩」');
+      return;
+    }
     this.paused = !this.paused;
   }
 
@@ -527,41 +564,86 @@ class App {
   showReplay(): void {
     if (!this.paused) this.togglePause();
     const json = this.replayJson();
-    overlayCard.innerHTML = `<h3>重播</h3>
-      <p class="dim">種子 ${this.seed}・遊戲時間 ${fmtTime(this.state.tick)}・${this.log.length} 個指令・版本 ${BUILD}。
-      重播檔包含種子與這一局所有指令，可以精確重現到目前這一刻。回報問題時把它貼給 Claude 即可。</p>
-      <textarea id="replayOut" readonly rows="5" style="width:100%">${escapeHtml(json)}</textarea>
-      <p><button data-action="copyReplay">複製重播</button> <button data-action="copySeed">只複製種子</button></p>
-      <h3>載入重播</h3>
-      <textarea id="replayIn" rows="4" style="width:100%" placeholder="貼上重播 JSON"></textarea>
-      <p><button data-action="loadReplay">載入並快轉到記錄時間</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
+    overlayCard.innerHTML = `<h3>匯出這一局</h3>
+      <p class="dim">種子 ${this.seed}・遊戲時間 ${fmtTime(this.state.tick)}・${this.log.length} 個指令・版本 ${BUILD}<br>
+      內容是種子＋這一局到目前為止的所有指令。遇到問題時複製貼給 Claude，就能精確重建到這一刻。</p>
+      <textarea id="replayOut" readonly rows="4" style="width:100%">${escapeHtml(json)}</textarea>
+      <p><button data-action="copyReplay">複製這一局</button> <button data-action="copySeed">只複製種子</button></p>
+      <h3>觀看重播</h3>
+      <p class="dim">貼上之前複製的對局，從頭播放（可暫停、加速、拖曳時間軸），或直接跳到記錄的最後一刻。
+      看完可以「接手繼續玩」。</p>
+      <textarea id="replayIn" rows="3" style="width:100%" placeholder="貼上對局 JSON"></textarea>
+      <p><button data-action="playReplay">▶ 從頭播放</button> <button data-action="jumpReplay">跳到最後一刻</button>
+      <button data-action="closeOverlay">關閉（Esc）</button></p>`;
     overlay.classList.add('show');
     this.helpShown = true; // Esc closes it
   }
 
-  loadReplay(text: string): void {
-    let r;
+  startPlayback(text: string, toEnd: boolean): void {
+    let file: ReplayFile;
     try {
-      r = parseReplay(text);
+      file = parseReplay(text);
     } catch (e) {
       this.toast(e instanceof Error ? e.message : '重播格式錯誤');
       return;
     }
-    this.start(r.seed);
-    this.state = runReplay(r);
-    this.log = r.commands.slice();
-    this.pid = r.pid ?? 0;
-    this.spectate = r.spectate ?? false;
-    if (r.opponent !== undefined) this.opponent = (r.opponent as keyof typeof STYLES | null) ?? null;
-    this.rebuildBots();
+    this.start(file.seed);
+    this.playback = { file, cursor: new ReplayCursor(file) };
+    this.pid = file.pid ?? 0;
+    this.spectate = file.spectate ?? false;
+    if (file.opponent !== undefined) this.opponent = (file.opponent as keyof typeof STYLES | null) ?? null;
+    this.helpShown = false;
+    overlay.classList.remove('show');
+    rbSlider.max = String(file.tick);
+    if (toEnd) this.seek(file.tick);
+    else {
+      this.paused = false;
+      this.toast(`開始播放（共 ${fmtTime(file.tick)}）`);
+    }
+  }
+
+  /** Jump to a tick by re-simulating from the start (fast: no rendering). */
+  seek(tick: number): void {
+    const pb = this.playback;
+    if (!pb) return;
+    const target = Math.max(0, Math.min(pb.file.tick, Math.round(tick)));
+    if (target < this.state.tick) {
+      const { pid, speed } = this;
+      const cam = { x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom };
+      const file = pb.file;
+      this.start(file.seed);
+      this.playback = { file, cursor: new ReplayCursor(file) };
+      Object.assign(this, { pid, speed });
+      Object.assign(this.camera, cam);
+    }
+    advanceReplay(this.state, this.playback!.cursor, target);
+    this.prev = null;
+    this.acc = 0;
+    this.renderer.effects = [];
+    this.obs = this.observe();
+    this.paused = true;
+    if (this.state.tick >= this.playback!.file.tick) this.finishPlayback();
+  }
+
+  /** Reached the end of the recording: apply its last paused orders and verify the hash. */
+  finishPlayback(): void {
+    const pb = this.playback!;
+    applyTrailing(this.state, pb.cursor);
     this.paused = true;
     this.prev = null;
     this.obs = this.observe();
-    this.centerOnHq();
-    this.helpShown = false;
-    overlay.classList.remove('show');
-    const ok = hashState(this.state) === r.hash;
-    this.toast(ok ? `重播載入完成（${fmtTime(r.tick)}），狀態與記錄一致，已暫停` : '重播載入完成，但狀態與記錄不一致（版本可能不同）');
+    const ok = hashState(this.state) === pb.file.hash;
+    this.toast(ok ? '重播結束：狀態與記錄完全一致' : '重播結束，但狀態與記錄不一致（版本可能不同）');
+  }
+
+  /** Stop watching and play on from here; bots take the other side(s). */
+  takeOver(): void {
+    const pb = this.playback;
+    if (!pb) return;
+    this.log = pb.file.commands.slice(0, pb.cursor.consumed);
+    this.playback = null;
+    this.rebuildBots();
+    this.toast(`已接手 ${PLAYER_NAMES[this.pid]}，按「繼續」開始`);
   }
 
   showGameOver(): void {
@@ -611,7 +693,7 @@ class App {
       <button data-action="reveal" class="${this.revealAll ? 'on' : ''}">全圖</button>
       <button data-action="switch">切換操控方</button>
       <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
-      <button data-action="replay" title="匯出／載入重播（可精確重現這一局）">重播…</button>
+      <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
       <button data-action="help">說明 (H)</button>`;
     if (stats !== this.hudParts.stats) {
@@ -622,6 +704,15 @@ class App {
     this.patch(info, 'info', this.infoHtml());
     this.patch(commands, 'commands', this.commandsHtml());
     debugBanner.textContent = this.revealAll ? '除錯：全圖模式（顯示原始狀態，非正常視野）' : '';
+    replayBar.classList.toggle('show', !!this.playback);
+    if (this.playback) {
+      const end = this.playback.file.tick;
+      (replayBar.querySelector('#rbPlay') as HTMLElement).textContent = this.paused ? '▶ 播放' : '⏸ 暫停';
+      replayBar.querySelectorAll<HTMLElement>('[data-action="speed"]').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === this.speed));
+      if (!this.seeking) rbSlider.value = String(this.state.tick);
+      (replayBar.querySelector('#rbTime') as HTMLElement).textContent =
+        `${fmtTime(this.seeking ? Number(rbSlider.value) : this.state.tick)} / ${fmtTime(end)}`;
+    }
   }
 
   infoHtml(): string {
@@ -735,11 +826,19 @@ class App {
         this.copy(ta.value, '已複製重播');
         break;
       }
-      case 'loadReplay': {
+      case 'playReplay':
+      case 'jumpReplay': {
         const ta = overlayCard.querySelector('#replayIn') as HTMLTextAreaElement;
-        this.loadReplay(ta.value);
+        this.startPlayback(ta.value, a === 'jumpReplay');
         break;
       }
+      case 'takeOver':
+        this.takeOver();
+        break;
+      case 'exitPlayback':
+        this.start(this.seed);
+        this.toast('已離開重播');
+        break;
       case 'closeOverlay':
         overlay.classList.remove('show');
         this.helpShown = false;
@@ -804,7 +903,12 @@ window.addEventListener('keyup', (e) => app.keys.delete(e.key));
 window.addEventListener('blur', () => app.keys.clear());
 window.addEventListener('resize', () => app.renderer.resize());
 // HUD buttons act on mousedown so a HUD refresh between press and release cannot eat the click.
-for (const el of [topbar, commands, overlay]) {
+rbSlider.addEventListener('input', () => (app.seeking = true));
+rbSlider.addEventListener('change', () => {
+  app.seeking = false;
+  app.seek(Number(rbSlider.value));
+});
+for (const el of [topbar, commands, overlay, replayBar]) {
   el.addEventListener('mousedown', (e) => {
     const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {

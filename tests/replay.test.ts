@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { collectCommands } from '../src/bots/match';
-import { makeReplay, parseReplay, runReplay, type LoggedCommand } from '../src/bots/replay';
+import { ReplayCursor, advanceReplay, applyTrailing, makeReplay, parseReplay, runReplay, type LoggedCommand } from '../src/bots/replay';
 import { ScriptedBot, STYLES } from '../src/bots/scripted';
 import { applyCommand, createGame, hashState, step } from '../src/sim/index';
 
@@ -25,6 +25,24 @@ describe('replay', () => {
     const rebuilt = runReplay(file);
     expect(rebuilt.tick).toBe(s.tick);
     expect(hashState(rebuilt)).toBe(file.hash);
+  });
+
+  it('playing back in pieces (pause, resume) ends in the same state as a straight run', () => {
+    const s = createGame({ seed: 619985166 });
+    const bots = [new ScriptedBot(STYLES.balanced), new ScriptedBot(STYLES.balanced)];
+    const log: LoggedCommand[] = [];
+    for (let t = 0; t < 20 * 60; t++) {
+      const cmds = collectCommands(s, bots);
+      for (const c of cmds) log.push([s.tick, c.player, c.command]);
+      step(s, cmds);
+    }
+    const file = makeReplay(s, log);
+    const p = createGame({ seed: file.seed });
+    const cursor = new ReplayCursor(file);
+    for (const stop of [137, 600, 601, 1000, file.tick]) advanceReplay(p, cursor, stop);
+    applyTrailing(p, cursor);
+    expect(hashState(p)).toBe(file.hash);
+    expect(cursor.consumed).toBe(file.commands.length);
   });
 
   it('rejects things that are not replays', () => {

@@ -1,6 +1,6 @@
 import { applyCommand, createGame, hashState, step, type Command, type GameState, type QueuedCommand } from '../sim/index';
 
-export const BUILD = '0.3.2';
+export const BUILD = '0.3.3';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -37,22 +37,41 @@ export function parseReplay(text: string): ReplayFile {
   return r;
 }
 
-/** Rebuild the game state at the end of a replay. */
+/** Walks a replay's commands in order, handing out each tick's batch. */
+export class ReplayCursor {
+  /** Number of commands handed out so far. */
+  consumed = 0;
+  constructor(readonly file: ReplayFile) {}
+  /** Commands recorded for the step that starts at `tick` (and any earlier ones not yet taken). */
+  take(tick: number): QueuedCommand[] {
+    const out: QueuedCommand[] = [];
+    const cmds = this.file.commands;
+    while (this.consumed < cmds.length && cmds[this.consumed]![0] <= tick) {
+      const [, player, command] = cmds[this.consumed++]!;
+      out.push({ player, command });
+    }
+    return out;
+  }
+}
+
+/** Advance `state` to `until` using the cursor (no trailing commands). */
+export function advanceReplay(state: GameState, cursor: ReplayCursor, until: number): void {
+  while (state.tick < until && !state.over) step(state, cursor.take(state.tick));
+}
+
+/**
+ * Commands recorded at the very end, given while paused without a step after
+ * them. Apply when playback reaches the recording's last tick.
+ */
+export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
+  for (const { player, command } of cursor.take(state.tick)) applyCommand(state, player, command);
+}
+
+/** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
   const state = createGame({ seed: r.seed });
-  let i = 0;
-  while (state.tick < until) {
-    const batch: QueuedCommand[] = [];
-    while (i < r.commands.length && r.commands[i]![0] <= state.tick) {
-      const [, player, command] = r.commands[i++]!;
-      batch.push({ player, command });
-    }
-    step(state, batch);
-  }
-  // Commands given while paused on the last tick (applied without a step).
-  while (i < r.commands.length && r.commands[i]![0] <= state.tick) {
-    const [, player, command] = r.commands[i++]!;
-    applyCommand(state, player, command);
-  }
+  const cursor = new ReplayCursor(r);
+  advanceReplay(state, cursor, until);
+  if (state.tick >= r.tick) applyTrailing(state, cursor);
   return state;
 }
