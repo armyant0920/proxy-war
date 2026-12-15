@@ -6,6 +6,9 @@ import {
   TICK_RATE,
   UNEXPLORED,
   UNITS,
+  HEROES,
+  SKILLS,
+  TALENTS,
   createGame,
   observe,
   step,
@@ -17,6 +20,7 @@ import {
   type ObsBuilding,
   type ObsPoint,
   type UnitType,
+  type HeroId,
   type Stance,
 } from '../sim/index';
 import { applyCommand } from '../sim/index';
@@ -38,7 +42,7 @@ import { hashState } from '../sim/index';
 import { debugRevealObservation, type DebugObservation } from '../gateway/debug';
 import type { NoteEntry } from '../gateway/notes';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
-import { HELP_HTML, orderText, REASON_TEXT, reasonText, STANCE_TEXT } from './text';
+import { HELP_HTML, orderText, REASON_TEXT, reasonText, SKILL_TEXT, STANCE_TEXT, TALENT_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -48,7 +52,7 @@ const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
 const opponentName = (o: Opponent): string => (o === 'lead' ? '主代理＋分隊' : o ? `${STYLES[o]!.name} bot` : '無 AI');
 
 
-type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType };
+type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType } | { kind: 'skill'; slot: number };
 
 document.getElementById('app')!.innerHTML = `
   <div id="topbar"></div>
@@ -423,6 +427,20 @@ class App {
         if (!e.shiftKey) this.mode = { kind: 'normal' };
         return;
       }
+      if (this.mode.kind === 'skill') {
+        const w = this.camera.toWorld(sx, sy);
+        const sk = this.obs.hero?.skills[this.mode.slot];
+        if (sk?.target === 'unit') {
+          const hit = pickEntity(this.obs, w.x, w.y).unit;
+          if (hit && hit.owner !== this.pid) this.send({ type: 'useSkill', slot: this.mode.slot, targetId: hit.id });
+          else this.toast('要點選一個敵方單位');
+        } else if (sk) {
+          this.send({ type: 'useSkill', slot: this.mode.slot, x: w.x, y: w.y });
+          this.renderer.addMarker('attackMark', w.x, w.y, performance.now());
+        }
+        this.setMode({ kind: 'normal' });
+        return;
+      }
       if (this.mode.kind === 'attackMove') {
         const w = this.camera.toWorld(sx, sy);
         const ids = this.selectedUnits().map((u) => u.id);
@@ -587,6 +605,15 @@ class App {
         }
         break;
       }
+      case 'e':
+        this.castSkill(0);
+        break;
+      case 'r':
+        this.castSkill(1);
+        break;
+      case 'f':
+        this.selectHero();
+        break;
       case 'p':
         this.togglePause();
         break;
@@ -599,6 +626,25 @@ class App {
         this.centerOnSelection();
         break;
     }
+  }
+
+  /** Cast a skill: self skills right away, others wait for a click (point or enemy unit). */
+  castSkill(slot: number): void {
+    const h = this.obs.hero;
+    const sk = h?.skills[slot];
+    if (!h || !sk) return;
+    if (h.unitId === null) return this.toast(REASON_TEXT.HERO_DEAD);
+    if (!sk.unlocked) return this.toast(REASON_TEXT.SKILL_LOCKED);
+    if (sk.readyIn > 0) return this.toast(`${REASON_TEXT.ON_COOLDOWN}（${Math.ceil(sk.readyIn / TICK_RATE)} 秒）`);
+    if (sk.target === 'self') this.send({ type: 'useSkill', slot });
+    else this.setMode({ kind: 'skill', slot });
+  }
+
+  selectHero(): void {
+    const id = this.obs.hero?.unitId;
+    if (id === null || id === undefined) return;
+    this.selection = new Set([id]);
+    this.centerOnSelection();
   }
 
   beginBuild(type: BuildingType): void {
@@ -863,6 +909,7 @@ class App {
       <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
       <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
+      ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${UNITS[o.hero.id].name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
       <span class="stat" title="有收入的據點（已蓋好據點建築）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（${n} 個還沒有收入）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     const controls = `
       <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
@@ -920,7 +967,8 @@ class App {
       const u = units[0]!;
       const def = UNITS[u.type];
       return `<h4 style="color:${playerColor(u.owner)}">${def.name}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
-        <div class="row">生命 ${Math.ceil(u.hp)} / ${def.hp}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${STANCE_TEXT[u.stance ?? 'defensive']!.name}` : ''}${u.detachment ? `　分隊 ${escapeHtml(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
+        ${u.heroLevel ? `<div class="row">英雄 ${u.heroLevel} 級</div>` : ''}
+        <div class="row">生命 ${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${STANCE_TEXT[u.stance ?? 'defensive']!.name}` : ''}${u.detachment ? `　分隊 ${escapeHtml(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
         <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>`;
     }
     if (units.length > 1) {
@@ -938,6 +986,35 @@ class App {
       <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
   }
 
+  /** Hero pick, talent choice and skill buttons (shown whatever is selected). */
+  heroButtons(): string[] {
+    const o = this.obs;
+    const out: string[] = [];
+    if (this.playback || this.spectate) return out;
+    if (o.heroPick) {
+      const left = Math.max(0, Math.ceil((o.heroPick.until - o.tick) / TICK_RATE));
+      for (const id of o.heroPick.options) {
+        const skills = HEROES[id].skills.map((s) => SKILLS[s]!.name).join('、');
+        out.push(`<button data-action="pickHero" data-t="${id}" class="hero">選英雄：${UNITS[id].name}<br><small>${skills}・${left} 秒內</small></button>`);
+      }
+      return out;
+    }
+    const h = o.hero;
+    if (!h) return out;
+    if (h.talentChoice)
+      h.talentChoice.forEach((t, i) => {
+        const d = TALENTS[t]!;
+        out.push(`<button data-action="talent" data-v="${i}" class="hero" title="${escapeHtml(d.text)}">天賦：${d.name}<br><small>${escapeHtml(TALENT_TEXT[t] ?? d.text)}</small></button>`);
+      });
+    h.skills.forEach((s, i) => {
+      const key = i === 0 ? 'E' : 'R';
+      const state = h.unitId === null ? `復活 ${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒` : !s.unlocked ? `${SKILLS[s.id]!.unlock} 級解鎖` : s.readyIn > 0 ? `冷卻 ${Math.ceil(s.readyIn / TICK_RATE)} 秒` : '可用';
+      const able = h.unitId !== null && s.unlocked && s.readyIn === 0;
+      out.push(`<button data-action="skill" data-v="${i}" class="hero ${this.mode.kind === 'skill' && this.mode.slot === i ? 'on' : ''}" title="${escapeHtml(SKILL_TEXT[s.id] ?? '')}" ${able ? '' : 'disabled'}>${s.name} <small>(${key})</small><br><small>${state}</small></button>`);
+    });
+    return out;
+  }
+
   commandsHtml(): string {
     const o = this.obs;
     const b = this.selectedBuilding();
@@ -951,6 +1028,7 @@ class App {
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
+    parts.push(...this.heroButtons());
     const sel = this.selectedUnits();
     if (sel.length) {
       parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
@@ -1084,6 +1162,15 @@ class App {
       }
       case 'build':
         this.beginBuild(el.dataset.t as BuildingType);
+        break;
+      case 'pickHero':
+        this.send({ type: 'pickHero', hero: el.dataset.t as HeroId });
+        break;
+      case 'talent':
+        this.send({ type: 'chooseTalent', option: Number(el.dataset.v) });
+        break;
+      case 'skill':
+        this.castSkill(Number(el.dataset.v));
         break;
     }
   }

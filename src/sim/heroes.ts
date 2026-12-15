@@ -1,0 +1,301 @@
+import {
+  BUILDINGS,
+  HERO_IDS,
+  HERO_RULES,
+  HEROES,
+  SKILLS,
+  TALENTS,
+  TICK_RATE,
+  UNITS,
+  type HeroId,
+  type SkillParams,
+} from './config';
+import { createUnit, getUnit, spawnPointFor } from './entities';
+import { dist, distToRect } from './geometry';
+import type { Building, EntityId, GameState, HeroState, PlayerId, Unit } from './types';
+
+// Heroes are ordinary units whose numbers come from their player's HeroState:
+// level growth, talents and skill buffs. Everything here reads plain data from
+// config (HEROES, SKILLS, TALENTS), so a new hero is a data change.
+
+export function heroOf(state: GameState, u: Unit): HeroState | null {
+  const h = state.players[u.owner]?.hero;
+  return h && h.unitId === u.id ? h : null;
+}
+
+/** Sum of talent mods on one target ('hero' or a skill id) and key. */
+function talentMod(h: HeroState | null, on: string, key: string): { add: number; mul: number } {
+  let add = 0;
+  let mul = 1;
+  if (!h) return { add, mul };
+  for (const t of h.talents) {
+    for (const m of TALENTS[t]?.mods ?? []) {
+      if (m.on !== on || m.key !== key) continue;
+      if (m.add !== undefined) add += m.add;
+      if (m.mul !== undefined) mul *= m.mul;
+    }
+  }
+  return { add, mul };
+}
+
+/** A skill's numbers for this hero, talents applied. Includes `cooldown` and `range`. */
+export function skillNumbers(h: HeroState | null, skill: string): SkillParams & { cooldown: number; range: number } {
+  const def = SKILLS[skill]!;
+  const base: Record<string, number> = { ...(def.p as Record<string, number>), cooldown: def.cooldown, range: def.range };
+  const keys = new Set(Object.keys(base));
+  if (h) for (const t of h.talents) for (const m of TALENTS[t]?.mods ?? []) if (m.on === skill) keys.add(m.key);
+  const out: Record<string, number> = {};
+  for (const k of keys) {
+    const { add, mul } = talentMod(h, skill, k);
+    out[k] = ((base[k] ?? 0) + add) * mul;
+  }
+  return out as unknown as SkillParams & { cooldown: number; range: number };
+}
+
+export interface UnitStats {
+  maxHp: number;
+  damage: number;
+  range: number;
+  cooldown: number;
+  speed: number;
+  /** Multiplier on damage it takes. */
+  taken: number;
+  lifesteal: number;
+}
+
+/** Effective numbers of a unit right now: type, hero level and talents, active buffs. */
+export function unitStats(state: GameState, u: Unit): UnitStats {
+  const def = UNITS[u.type];
+  const h = def.hero ? heroOf(state, u) : null;
+  const grow = h ? 1 + HERO_RULES.growth * (h.level - 1) : 1;
+  const hp = talentMod(h, 'hero', 'hp');
+  const range = talentMod(h, 'hero', 'range');
+  const leech = talentMod(h, 'hero', 'lifesteal');
+  let damageMult = 1;
+  let speedMult = 1;
+  let taken = 1;
+  for (const b of u.buffs) {
+    damageMult *= b.p.damageMult ?? 1;
+    speedMult *= b.p.speedMult ?? 1;
+    taken *= b.p.damageTakenMult ?? 1;
+  }
+  return {
+    maxHp: (def.hp * grow + hp.add) * hp.mul,
+    damage: def.damage * grow * damageMult,
+    range: (def.range + range.add) * range.mul,
+    cooldown: def.cooldown,
+    speed: def.speed * speedMult,
+    taken,
+    lifesteal: leech.add,
+  };
+}
+
+export function maxHp(state: GameState, u: Unit): number {
+  return UNITS[u.type].hero ? unitStats(state, u).maxHp : UNITS[u.type].hp;
+}
+
+/**
+ * Damage to a unit or building, after the target's damage-taken modifiers;
+ * a unit attacker with lifesteal heals. Returns the damage dealt.
+ */
+export function applyDamage(state: GameState, target: Unit | Building, amount: number, attacker?: Unit): number {
+  let dealt = amount;
+  if (!('tx' in target)) {
+    dealt = amount * unitStats(state, target).taken;
+    target.lastCombat = state.tick;
+  }
+  target.hp -= dealt;
+  if (attacker && attacker.hp > 0) {
+    const ls = UNITS[attacker.type].hero ? unitStats(state, attacker).lifesteal : 0;
+    if (ls > 0) attacker.hp = Math.min(maxHp(state, attacker), attacker.hp + dealt * ls);
+  }
+  return dealt;
+}
+
+// ---- commands (validated in commands.ts) ----
+
+export function pickHero(state: GameState, pid: PlayerId, id: HeroId): boolean {
+  const player = state.players[pid];
+  if (!player || player.hero || !HEROES[id]) return false;
+  player.hero = { id, level: 1, xp: 0, talents: [], unitId: null, respawnAt: null, readyAt: HEROES[id].skills.map(() => 0) };
+  return spawnHero(state, pid);
+}
+
+function spawnHero(state: GameState, pid: PlayerId): boolean {
+  const h = state.players[pid]!.hero!;
+  const hq = state.buildings.find((b) => b.owner === pid && b.type === 'hq' && b.hp > 0);
+  if (!hq) return false;
+  const p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
+  const u = createUnit(state, pid, h.id, p.x, p.y);
+  h.unitId = u.id;
+  h.respawnAt = null;
+  u.hp = maxHp(state, u);
+  return true;
+}
+
+/** Talent options waiting for a choice: the lowest talent level reached but not chosen. */
+export function pendingTalents(h: HeroState): [string, string] | null {
+  const levels = Object.keys(HEROES[h.id].talents).map(Number).sort((a, b) => a - b);
+  const reached = levels.filter((l) => l <= h.level);
+  if (h.talents.length >= reached.length) return null;
+  return HEROES[h.id].talents[reached[h.talents.length]!]!;
+}
+
+export function chooseTalent(state: GameState, pid: PlayerId, option: number): boolean {
+  const h = state.players[pid]?.hero;
+  if (!h) return false;
+  const opts = pendingTalents(h);
+  if (!opts || (option !== 0 && option !== 1)) return false;
+  const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
+  const before = u ? maxHp(state, u) : 0;
+  h.talents.push(opts[option]!);
+  if (u) u.hp = Math.min(maxHp(state, u), u.hp * (maxHp(state, u) / before));
+  return true;
+}
+
+export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS';
+
+/** Cast skill `slot` of pid's hero. Target: a point for point skills, a unit id for unit skills. */
+export function useSkill(state: GameState, pid: PlayerId, slot: number, target: { x?: number; y?: number; unitId?: EntityId }): SkillError | null {
+  const h = state.players[pid]?.hero;
+  if (!h) return 'NO_HERO';
+  const skill = HEROES[h.id].skills[slot];
+  if (!skill) return 'BAD_ARGS';
+  const def = SKILLS[skill]!;
+  const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
+  if (!u || u.hp <= 0) return 'HERO_DEAD';
+  if (h.level < def.unlock) return 'SKILL_LOCKED';
+  if (state.tick < h.readyAt[slot]!) return 'ON_COOLDOWN';
+  const n = skillNumbers(h, skill);
+  if (def.kind === 'buff') {
+    const radius = n.radius ?? 0;
+    const until = state.tick + (n.duration ?? 0);
+    for (const v of state.units) {
+      if (v.hp <= 0 || v.owner !== pid) continue;
+      if (v.id !== u.id && (radius <= 0 || dist(v.x, v.y, u.x, u.y) > radius)) continue;
+      v.buffs = v.buffs.filter((b) => b.skill !== skill);
+      v.buffs.push({ skill, until, p: { ...n } });
+      v.buffs.sort((a, b) => (a.skill < b.skill ? -1 : a.skill > b.skill ? 1 : 0));
+    }
+  } else if (def.kind === 'strike') {
+    if (typeof target.x !== 'number' || typeof target.y !== 'number' || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return 'BAD_ARGS';
+    if (dist(u.x, u.y, target.x, target.y) > n.range) return 'OUT_OF_RANGE';
+    state.strikes.push({
+      id: state.nextId++, owner: pid, skill, x: target.x, y: target.y, at: state.tick + (n.delay ?? 0),
+      radius: n.radius ?? 0, damage: n.damage ?? 0, friendlyFire: (n.friendlyFire ?? 0) > 0, buildingMult: n.buildingMult ?? 1,
+    });
+  } else if (def.kind === 'dash') {
+    const t = target.unitId !== undefined ? getUnit(state, target.unitId) : undefined;
+    if (!t || t.hp <= 0 || t.owner === pid) return 'TARGET_INVALID';
+    if (dist(u.x, u.y, t.x, t.y) - UNITS[t.type].radius > n.range) return 'OUT_OF_RANGE';
+    u.dash = { targetId: t.id, damage: n.damage ?? 0, speedMult: n.speedMult ?? 1, until: state.tick + HERO_RULES.dashMaxTicks };
+    u.path = null;
+    u.pathGoal = null;
+  }
+  h.readyAt[slot] = state.tick + Math.max(0, n.cooldown);
+  return null;
+}
+
+// ---- per tick ----
+
+/** Auto-pick, respawns, strikes landing, buff upkeep (expiry, regen, burn). */
+export function updateHeroes(state: GameState): void {
+  if (state.heroes && state.tick === HERO_RULES.autoPickAt)
+    for (const p of state.players) if (p.alive && !p.hero) pickHero(state, p.id, HERO_IDS[0]!);
+  for (const p of state.players) {
+    const h = p.hero;
+    if (h && h.respawnAt !== null && state.tick >= h.respawnAt) spawnHero(state, p.id);
+  }
+
+  // Strikes due this tick, in id order. Damage to everyone in the radius at once.
+  const due = state.strikes.filter((s) => s.at <= state.tick);
+  if (due.length) {
+    state.strikes = state.strikes.filter((s) => s.at > state.tick);
+    for (const s of due) {
+      const hitU = state.units.filter((u) => u.hp > 0 && (s.friendlyFire || u.owner !== s.owner) && dist(u.x, u.y, s.x, s.y) <= s.radius + UNITS[u.type].radius);
+      const hitB = state.buildings.filter((b) => b.hp > 0 && b.owner !== s.owner && distToRect(s.x, s.y, b) <= s.radius);
+      for (const u of hitU) applyDamage(state, u, s.damage);
+      for (const b of hitB) applyDamage(state, b, s.damage * s.buildingMult);
+      state.events.push({ shooterId: s.id, targetId: 0, x1: s.x, y1: s.y, x2: s.x, y2: s.y, melee: false, blast: s.radius });
+    }
+  }
+
+  // Buffs: drop expired ones, then regen and burn from the rest.
+  for (const u of state.units) {
+    if (u.hp <= 0 || !u.buffs.length) continue;
+    u.buffs = u.buffs.filter((b) => b.until > state.tick);
+    for (const b of u.buffs) {
+      if (b.p.regen) u.hp = Math.min(maxHp(state, u), u.hp + b.p.regen / TICK_RATE);
+      if (b.p.burnDps && b.p.burnRadius)
+        for (const e of state.units)
+          if (e.hp > 0 && e.owner !== u.owner && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + UNITS[e.type].radius)
+            applyDamage(state, e, b.p.burnDps / TICK_RATE, u);
+    }
+  }
+}
+
+/** One tick of a charging hero. Returns true while the charge goes on (the unit skips its normal update). */
+export function dashStep(state: GameState, u: Unit, canMove: (x: number, y: number) => boolean): boolean {
+  const d = u.dash;
+  if (!d) return false;
+  const t = getUnit(state, d.targetId);
+  if (!t || t.hp <= 0 || state.tick >= d.until) {
+    u.dash = null;
+    return false;
+  }
+  const gap = dist(u.x, u.y, t.x, t.y) - UNITS[u.type].radius - UNITS[t.type].radius;
+  const step = (unitStats(state, u).speed * d.speedMult) / TICK_RATE;
+  if (gap <= Math.max(0.6, UNITS[u.type].range)) {
+    applyDamage(state, t, d.damage, u);
+    u.lastCombat = state.tick;
+    u.targetId = t.id; // keep fighting it
+    u.dash = null;
+    state.events.push({ shooterId: u.id, targetId: t.id, x1: u.x, y1: u.y, x2: t.x, y2: t.y, melee: true });
+    return true;
+  }
+  const k = Math.min(step, gap) / (gap + UNITS[u.type].radius + UNITS[t.type].radius);
+  const nx = u.x + (t.x - u.x) * k;
+  const ny = u.y + (t.y - u.y) * k;
+  if (!canMove(nx, ny)) {
+    u.dash = null; // blocked: the charge fizzles
+    return false;
+  }
+  u.x = nx;
+  u.y = ny;
+  return true;
+}
+
+/** XP for heroes near something of their enemy's that just died. Called before the dead are removed. */
+export function awardXp(state: GameState, dead: Unit | Building): void {
+  let xp: number;
+  const deadHero = !('tx' in dead) ? heroOf(state, dead) : null;
+  if (deadHero) xp = HERO_RULES.heroBase + HERO_RULES.heroPerLevel * deadHero.level;
+  else xp = ('tx' in dead ? BUILDINGS[dead.type].cost : UNITS[dead.type].cost) * HERO_RULES.xpPerCost;
+  const at = 'tx' in dead ? { x: dead.tx + dead.w / 2, y: dead.ty + dead.h / 2 } : dead;
+  for (const p of state.players) {
+    const h = p.hero;
+    if (!h || h.unitId === null || p.id === dead.owner) continue;
+    const u = getUnit(state, h.unitId);
+    if (!u || u.hp <= 0 || dist(u.x, u.y, at.x, at.y) > HERO_RULES.xpRadius) continue;
+    gainXp(state, h, u, xp);
+  }
+}
+
+export function gainXp(state: GameState, h: HeroState, u: Unit, xp: number): void {
+  if (xp <= 0) return;
+  h.xp += xp;
+  const max = HERO_RULES.levels.length;
+  while (h.level < max && h.xp >= HERO_RULES.levels[h.level]!) {
+    const before = maxHp(state, u);
+    h.level++;
+    u.hp += maxHp(state, u) - before; // growth comes with the hp it adds
+  }
+}
+
+/** A hero body died: start the respawn timer. */
+export function heroDied(state: GameState, u: Unit): void {
+  const h = heroOf(state, u);
+  if (!h) return;
+  h.unitId = null;
+  h.respawnAt = state.tick + HERO_RULES.respawnBase + HERO_RULES.respawnPerLevel * h.level;
+}

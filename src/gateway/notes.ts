@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, type Command, type GameState } from '../sim/index';
+import { BUILDINGS, HEROES, SKILLS, TALENTS, UNITS, pendingTalents as pendingTalentsOf, type Command, type GameState } from '../sim/index';
 import type { ControllerRole } from './gateway';
 
 /** One line of a side's decision log. Belongs to that side only. */
@@ -18,7 +18,7 @@ const n = (ids: unknown): number => (Array.isArray(ids) ? ids.length : 0);
 const at = (x: number, y: number): string => `(${Math.round(x)},${Math.round(y)})`;
 
 /** Short human-readable summary of a command, for the log. */
-export function describeCommand(c: Command, state?: GameState): string {
+export function describeCommand(c: Command, state?: GameState, pid?: number): string {
   switch (c.type) {
     case 'move':
       return `移動 ${n(c.unitIds)} 單位 → ${at(c.x, c.y)}`;
@@ -36,6 +36,21 @@ export function describeCommand(c: Command, state?: GameState): string {
       return `生產 ${UNITS[c.unitType]?.name ?? c.unitType}`;
     case 'cancelProduce':
       return '取消生產';
+    case 'pickHero':
+      return `選英雄：${UNITS[c.hero]?.name ?? c.hero}`;
+    case 'useSkill': {
+      const h = state?.players[pid ?? -1]?.hero;
+      const skill = h ? HEROES[h.id].skills[c.slot] : undefined;
+      const name = skill ? SKILLS[skill]?.name ?? skill : `技能 ${c.slot + 1}`;
+      const at = c.targetId !== undefined ? `，目標 #${c.targetId}` : c.x !== undefined ? `，落點 (${c.x.toFixed(1)}, ${(c.y ?? 0).toFixed(1)})` : '';
+      return `施放${name}${at}`;
+    }
+    case 'chooseTalent': {
+      const h = state?.players[pid ?? -1]?.hero;
+      const opts = h ? pendingTalentsOf(h) : null;
+      const t = opts?.[c.option];
+      return `選天賦：${t ? TALENTS[t]?.name ?? t : `選項 ${c.option + 1}`}`;
+    }
     case 'build':
       return `建造 ${BUILDINGS[c.buildingType]?.name ?? c.buildingType} ${at(c.tx, c.ty)}`;
     case 'setRally':

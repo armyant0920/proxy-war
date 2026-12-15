@@ -9,6 +9,11 @@ import {
   BUDGETS,
   BUILD_RADIUS,
   ZONE_RADIUS,
+  HERO_IDS,
+  HERO_RULES,
+  HEROES,
+  SKILLS,
+  TALENTS,
   CAPTURE,
   ECONOMY,
   TICK_RATE,
@@ -127,6 +132,10 @@ export function briefing(
     );
   if (obs.over) lines.push(`GAME OVER — ${obs.winner === me ? 'YOU WON' : obs.winner === null ? 'draw' : 'you lost'}`);
 
+  lines.push(...heroLines(obs));
+  for (const s of obs.strikes)
+    lines.push(`INCOMING: ${s.owner === me ? 'our' : 'ENEMY'} strike lands at ${xy(s.x, s.y)} radius ${s.radius} in ${r1(s.landsIn / TICK_RATE)}s${s.friendlyFire ? ' (hits everyone there)' : ''}`);
+
   lines.push('', `Capture points (+${ECONOMY.pointIncomePerSec}/s each, only with a finished collector in its zone; zone radius ${ZONE_RADIUS}):`);
   obs.points.forEach((p, i) => {
     const owner = p.owner === null ? 'neutral' : p.owner === me ? 'OURS' : 'ENEMY';
@@ -242,8 +251,40 @@ export function diffEvents(prev: Observation, cur: Observation): ObsEvent[] {
     ev.push({ text: `${t} point ${pointLabel(i)} is now ${who}`, major: true });
   });
 
+  const ph = prev.hero;
+  const ch = cur.hero;
+  if (ch && ph && ch.level > ph.level) ev.push({ text: `${t} hero reached level ${ch.level}${ch.talentChoice ? ' — a talent choice is waiting' : ''}`, major: true });
+  if (ch && ph && ph.unitId !== null && ch.unitId === null) ev.push({ text: `${t} OUR HERO DIED — back in ${r1((ch.respawnIn ?? 0) / TICK_RATE)}s`, major: true });
+  if (ch && ph && ph.unitId === null && ch.unitId !== null) ev.push({ text: `${t} hero is back at the hq`, major: false });
+  for (const s of cur.strikes) if (s.owner !== me && !prev.strikes.some((p) => p.x === s.x && p.y === s.y && p.owner === s.owner)) ev.push({ text: `${t} ENEMY STRIKE incoming at ${xy(s.x, s.y)} — move out of radius ${s.radius}`, major: true });
+
   if (cur.over && !prev.over) ev.push({ text: `${t} GAME OVER — ${cur.winner === me ? 'you won' : 'you lost'}`, major: true });
   return ev;
+}
+
+/** The hero block of the briefing (own hero; enemy heroes appear among units). */
+function heroLines(obs: Observation): string[] {
+  if (obs.heroPick) return ['', `HERO: not picked yet — pick_hero one of ${obs.heroPick.options.join(', ')} before ${fmtTime(obs.heroPick.until)} (or you get ${obs.heroPick.options[0]})`];
+  const h = obs.hero;
+  if (!h) return [];
+  const out = [''];
+  const body = obs.units.find((u) => u.id === h.unitId);
+  const xp = h.nextXp === null ? `xp ${Math.floor(h.xp)} (max level)` : `xp ${Math.floor(h.xp)}/${h.nextXp}`;
+  out.push(
+    body
+      ? `HERO: ${h.id}#${body.id} level ${h.level}, ${xp}, hp ${Math.ceil(body.hp)}/${Math.ceil(body.maxHp)} at ${xy(body.x, body.y)}`
+      : `HERO: ${h.id} level ${h.level}, ${xp} — DEAD, back at the hq in ${r1((h.respawnIn ?? 0) / TICK_RATE)}s`,
+  );
+  out.push(
+    '  skills: ' +
+      h.skills
+        .map((s, i) => `${i + 1}. ${s.id} (${s.target}${s.range ? `, range ${r1(s.range)}` : ''}) ${!s.unlocked ? `locked until level ${SKILLS[s.id]?.unlock}` : s.readyIn > 0 ? `ready in ${r1(s.readyIn / TICK_RATE)}s` : 'READY'}`)
+        .join(' | '),
+  );
+  if (h.talents.length) out.push(`  talents: ${h.talents.join(', ')}`);
+  if (h.talentChoice)
+    out.push(`  TALENT CHOICE waiting (choose_talent 1 or 2): 1. ${h.talentChoice[0]} — ${TALENTS[h.talentChoice[0]]?.text} | 2. ${h.talentChoice[1]} — ${TALENTS[h.talentChoice[1]]?.text}`);
+  return out;
 }
 
 /** ASCII map from this player's point of view. */
@@ -275,8 +316,26 @@ export function asciiMap(obs: Observation): string {
 }
 
 /** Static rules text (numbers come from config so it never goes stale). */
+function heroRules(): string {
+  return HERO_IDS.map((id) => {
+    const d = UNITS[id];
+    const h = HEROES[id];
+    const skills = h.skills
+      .map((s, i) => {
+        const k = SKILLS[s]!;
+        return `    skill ${i + 1} ${s} (${k.target}${k.range ? `, range ${k.range}` : ''}, cooldown ${k.cooldown / TICK_RATE}s${k.unlock > 1 ? `, from level ${k.unlock}` : ''}): ${k.text} — ${Object.entries(k.p).map(([a, v]) => `${a} ${a === 'duration' || a === 'delay' ? `${v / TICK_RATE}s` : v}`).join(', ')}`;
+      })
+      .join('\n');
+    const talents = Object.entries(h.talents)
+      .map(([lv, [a, b]]) => `    level ${lv}: ${a} (${TALENTS[a]?.text}) OR ${b} (${TALENTS[b]?.text})`)
+      .join('\n');
+    return `  ${id}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}\n${skills}\n${talents}`;
+  }).join('\n');
+}
+
 export function rulesText(): string {
   const u = Object.entries(UNITS)
+    .filter(([, d]) => !d.hero)
     .map(
       ([k, d]) =>
         `  ${k}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s, pop ${d.pop}${d.vsBuildings ? `, x${d.vsBuildings} damage to buildings` : ''}${d.fromTowers ? `, takes x${d.fromTowers} damage from towers` : ''}`,
@@ -307,6 +366,8 @@ UNITS:
 ${u}
 BUILDINGS:
 ${bl}
+HEROES: each side has one hero (pick_hero within the first ${HERO_RULES.autoPickAt / TICK_RATE}s, else the first is given). Heroes cost no pop and gain XP when enemies die within ${HERO_RULES.xpRadius} of them (${HERO_RULES.xpPerCost} x cost; an enemy hero is worth ${HERO_RULES.heroBase} + ${HERO_RULES.heroPerLevel} x level). Levels 1-${HERO_RULES.levels.length} (xp ${HERO_RULES.levels.join('/')}), +${HERO_RULES.growth * 100}% hp and damage per level. At some levels you choose one of two talents (choose_talent). Skills (use_skill) have cooldowns and cost one order each. A dead hero comes back at the hq after ${HERO_RULES.respawnBase / TICK_RATE}s + ${HERO_RULES.respawnPerLevel / TICK_RATE}s x level, keeping level and talents.
+${heroRules()}
 STANCES (how units act on their own between orders): defensive (default: engage enemies close by), aggressive (engage anything in sight and chase), hold (never leave the spot; only shoot what is in range), skirmish (ranged units back off from enemies that get too close).
 DETACHMENTS: the lead can hand units to named detachments, each with a mission and a share (%) of the side's order budget; a sub-agent joins a detachment and can only command its units. Shares never add up to more than 100%, so more agents do not mean more orders in total.
 BUDGET: your side gets ${a.commands.perSecond} orders per second of game time (store up to ${a.commands.capacity}) and ${a.observations!.perSecond} looks per second (store up to ${a.observations!.capacity}). One order can command any number of units — prefer orders to whole groups. Orders over budget are refused.

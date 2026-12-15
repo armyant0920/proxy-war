@@ -5,7 +5,9 @@
 export const TICK_RATE = 20; // ticks per second
 export const secs = (s: number): number => Math.round(s * TICK_RATE);
 
-export type UnitType = 'rifleman' | 'assault' | 'heavy';
+export type UnitType = 'rifleman' | 'assault' | 'heavy' | HeroId;
+/** Heroes are units too (their base stats live in UNITS); their kit lives in HEROES. */
+export type HeroId = 'commander' | 'vanguard';
 export type BuildingType = 'hq' | 'barracks' | 'collector' | 'tower' | 'medic';
 
 export interface UnitDef {
@@ -24,6 +26,8 @@ export interface UnitDef {
   vsBuildings?: number;
   /** Multiplier on damage it takes from towers (default 1). */
   fromTowers?: number;
+  /** A hero body: never produced, no pop, grows with its player's hero record. */
+  hero?: boolean;
 }
 
 export interface BuildingDef {
@@ -59,6 +63,136 @@ export const UNITS: Record<UnitType, UnitDef> = {
     speed: 1.8, sight: 8, radius: 0.45, cost: 140, buildTime: secs(14), pop: 2,
     fromTowers: 0.4, // armour: the answer to towers (same range as a tower)
   },
+  // Heroes: level 1 stats (see HERO_LEVELS for growth).
+  commander: {
+    name: '指揮官', hp: 450, damage: 18, range: 6, cooldown: secs(1),
+    speed: 2.6, sight: 9, radius: 0.45, cost: 0, buildTime: 0, pop: 0, hero: true,
+  },
+  vanguard: {
+    name: '先鋒', hp: 650, damage: 30, range: 0.6, cooldown: secs(0.9),
+    speed: 3.2, sight: 7, radius: 0.45, cost: 0, buildTime: 0, pop: 0, hero: true,
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Heroes, skills and talents. Plain data only (no functions), so a hero can be
+// added or tuned without touching code, and later loaded from a content file.
+
+/**
+ * A skill is one effect kind with a flat bag of numbers. Talents change those
+ * numbers. Kinds the engine knows:
+ *  - buff:   everyone of ours within `radius` of the caster (0 = the caster
+ *            only) gets the modifiers for `duration` ticks.
+ *  - strike: after `delay` ticks, `damage` to every unit within `radius` of the
+ *            target point (`friendlyFire`: ours too); buildings take `buildingMult`.
+ *  - dash:   charge an enemy unit at `speedMult` x speed; `damage` on contact.
+ */
+export type SkillKind = 'buff' | 'strike' | 'dash';
+export type SkillTarget = 'self' | 'point' | 'unit';
+export interface SkillDef {
+  name: string;
+  /** One line for players and agents. */
+  text: string;
+  kind: SkillKind;
+  target: SkillTarget;
+  /** Max cast distance (point/unit targets). */
+  range: number;
+  cooldown: number; // ticks
+  /** Hero level that unlocks it. */
+  unlock: number;
+  /** Effect numbers (see SkillKind). Missing = neutral (1 for multipliers, 0 otherwise). */
+  p: SkillParams;
+}
+export interface SkillParams {
+  radius?: number;
+  duration?: number;
+  damageMult?: number;
+  speedMult?: number;
+  damageTakenMult?: number;
+  regen?: number; // hp per second while the buff lasts
+  burnRadius?: number; // buff: enemies this close to the bearer take burnDps
+  burnDps?: number;
+  delay?: number;
+  damage?: number;
+  friendlyFire?: number; // 1 = hits our own units too
+  buildingMult?: number;
+}
+
+/** A talent adds to or multiplies numbers of the hero or of one of its skills. */
+export interface TalentDef {
+  name: string;
+  text: string;
+  mods: { on: 'hero' | string; key: string; add?: number; mul?: number }[];
+}
+
+export interface HeroDef {
+  /** Two skills, in slot order. */
+  skills: string[];
+  /** Talent choices offered at these levels: [option A, option B]. */
+  talents: Record<number, [string, string]>;
+}
+
+export const SKILLS: Record<string, SkillDef> = {
+  rally: {
+    name: '集結號令', text: 'nearby units of ours hit harder and move faster for a while',
+    kind: 'buff', target: 'self', range: 0, cooldown: secs(30), unlock: 1,
+    p: { radius: 6, duration: secs(6), damageMult: 1.3, speedMult: 1.2 },
+  },
+  artillery: {
+    name: '砲擊', text: 'shells land on a point after a delay and hit EVERY unit there, ours included',
+    kind: 'strike', target: 'point', range: 10, cooldown: secs(40), unlock: 3,
+    p: { delay: secs(1.5), radius: 2.5, damage: 120, friendlyFire: 1, buildingMult: 0.5 },
+  },
+  charge: {
+    name: '衝鋒', text: 'charge an enemy unit and hit it on contact',
+    kind: 'dash', target: 'unit', range: 7, cooldown: secs(15), unlock: 1,
+    p: { speedMult: 4, damage: 60 },
+  },
+  guard: {
+    name: '堅守', text: 'take half damage for a while',
+    kind: 'buff', target: 'self', range: 0, cooldown: secs(30), unlock: 3,
+    p: { radius: 0, duration: secs(6), damageTakenMult: 0.5 },
+  },
+};
+
+export const TALENTS: Record<string, TalentDef> = {
+  rally_wide: { name: '號令範圍', text: 'rally reaches 3 tiles further', mods: [{ on: 'rally', key: 'radius', add: 3 }] },
+  rally_mend: { name: '戰地醫護', text: 'rallied units regain 5 hp per second', mods: [{ on: 'rally', key: 'regen', add: 5 }] },
+  arty_fast: { name: '快速裝填', text: 'artillery cooldown 15 s shorter', mods: [{ on: 'artillery', key: 'cooldown', add: -secs(15) }] },
+  arty_wide: { name: '擴大彈幕', text: 'artillery radius +1', mods: [{ on: 'artillery', key: 'radius', add: 1 }] },
+  cmd_range: { name: '神射手', text: 'hero range +1.5', mods: [{ on: 'hero', key: 'range', add: 1.5 }] },
+  rally_shield: { name: '堅定意志', text: 'rallied units take 20% less damage', mods: [{ on: 'rally', key: 'damageTakenMult', mul: 0.8 }] },
+  charge_fast: { name: '迅捷', text: 'charge cooldown 5 s shorter', mods: [{ on: 'charge', key: 'cooldown', add: -secs(5) }] },
+  charge_hard: { name: '重擊', text: 'charge deals 40 more damage', mods: [{ on: 'charge', key: 'damage', add: 40 }] },
+  guard_thorns: { name: '反擊姿態', text: 'while guarding, enemies within 3 take 15 damage per second', mods: [{ on: 'guard', key: 'burnRadius', add: 3 }, { on: 'guard', key: 'burnDps', add: 15 }] },
+  guard_long: { name: '不動如山', text: 'guard lasts 3 s longer', mods: [{ on: 'guard', key: 'duration', add: secs(3) }] },
+  van_hp: { name: '強韌', text: 'max hp +25%', mods: [{ on: 'hero', key: 'hp', mul: 1.25 }] },
+  van_leech: { name: '嗜血', text: 'heals 20% of the damage it deals', mods: [{ on: 'hero', key: 'lifesteal', add: 0.2 }] },
+};
+
+export const HEROES: Record<HeroId, HeroDef> = {
+  commander: { skills: ['rally', 'artillery'], talents: { 2: ['rally_wide', 'rally_mend'], 4: ['arty_fast', 'arty_wide'], 6: ['cmd_range', 'rally_shield'] } },
+  vanguard: { skills: ['charge', 'guard'], talents: { 2: ['charge_fast', 'charge_hard'], 4: ['guard_thorns', 'guard_long'], 6: ['van_hp', 'van_leech'] } },
+};
+export const HERO_IDS = Object.keys(HEROES) as HeroId[];
+
+export const HERO_RULES = {
+  /** Total XP needed for each level (index = level - 1). */
+  levels: [0, 100, 250, 450, 700, 1000],
+  /** Per level above 1: hp and damage grow by this fraction of the base. */
+  growth: 0.1,
+  /** Enemies dying this close to a living hero give it XP. */
+  xpRadius: 10,
+  /** XP = cost x this; an enemy hero is worth heroBase + heroPerLevel x level. */
+  xpPerCost: 0.5,
+  heroBase: 100,
+  heroPerLevel: 30,
+  respawnBase: secs(15),
+  respawnPerLevel: secs(5),
+  /** A player who has not picked by then gets the first hero. */
+  autoPickAt: secs(30),
+  /** A dash that has not connected by then ends. */
+  dashMaxTicks: secs(2),
 };
 
 export const BUILDINGS: Record<BuildingType, BuildingDef> = {

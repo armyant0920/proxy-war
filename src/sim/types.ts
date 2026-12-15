@@ -1,4 +1,4 @@
-import type { BuildingType, Stance, UnitType } from './config';
+import type { BuildingType, HeroId, SkillParams, Stance, UnitType } from './config';
 
 export type PlayerId = number;
 export type EntityId = number;
@@ -52,6 +52,45 @@ export interface Unit {
   detachment: EntityId | null;
   /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
   lastCombat: number;
+  /** Timed effects from skills (sorted by skill name; one per skill). */
+  buffs: Buff[];
+  /** A hero charging an enemy (skill kind "dash"). */
+  dash: { targetId: EntityId; damage: number; speedMult: number; until: number } | null;
+}
+
+export interface Buff {
+  skill: string;
+  until: number;
+  p: SkillParams;
+}
+
+/** A player's hero: progress survives the body's death. */
+export interface HeroState {
+  id: HeroId;
+  level: number;
+  xp: number;
+  /** Chosen talent ids, in the order taken. */
+  talents: string[];
+  /** The living body, if any. */
+  unitId: EntityId | null;
+  /** Tick it comes back at the HQ (while dead). */
+  respawnAt: number | null;
+  /** Per skill slot: tick it is ready again. */
+  readyAt: number[];
+}
+
+/** A delayed area hit (skill kind "strike"). */
+export interface Strike {
+  id: EntityId;
+  owner: PlayerId;
+  skill: string;
+  x: number;
+  y: number;
+  at: number;
+  radius: number;
+  damage: number;
+  friendlyFire: boolean;
+  buildingMult: number;
 }
 
 /** A group of units handed to a sub-agent, with a mission and a share of the side's order budget. */
@@ -100,6 +139,7 @@ export interface Player {
   id: PlayerId;
   resources: number;
   alive: boolean;
+  hero: HeroState | null;
 }
 
 /** What a player last saw of an enemy building (shown under fog). */
@@ -121,6 +161,8 @@ export interface ShotEvent {
   x2: number;
   y2: number;
   melee: boolean;
+  /** A strike landing: blast radius at (x1, y1). */
+  blast?: number;
 }
 
 export interface GameState {
@@ -137,6 +179,10 @@ export interface GameState {
   buildings: Building[]; // always sorted by id
   points: CapturePoint[];
   detachments: Detachment[]; // sorted by id
+  /** Strikes on their way down (sorted by id). */
+  strikes: Strike[];
+  /** Heroes are on in this game (auto-picked at HERO_RULES.autoPickAt). */
+  heroes: boolean;
   /** Per player: 0 unexplored, 1 explored, 2 visible now. */
   vision: Uint8Array[];
   memory: Map<EntityId, BuildingMemory>[];

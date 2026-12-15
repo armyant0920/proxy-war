@@ -52,7 +52,7 @@ export class LeadBot implements Controller {
         cmds.push({ type: 'assignUnits', unitIds: free.map((u) => u.id), detachmentId: target.id, note: `規則：新兵補給人數較少的分隊「${target.name}」` });
       }
       const econ = this.economy.decide({ ...obs, units: obs.units.filter((u) => u.owner !== me) });
-      cmds.push(...econ.filter((c) => c.type === 'produce' || c.type === 'build'));
+      cmds.push(...econ.filter((c) => c.type === 'produce' || c.type === 'build' || c.type === 'pickHero' || c.type === 'chooseTalent' || c.type === 'useSkill'));
       return cmds;
     }
     return this.economy.decide(obs);

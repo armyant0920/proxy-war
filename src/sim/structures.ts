@@ -1,5 +1,6 @@
 import { BUILDINGS, TICK_RATE, UNITS } from './config';
 import { getUnit } from './entities';
+import { applyDamage, maxHp } from './heroes';
 import { unitVisibleTo } from './fog';
 import { buildingCenter, distToRect } from './geometry';
 import type { Building, GameState, Unit } from './types';
@@ -38,8 +39,7 @@ function tower(state: GameState, b: Building, atk: { damage: number; range: numb
   }
   b.targetId = target ? target.id : null;
   if (!target || b.cooldown > 0) return;
-  target.hp -= atk.damage * (UNITS[target.type].fromTowers ?? 1);
-  target.lastCombat = state.tick;
+  applyDamage(state, target, atk.damage * (UNITS[target.type].fromTowers ?? 1));
   b.cooldown = atk.cooldown;
   const c = buildingCenter(b);
   state.events.push({ shooterId: b.id, targetId: target.id, x1: c.x, y1: c.y, x2: target.x, y2: target.y, melee: false });
@@ -49,7 +49,7 @@ function heal(state: GameState, b: Building, h: { radius: number; perSecond: num
   const amount = h.perSecond / TICK_RATE;
   for (const u of state.units) {
     if (u.hp <= 0 || u.owner !== b.owner) continue;
-    const max = UNITS[u.type].hp;
+    const max = maxHp(state, u);
     if (u.hp >= max) continue;
     if (state.tick - u.lastCombat < h.calmTicks) continue;
     if (reach(b, u) > h.radius) continue;

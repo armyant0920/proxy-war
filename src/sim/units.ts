@@ -1,9 +1,10 @@
-import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE, UNITS } from './config';
+import { CAPTURE, IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE, UNITS } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
 import { canOccupy, nearestFreeSpot, pointWalkable } from './map';
 import { dist, edgeDistance } from './geometry';
 import { findPath } from './pathfinding';
+import { applyDamage, dashStep, unitStats } from './heroes';
 import type { Building, GameState, Unit, Vec } from './types';
 
 const REPATH_COOLDOWN = 10;
@@ -78,7 +79,7 @@ function aimPoint(u: Unit, target: Unit | Building): Vec {
 /** Advance one tick toward goal. Returns true when the goal is reached (or unreachable). */
 function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
   const def = UNITS[u.type];
-  const step = def.speed / TICK_RATE;
+  const step = unitStats(state, u).speed / TICK_RATE;
   const r = def.radius * 0.9;
   const needPath = !u.path || !u.pathGoal || dist(u.pathGoal.x, u.pathGoal.y, goal.x, goal.y) > 1;
   if (needPath && u.repathCooldown === 0) {
@@ -177,10 +178,13 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
  * on ties) must not decide an even fight.
  */
 export function updateUnits(state: GameState): void {
-  const hits: { target: { hp: number }; damage: number }[] = [];
+  const hits: { target: Unit | Building; damage: number; from: Unit }[] = [];
   for (const u of state.units) {
     if (u.hp <= 0) continue;
     const def = UNITS[u.type];
+    const st = unitStats(state, u);
+    // A charging hero (skill "dash") does nothing else until it connects.
+    if (u.dash && dashStep(state, u, (x, y) => canOccupy(state, u.x, u.y, x, y, def.radius * 0.9))) continue;
     // Safety net: a unit whose center ended up on a blocked tile can never move; put it on the nearest free spot.
     if (!pointWalkable(state, u.x, u.y)) {
       const p = nearestFreeSpot(state, u.x, u.y);
@@ -212,14 +216,13 @@ export function updateUnits(state: GameState): void {
     }
 
     if (target) {
-      if (edgeDistance(u, target) <= def.range) {
+      if (edgeDistance(u, target) <= st.range) {
         u.path = null;
         u.pathGoal = null;
         if (u.cooldown === 0) {
-          hits.push({ target, damage: 'tx' in target ? def.damage * (def.vsBuildings ?? 1) : def.damage });
-          u.cooldown = def.cooldown;
+          hits.push({ target, damage: 'tx' in target ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
+          u.cooldown = st.cooldown;
           u.lastCombat = state.tick;
-          if (!('tx' in target)) target.lastCombat = state.tick;
           const aim = aimPoint(u, target);
           state.events.push({
             shooterId: u.id,
@@ -230,11 +233,11 @@ export function updateUnits(state: GameState): void {
             y2: aim.y,
             melee: def.range < 1,
           });
-        } else if (u.stance === 'skirmish' && def.range >= 2 && !('tx' in target)) {
+        } else if (u.stance === 'skirmish' && st.range >= 2 && !('tx' in target)) {
           // Reloading and the enemy is too close: back off one step, keep shooting at range.
           const d = dist(u.x, u.y, target.x, target.y);
-          if (d > 1e-6 && edgeDistance(u, target) < def.range * SKIRMISH_TOO_CLOSE) {
-            const step = def.speed / TICK_RATE;
+          if (d > 1e-6 && edgeDistance(u, target) < st.range * SKIRMISH_TOO_CLOSE) {
+            const step = st.speed / TICK_RATE;
             const nx = u.x + ((u.x - target.x) / d) * step;
             const ny = u.y + ((u.y - target.y) / d) * step;
             if (canOccupy(state, u.x, u.y, nx, ny, def.radius * 0.9)) {
@@ -258,13 +261,18 @@ export function updateUnits(state: GameState): void {
         resetMotion(u);
       }
     } else if (u.order.type === 'capture') {
-      // Walk to the assigned spot, then stay; capture progress is handled in updateCapture.
-      if (u.path || dist(u.x, u.y, u.order.x, u.order.y) > 0.3) {
+      // Walk to the assigned spot, then stay anywhere well inside the circle:
+      // units pushed around by their neighbours do not walk back to the exact
+      // spot (that made pairs on one spot jitter forever). Capture progress is
+      // handled in updateCapture.
+      const cp = state.points.find((p) => p.id === (u.order as { pointId: number }).pointId);
+      const settled = !u.path && cp !== undefined && dist(u.x, u.y, cp.x, cp.y) <= CAPTURE.radius - 0.5;
+      if (!settled && (u.path || dist(u.x, u.y, u.order.x, u.order.y) > 0.3)) {
         if (moveToward(state, u, u.order)) resetMotion(u);
       }
     }
   }
-  for (const h of hits) h.target.hp -= h.damage;
+  for (const h of hits) applyDamage(state, h.target, h.damage, h.from);
 }
 
 /** Push overlapping units apart a little each tick. */

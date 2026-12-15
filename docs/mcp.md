@@ -73,6 +73,7 @@ npm run server -- --p0 bot:balanced --p1 agent --window 5
 | `move` / `attack_move` / `attack` / `capture` / `stop` | 下令；單位可用 id、分組代號（`G1`）或 `"all"` | 1 個指令 |
 | `produce` | 生產（可一次排多個，每個 1 個指令） | 每個 1 個指令 |
 | `build` | 蓋採集點、防禦塔、醫療站、兵營；給據點字母就自動在範圍內找位置，或給左上角座標；只有主代理能用 | 1 個指令 |
+| `pick_hero` / `use_skill` / `choose_talent` | 選英雄、放技能（自身、地點或敵方單位）、選天賦；只有主代理能用 | 1 個指令 |
 | `set_rally` | 設集結點 | 1 個指令 |
 | `wait_for_event` | 讓時間前進，直到有重要事件（被攻擊、陣亡、發現敵人、據點易手、結束）或逾時；窗口模式下＝結束回合 | 等待時約每秒 1 次觀察 |
 

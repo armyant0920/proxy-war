@@ -27,6 +27,16 @@ export function hashState(state: GameState): string {
     num(p.id);
     num(p.resources);
     num(p.alive ? 1 : 0);
+    const h = p.hero;
+    if (h) {
+      str(h.id);
+      num(h.level);
+      num(h.xp);
+      str(h.talents.join(','));
+      num(h.unitId ?? -1);
+      num(h.respawnAt ?? -1);
+      for (const r of h.readyAt) num(r);
+    }
   }
   for (const u of state.units) {
     num(u.id);
@@ -42,6 +52,20 @@ export function hashState(state: GameState): string {
     str(u.stance);
     num(u.detachment ?? -1);
     num(u.lastCombat);
+    for (const b of u.buffs) {
+      str(b.skill);
+      num(b.until);
+    }
+    if (u.dash) {
+      num(u.dash.targetId);
+      num(u.dash.until);
+    }
+  }
+  for (const s of state.strikes) {
+    num(s.id);
+    num(s.x);
+    num(s.y);
+    num(s.at);
   }
   for (const b of state.buildings) {
     num(b.id);
