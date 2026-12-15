@@ -1,7 +1,8 @@
-import { applyCommand, createGame, hashState, step, type Command, type GameState, type QueuedCommand } from '../sim/index';
+import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, hashState, step, type Command, type Content, type GameState, type QueuedCommand } from '../sim/index';
+import type { ContentSource } from '../content/types';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.11.0';
+export const BUILD = '0.12.0';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -16,6 +17,9 @@ export interface ReplayFile {
   game: 'proxy-war';
   build: string;
   seed: number;
+  /** Hash of the content the game used; the content itself when it was not the default. */
+  contentHash?: string;
+  content?: ContentSource;
   /** Tick the recording ends at. */
   tick: number;
   hash: string;
@@ -29,7 +33,22 @@ export interface ReplayFile {
 }
 
 export function makeReplay(state: GameState, commands: LoggedCommand[], extra: Partial<ReplayFile> = {}): ReplayFile {
-  return { v: 1, game: 'proxy-war', build: BUILD, seed: state.seed, tick: state.tick, hash: hashState(state), commands, ...extra };
+  const custom = state.content.hash !== DEFAULT_CONTENT.hash;
+  return {
+    v: 1, game: 'proxy-war', build: BUILD, seed: state.seed, contentHash: state.content.hash,
+    ...(custom ? { content: state.content.source } : {}),
+    tick: state.tick, hash: hashState(state), commands, ...extra,
+  };
+}
+
+/** The content a replay was recorded with (default when none is stored). */
+export function replayContent(r: Pick<ReplayFile, 'content' | 'contentHash'>): Content {
+  if (!r.content) return DEFAULT_CONTENT;
+  const errors = validateContent(r.content);
+  if (errors.length) throw new Error(`重播檔的內容包無效：${errors[0]!.path} ${errors[0]!.message}`);
+  const c = compileContent(r.content);
+  if (r.contentHash && r.contentHash !== c.hash) throw new Error('重播檔的內容包雜湊不符');
+  return c;
 }
 
 /**
@@ -81,7 +100,7 @@ export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
 
 /** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
-  const state = createGame({ seed: r.seed });
+  const state = createGame({ seed: r.seed, content: replayContent(r) });
   const cursor = new ReplayCursor(r);
   advanceReplay(state, cursor, until);
   if (state.tick >= r.tick) applyTrailing(state, cursor);

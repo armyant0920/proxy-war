@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, ECONOMY, UNITS, ZONE_RADIUS, observe, type GameState } from '../src/sim/index';
+import { observe, type GameState } from '../src/sim/index';
+import { BUILDINGS, ECONOMY, UNITS, ZONE_RADIUS } from './defaults';
 import { generateMap, mirror } from '../src/sim/map';
 import { addUnit, cmd, own, run, testGame } from './helpers';
 
@@ -143,7 +144,7 @@ describe('medic station', () => {
     const hurt = addUnit(s, 0, 'rifleman', b.tx + 3, b.ty + 1);
     hurt.hp = 50;
     hurt.lastCombat = s.tick;
-    run(s, BUILDINGS.medic.heal!.calmTicks - 2);
+    run(s, BUILDINGS.medic.heal!.calm - 2);
     expect(hurt.hp).toBe(50);
     run(s, 20);
     expect(hurt.hp).toBeGreaterThan(50);

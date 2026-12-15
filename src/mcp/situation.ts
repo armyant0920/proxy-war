@@ -5,23 +5,15 @@
  * small local models follow it more reliably).
  */
 import {
-  BUILDINGS,
   BUDGETS,
-  BUILD_RADIUS,
-  ZONE_RADIUS,
-  HERO_IDS,
-  HERO_RULES,
-  HEROES,
-  SKILLS,
-  TALENTS,
-  CAPTURE,
-  ECONOMY,
   TICK_RATE,
-  UNITS,
   type Observation,
   type ObsBuilding,
   type ObsUnit,
   type UnitType,
+  DEFAULT_CONTENT,
+  buildingDef,
+  type Content,
 } from '../sim/index';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 
@@ -81,8 +73,8 @@ function orderSummary(units: ObsUnit[], obs: Observation): string {
   return [...m].map(([k, n]) => (m.size === 1 ? k : `${k}×${n}`)).join(', ');
 }
 
-function buildingLine(b: ObsBuilding, mine: boolean): string {
-  const def = BUILDINGS[b.type];
+function buildingLine(b: ObsBuilding, mine: boolean, C: Content): string {
+  const def = buildingDef({ content: C }, b.type);
   let s = `${b.type}#${b.id} at ${xy(b.tx, b.ty)} size ${b.w}x${b.h}`;
   if (!b.visible) return `${s} (last seen, may have changed)`;
   s += ` hp ${Math.ceil(b.hp ?? 0)}/${def.hp}`;
@@ -136,14 +128,14 @@ export function briefing(
   for (const s of obs.strikes)
     lines.push(`INCOMING: ${s.owner === me ? 'our' : 'ENEMY'} strike lands at ${xy(s.x, s.y)} radius ${s.radius} in ${r1(s.landsIn / TICK_RATE)}s${s.friendlyFire ? ' (hits everyone there)' : ''}`);
 
-  lines.push('', `Capture points (+${ECONOMY.pointIncomePerSec}/s each, only with a finished collector in its zone; zone radius ${ZONE_RADIUS}):`);
+  lines.push('', `Capture points (+${obs.content.economy.pointIncomePerSec}/s each, only with a finished collector in its zone; zone radius ${obs.content.zoneRadius}):`);
   obs.points.forEach((p, i) => {
     const owner = p.owner === null ? 'neutral' : p.owner === me ? 'OURS' : 'ENEMY';
     const prog = p.progress > 0 && p.progress < 1 && p.progressOwner !== null ? ` (${p.progressOwner === me ? 'we are' : 'enemy is'} at ${Math.floor(p.progress * 100)}%)` : '';
     // Buildings we know of in its zone (ours always; the enemy's as seen or last seen).
     const known = obs.buildings.filter((b) => b.pointId === p.id && b.owner === p.owner);
     const list = known
-      .map((b) => `${b.type}#${b.id}${b.visible ? ` hp ${Math.ceil(b.hp ?? 0)}/${BUILDINGS[b.type].hp}` : ' (last seen)'}${b.complete === false ? ' building' : ''}`)
+      .map((b) => `${b.type}#${b.id}${b.visible ? ` hp ${Math.ceil(b.hp ?? 0)}/${buildingDef(obs, b.type).hp}` : ' (last seen)'}${b.complete === false ? ' building' : ''}`)
       .join(', ');
     let fort = '';
     if (p.fortified) {
@@ -181,7 +173,7 @@ export function briefing(
   }
 
   lines.push('', 'Your buildings:');
-  for (const bl of obs.buildings.filter((x) => x.owner === me)) lines.push(`  ${buildingLine(bl, true)}`);
+  for (const bl of obs.buildings.filter((x) => x.owner === me)) lines.push(`  ${buildingLine(bl, true, obs.content)}`);
 
   const enemies = obs.units.filter((u) => u.owner !== me);
   lines.push('', `Visible enemy units (${enemies.length}):`);
@@ -191,10 +183,10 @@ export function briefing(
   if (!enemies.length) lines.push('  (none in sight)');
   const eb = obs.buildings.filter((x) => x.owner !== me);
   lines.push('Known enemy buildings:');
-  for (const bl of eb) lines.push(`  ${buildingLine(bl, false)}`);
+  for (const bl of eb) lines.push(`  ${buildingLine(bl, false, obs.content)}`);
   if (!eb.length) {
     const s = obs.map.starts.find((_, i) => i !== me);
-    lines.push(`  (none seen) enemy start position: ${s ? xy(s.x + BUILDINGS.hq.w / 2, s.y + BUILDINGS.hq.h / 2) : '?'}`);
+    lines.push(`  (none seen) enemy start position: ${s ? xy(s.x + buildingDef(obs, obs.content.hq).w / 2, s.y + buildingDef(obs, obs.content.hq).h / 2) : '?'}`);
   }
 
   if (events.length) lines.push('', 'Since last report:', ...events.map((e) => `  - ${e}`));
@@ -278,14 +270,16 @@ function heroLines(obs: Observation): string[] {
   out.push(
     '  skills: ' +
       h.skills
-        .map((s, i) => `${i + 1}. ${s.id} (${s.target}${s.range ? `, range ${r1(s.range)}` : ''}) ${!s.unlocked ? `locked until level ${SKILLS[s.id]?.unlock}` : s.readyIn > 0 ? `ready in ${r1(s.readyIn / TICK_RATE)}s` : 'READY'}`)
+        .map((s, i) => `${i + 1}. ${s.id} (${s.target}${s.range ? `, range ${r1(s.range)}` : ''}) ${!s.unlocked ? `locked until level ${obs.content.skills[s.id]?.unlock}` : s.readyIn > 0 ? `ready in ${r1(s.readyIn / TICK_RATE)}s` : 'READY'}`)
         .join(' | '),
   );
   if (h.talents.length) out.push(`  talents: ${h.talents.join(', ')}`);
   if (h.talentChoice)
-    out.push(`  TALENT CHOICE waiting (choose_talent 1 or 2): 1. ${h.talentChoice[0]} — ${TALENTS[h.talentChoice[0]]?.text} | 2. ${h.talentChoice[1]} — ${TALENTS[h.talentChoice[1]]?.text}`);
+    out.push(`  TALENT CHOICE waiting (choose_talent 1 or 2): 1. ${h.talentChoice[0]} — ${obs.content.talents[h.talentChoice[0]]?.text} | 2. ${h.talentChoice[1]} — ${obs.content.talents[h.talentChoice[1]]?.text}`);
   return out;
 }
+
+const MAP_GLYPH: Record<string, string> = { barracks: 'B', collector: 'C', tower: 'T', medic: 'M' };
 
 /** ASCII map from this player's point of view. */
 export function asciiMap(obs: Observation): string {
@@ -301,7 +295,7 @@ export function asciiMap(obs: Observation): string {
     grid.push(row);
   }
   for (const b of obs.buildings) {
-    const ch = ({ hq: 'H', barracks: 'B', collector: 'C', tower: 'T', medic: 'M' } as const)[b.type];
+    const ch = b.type === obs.content.hq ? 'H' : (MAP_GLYPH[b.type] ?? b.type.slice(0, 1).toUpperCase());
     for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) grid[y]![x] = b.owner === me ? ch : ch.toLowerCase();
   }
   obs.points.forEach((p, i) => (grid[Math.floor(p.y)]![Math.floor(p.x)] = pointLabel(i)));
@@ -316,10 +310,11 @@ export function asciiMap(obs: Observation): string {
 }
 
 /** Static rules text (numbers come from config so it never goes stale). */
-function heroRules(): string {
-  return HERO_IDS.map((id) => {
-    const d = UNITS[id];
-    const h = HEROES[id];
+function heroRules(C: Content): string {
+  const { skills: SKILLS, talents: TALENTS } = C;
+  return C.heroIds.map((id) => {
+    const d = C.units[id]!;
+    const h = C.heroes[id]!;
     const skills = h.skills
       .map((s, i) => {
         const k = SKILLS[s]!;
@@ -333,7 +328,9 @@ function heroRules(): string {
   }).join('\n');
 }
 
-export function rulesText(): string {
+/** The rules for agents, from the game's content (numbers included). */
+export function rulesText(C: Content = DEFAULT_CONTENT): string {
+  const { units: UNITS, buildings: BUILDINGS, economy: ECONOMY, capture: CAPTURE, heroRules: HERO_RULES, zoneRadius: ZONE_RADIUS, buildRadius: BUILD_RADIUS } = C;
   const u = Object.entries(UNITS)
     .filter(([, d]) => !d.hero)
     .map(
@@ -346,7 +343,7 @@ export function rulesText(): string {
       let s = `  ${k}: hp ${d.hp}, size ${d.w}x${d.h}`;
       if (d.produces.length) s += `, produces ${d.produces.join('/')}`;
       if (d.attack) s += `, shoots enemy units: damage ${d.attack.damage} every ${d.attack.cooldown / TICK_RATE}s, range ${d.attack.range}, sight ${d.sight}`;
-      if (d.heal) s += `, heals own units within ${d.heal.radius} by ${d.heal.perSecond} hp/s once they have been out of combat ${d.heal.calmTicks / TICK_RATE}s, sight ${d.sight}`;
+      if (d.heal) s += `, heals own units within ${d.heal.radius} by ${d.heal.perSecond} hp/s once they have been out of combat ${d.heal.calm / TICK_RATE}s, sight ${d.sight}`;
       if (d.collector) s += `, +${ECONOMY.pointIncomePerSec}/s for its point (one per point, only in an owned zone)`;
       if (d.buildable) s += `, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s`;
       else s += ' (start building)';
@@ -367,7 +364,7 @@ ${u}
 BUILDINGS:
 ${bl}
 HEROES: each side has one hero (pick_hero within the first ${HERO_RULES.autoPickAt / TICK_RATE}s, else the first is given). Heroes cost no pop and gain XP when enemies die within ${HERO_RULES.xpRadius} of them (${HERO_RULES.xpPerCost} x cost; an enemy hero is worth ${HERO_RULES.heroBase} + ${HERO_RULES.heroPerLevel} x level). Levels 1-${HERO_RULES.levels.length} (xp ${HERO_RULES.levels.join('/')}), +${HERO_RULES.growth * 100}% hp and damage per level. At some levels you choose one of two talents (choose_talent). Skills (use_skill) have cooldowns and cost one order each. A dead hero comes back at the hq after ${HERO_RULES.respawnBase / TICK_RATE}s + ${HERO_RULES.respawnPerLevel / TICK_RATE}s x level, keeping level and talents.
-${heroRules()}
+${heroRules(C)}
 STANCES (how units act on their own between orders): defensive (default: engage enemies close by), aggressive (engage anything in sight and chase), hold (never leave the spot; only shoot what is in range), skirmish (ranged units back off from enemies that get too close).
 DETACHMENTS: the lead can hand units to named detachments, each with a mission and a share (%) of the side's order budget; a sub-agent joins a detachment and can only command its units. Shares never add up to more than 100%, so more agents do not mean more orders in total.
 BUDGET: your side gets ${a.commands.perSecond} orders per second of game time (store up to ${a.commands.capacity}) and ${a.observations!.perSecond} looks per second (store up to ${a.observations!.capacity}). One order can command any number of units — prefer orders to whole groups. Orders over budget are refused.

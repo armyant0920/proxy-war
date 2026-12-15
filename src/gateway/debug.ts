@@ -1,4 +1,12 @@
-import { BUILDINGS, UNITS, observe, type GameState, type ObsDetachment, type Observation, type PlayerId } from '../sim/index';
+import {
+  unitDef,
+  buildingDef,
+  observe,
+  type GameState,
+  type ObsDetachment,
+  type Observation,
+  type PlayerId,
+} from '../sim/index';
 
 /** DEBUG ONLY: every side's detachments, shown in the reveal-all view. */
 export type DebugObservation = Observation & { debugDetachments?: (ObsDetachment & { owner: PlayerId })[] };
@@ -14,15 +22,15 @@ export function debugRevealObservation(state: GameState, pid: PlayerId): DebugOb
   const known = new Set(o.units.map((u) => u.id));
   for (const u of state.units)
     if (u.hp > 0 && !known.has(u.id))
-      o.units.push({ id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: UNITS[u.type].hp, stance: u.stance, detachment: u.detachment });
+      o.units.push({ id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: unitDef(state, u.type).hp, stance: u.stance, detachment: u.detachment });
   o.buildings = o.buildings.filter((b) => b.visible);
   const kb = new Set(o.buildings.map((b) => b.id));
   for (const b of state.buildings)
     if (b.hp > 0 && !kb.has(b.id))
       o.buildings.push({
         id: b.id, type: b.type, owner: b.owner, tx: b.tx, ty: b.ty, w: b.w, h: b.h,
-        maxHp: BUILDINGS[b.type].hp, visible: true, hp: b.hp, complete: b.complete,
-        buildProgress: BUILDINGS[b.type].buildTime ? b.built / BUILDINGS[b.type].buildTime : 1,
+        maxHp: buildingDef(state, b.type).hp, visible: true, hp: b.hp, complete: b.complete,
+        buildProgress: buildingDef(state, b.type).buildTime ? b.built / buildingDef(state, b.type).buildTime : 1,
         ...(b.pointId !== null ? { pointId: b.pointId } : {}),
       });
   o.debugDetachments = state.detachments.map((d) => ({

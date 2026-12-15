@@ -1,0 +1,624 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "proxy-war/content.schema.json",
+  "title": "proxy-war 內容包",
+  "description": "單位、建築、英雄與經濟規則。時間一律用秒，距離用格。完整檢查（含互相引用）用 npm run content:validate。說明見 docs/content.md。",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "version",
+    "economy",
+    "capture",
+    "buildRadius",
+    "zoneRadius",
+    "startUnits",
+    "units",
+    "buildings",
+    "skills",
+    "talents",
+    "heroes",
+    "heroRules"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "內容包 id（小寫英數與底線）"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "顯示名稱"
+    },
+    "version": {
+      "type": "number",
+      "description": "內容包自己的版本號",
+      "minimum": 0
+    },
+    "notes": {
+      "type": "string",
+      "description": "給人和 AI 看的備註，不影響遊戲"
+    },
+    "economy": {
+      "type": "object",
+      "required": [
+        "startResources",
+        "baseIncomePerSec",
+        "pointIncomePerSec",
+        "popCap",
+        "maxQueue"
+      ],
+      "properties": {
+        "startResources": {
+          "type": "number",
+          "description": "開局資源",
+          "minimum": 0
+        },
+        "baseIncomePerSec": {
+          "type": "number",
+          "description": "主堡每秒基本收入",
+          "minimum": 0
+        },
+        "pointIncomePerSec": {
+          "type": "number",
+          "description": "每座採集點每秒收入",
+          "minimum": 0
+        },
+        "popCap": {
+          "type": "number",
+          "description": "人口上限",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "maxQueue": {
+          "type": "number",
+          "description": "每棟建築生產佇列上限",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "required": [
+        "radius",
+        "oneUnitSeconds",
+        "maxUnits"
+      ],
+      "properties": {
+        "radius": {
+          "type": "number",
+          "description": "佔領圈半徑（格）",
+          "minimum": 0.5,
+          "maximum": 20
+        },
+        "oneUnitSeconds": {
+          "type": "number",
+          "description": "一個單位佔領中立據點所需秒數",
+          "minimum": 0.05,
+          "maximum": 600
+        },
+        "maxUnits": {
+          "type": "number",
+          "description": "最多幾個單位的佔領速度可疊加",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    },
+    "buildRadius": {
+      "type": "number",
+      "description": "主堡周圍可蓋建築的半徑（格）",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "zoneRadius": {
+      "type": "number",
+      "description": "佔領據點後可蓋建築的半徑（格）",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "startUnits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "開局送的單位 id"
+    },
+    "units": {
+      "type": "object",
+      "description": "單位；key 是 id",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/unit"
+      }
+    },
+    "buildings": {
+      "type": "object",
+      "description": "建築；key 是 id。恰好一棟要有 \"main\": true（主堡）",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/building"
+      }
+    },
+    "skills": {
+      "type": "object",
+      "description": "英雄技能",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/skill"
+      }
+    },
+    "talents": {
+      "type": "object",
+      "description": "英雄天賦",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/talent"
+      }
+    },
+    "heroes": {
+      "type": "object",
+      "description": "英雄；key 必須是一個 \"hero\": true 的單位（英雄的身體）",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/hero"
+      }
+    },
+    "heroRules": {
+      "type": "object",
+      "required": [
+        "levels",
+        "growth",
+        "xpRadius",
+        "xpPerCost",
+        "heroBase",
+        "heroPerLevel",
+        "respawnBase",
+        "respawnPerLevel",
+        "autoPickAt",
+        "dashMax"
+      ],
+      "properties": {
+        "levels": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "每級所需累積經驗，第一個是 0"
+        },
+        "growth": {
+          "type": "number",
+          "description": "每升一級，血量與傷害增加的比例",
+          "minimum": 0
+        },
+        "xpRadius": {
+          "type": "number",
+          "description": "附近多少格內有單位死亡可得經驗",
+          "minimum": 0
+        },
+        "xpPerCost": {
+          "type": "number",
+          "description": "經驗＝死亡單位成本×此值",
+          "minimum": 0
+        },
+        "heroBase": {
+          "type": "number",
+          "description": "擊殺英雄的基本經驗",
+          "minimum": 0
+        },
+        "heroPerLevel": {
+          "type": "number",
+          "description": "擊殺英雄每級加的經驗",
+          "minimum": 0
+        },
+        "respawnBase": {
+          "type": "number",
+          "description": "英雄復活基本秒數",
+          "minimum": 0
+        },
+        "respawnPerLevel": {
+          "type": "number",
+          "description": "每級增加的復活秒數",
+          "minimum": 0
+        },
+        "autoPickAt": {
+          "type": "number",
+          "description": "開局幾秒還沒選英雄就自動指派",
+          "minimum": 0
+        },
+        "dashMax": {
+          "type": "number",
+          "description": "衝刺最長秒數",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "definitions": {
+    "unit": {
+      "type": "object",
+      "required": [
+        "name",
+        "hp",
+        "damage",
+        "range",
+        "cooldown",
+        "speed",
+        "sight",
+        "radius",
+        "cost",
+        "buildTime",
+        "pop"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "名稱"
+        },
+        "hp": {
+          "type": "number",
+          "description": "血量",
+          "minimum": 1
+        },
+        "damage": {
+          "type": "number",
+          "description": "每次攻擊傷害",
+          "minimum": 0
+        },
+        "range": {
+          "type": "number",
+          "description": "射程（格）；近戰約 0.5",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "cooldown": {
+          "type": "number",
+          "description": "攻擊間隔（秒）",
+          "minimum": 0.05,
+          "maximum": 60
+        },
+        "speed": {
+          "type": "number",
+          "description": "每秒移動格數",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "sight": {
+          "type": "number",
+          "description": "視野（格）",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "radius": {
+          "type": "number",
+          "description": "碰撞半徑（格）",
+          "minimum": 0.1,
+          "maximum": 0.49
+        },
+        "cost": {
+          "type": "number",
+          "description": "價格",
+          "minimum": 0
+        },
+        "buildTime": {
+          "type": "number",
+          "description": "生產秒數",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "pop": {
+          "type": "number",
+          "description": "佔用人口",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "vsBuildings": {
+          "type": "number",
+          "description": "對建築傷害倍率（預設 1）",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "fromTowers": {
+          "type": "number",
+          "description": "受防禦塔傷害倍率（預設 1）",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "hero": {
+          "type": "boolean",
+          "description": "這是英雄的身體，不能生產"
+        }
+      }
+    },
+    "building": {
+      "type": "object",
+      "required": [
+        "name",
+        "hp",
+        "w",
+        "h",
+        "sight",
+        "cost",
+        "buildTime",
+        "produces",
+        "buildable"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "名稱"
+        },
+        "hp": {
+          "type": "number",
+          "description": "血量",
+          "minimum": 1
+        },
+        "w": {
+          "type": "integer",
+          "description": "寬（格）",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "h": {
+          "type": "integer",
+          "description": "高（格）",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "sight": {
+          "type": "number",
+          "description": "視野",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "cost": {
+          "type": "number",
+          "description": "價格",
+          "minimum": 0
+        },
+        "buildTime": {
+          "type": "number",
+          "description": "建造秒數",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "produces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "可生產的單位 id（不能是英雄）"
+        },
+        "buildable": {
+          "type": "boolean",
+          "description": "玩家能不能蓋"
+        },
+        "main": {
+          "type": "boolean",
+          "description": "主堡：開局就有，全滅即落敗"
+        },
+        "attack": {
+          "type": "object",
+          "required": [
+            "damage",
+            "range",
+            "cooldown"
+          ],
+          "properties": {
+            "damage": {
+              "type": "number",
+              "description": "傷害",
+              "minimum": 0
+            },
+            "range": {
+              "type": "number",
+              "description": "射程",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "cooldown": {
+              "type": "number",
+              "description": "攻擊間隔（秒）",
+              "minimum": 0.05,
+              "maximum": 60
+            }
+          }
+        },
+        "heal": {
+          "type": "object",
+          "required": [
+            "radius",
+            "perSecond",
+            "calm"
+          ],
+          "properties": {
+            "radius": {
+              "type": "number",
+              "description": "治療範圍（格）",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "perSecond": {
+              "type": "number",
+              "description": "每秒回血",
+              "minimum": 0
+            },
+            "calm": {
+              "type": "number",
+              "description": "單位多久沒受傷才開始治療（秒）",
+              "minimum": 0,
+              "maximum": 600
+            }
+          }
+        }
+      }
+    },
+    "skill": {
+      "type": "object",
+      "required": [
+        "name",
+        "text",
+        "kind",
+        "target",
+        "range",
+        "cooldown",
+        "unlock",
+        "p"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "名稱"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "一句話說明（給 AI 看，英文）"
+        },
+        "kind": {
+          "enum": [
+            "buff",
+            "strike",
+            "dash"
+          ],
+          "description": "buff 範圍增益、strike 延遲範圍打擊、dash 衝向單位"
+        },
+        "target": {
+          "enum": [
+            "self",
+            "point",
+            "unit"
+          ],
+          "description": "strike 必須 point，dash 必須 unit"
+        },
+        "range": {
+          "type": "number",
+          "description": "施放距離",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "cooldown": {
+          "type": "number",
+          "description": "冷卻（秒）",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "unlock": {
+          "type": "number",
+          "description": "英雄幾級解鎖",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "p": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "技能數值。buff: radius, duration, damageMult, speedMult, damageTakenMult, regen；strike: delay, radius, damage, friendlyFire, buildingMult；dash: speedMult, damage。duration/delay 用秒"
+        }
+      }
+    },
+    "talent": {
+      "type": "object",
+      "required": [
+        "name",
+        "text",
+        "mods"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "名稱"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "一句話說明"
+        },
+        "mods": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "on",
+              "key"
+            ],
+            "properties": {
+              "on": {
+                "type": "string",
+                "description": "\"hero\"（英雄本身屬性）或技能 id"
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "要改的數值名稱，例如 range、radius、cooldown"
+              },
+              "add": {
+                "type": "number",
+                "description": "加上（時間類用秒）"
+              },
+              "mul": {
+                "type": "number",
+                "description": "乘上",
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
+          }
+        }
+      }
+    },
+    "hero": {
+      "type": "object",
+      "required": [
+        "skills",
+        "talents"
+      ],
+      "properties": {
+        "skills": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "技能 id，依欄位順序"
+        },
+        "talents": {
+          "type": "object",
+          "patternProperties": {
+            "^[0-9]+$": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "等級 → 兩個天賦二選一"
+        }
+      }
+    }
+  }
+}

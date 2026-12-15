@@ -1,4 +1,4 @@
-import { BUILDINGS, HEROES, SKILLS, TALENTS, UNITS, pendingTalents as pendingTalentsOf, type Command, type GameState } from '../sim/index';
+import { DEFAULT_CONTENT, pendingTalents as pendingTalentsOf, type Command, type GameState } from '../sim/index';
 import type { ControllerRole } from './gateway';
 
 /** One line of a side's decision log. Belongs to that side only. */
@@ -19,6 +19,7 @@ const at = (x: number, y: number): string => `(${Math.round(x)},${Math.round(y)}
 
 /** Short human-readable summary of a command, for the log. */
 export function describeCommand(c: Command, state?: GameState, pid?: number): string {
+  const C = { content: state?.content ?? DEFAULT_CONTENT };
   switch (c.type) {
     case 'move':
       return `移動 ${n(c.unitIds)} 單位 → ${at(c.x, c.y)}`;
@@ -33,26 +34,26 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       return `${n(c.unitIds)} 單位佔領據點 ${i >= 0 ? String.fromCharCode(65 + i) : `#${c.pointId}`}`;
     }
     case 'produce':
-      return `生產 ${UNITS[c.unitType]?.name ?? c.unitType}`;
+      return `生產 ${C.content.units[c.unitType]?.name ?? c.unitType}`;
     case 'cancelProduce':
       return '取消生產';
     case 'pickHero':
-      return `選英雄：${UNITS[c.hero]?.name ?? c.hero}`;
+      return `選英雄：${C.content.units[c.hero]?.name ?? c.hero}`;
     case 'useSkill': {
       const h = state?.players[pid ?? -1]?.hero;
-      const skill = h ? HEROES[h.id].skills[c.slot] : undefined;
-      const name = skill ? SKILLS[skill]?.name ?? skill : `技能 ${c.slot + 1}`;
+      const skill = h ? C.content.heroes[h.id]?.skills[c.slot] : undefined;
+      const name = skill ? C.content.skills[skill]?.name ?? skill : `技能 ${c.slot + 1}`;
       const at = c.targetId !== undefined ? `，目標 #${c.targetId}` : c.x !== undefined ? `，落點 (${c.x.toFixed(1)}, ${(c.y ?? 0).toFixed(1)})` : '';
       return `施放${name}${at}`;
     }
     case 'chooseTalent': {
       const h = state?.players[pid ?? -1]?.hero;
-      const opts = h ? pendingTalentsOf(h) : null;
+      const opts = h && state ? pendingTalentsOf(state, h) : null;
       const t = opts?.[c.option];
-      return `選天賦：${t ? TALENTS[t]?.name ?? t : `選項 ${c.option + 1}`}`;
+      return `選天賦：${t ? C.content.talents[t]?.name ?? t : `選項 ${c.option + 1}`}`;
     }
     case 'build':
-      return `建造 ${BUILDINGS[c.buildingType]?.name ?? c.buildingType} ${at(c.tx, c.ty)}`;
+      return `建造 ${C.content.buildings[c.buildingType]?.name ?? c.buildingType} ${at(c.tx, c.ty)}`;
     case 'setRally':
       return `集結點 → ${at(c.x, c.y)}`;
     case 'setStance':

@@ -11,7 +11,7 @@ import { BUILD } from '../bots/replay';
 import { findSpot, toward } from '../bots/placement';
 import type { ClientMessage, ServerMessage } from '../gateway/protocol';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
-import { BUILD_RADIUS, BUILDINGS, ECONOMY, HERO_IDS, HERO_RULES, HEROES, STANCES, ZONE_RADIUS, type HeroId, TICK_RATE, UNITS, type Command, type Observation, type BuildingType, type Stance, type UnitType } from '../sim/index';
+import { STANCES, type HeroId, TICK_RATE, type Command, type Observation, type BuildingType, type Stance, type UnitType } from '../sim/index';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 import { asciiMap, briefing, diffEvents, fmtTime, pointLabel, rulesText } from './situation';
 
@@ -299,7 +299,10 @@ export function createMcpServer(link: GameLink): McpServer {
     return head + mode + (stale ? '(look budget empty — this is your last view)\n' : '') + b.text;
   };
 
-  server.registerTool('get_rules', { description: 'Rules, unit stats, costs and your order/look budget. Call once at the start.' }, guard(async () => rulesText()));
+  server.registerTool('get_rules', { description: 'Rules, unit stats, costs and your order/look budget. Call once at the start.' }, guard(async () => {
+    await link.ensure();
+    return rulesText(link.map?.content);
+  }));
 
   server.registerTool(
     'get_map',
@@ -475,14 +478,11 @@ export function createMcpServer(link: GameLink): McpServer {
       'build',
       {
         description:
-          `Build a structure (no builder needed). Where: give point (a letter) to build inside the zone of a point you own (within ${ZONE_RADIUS} of its center; a free spot is picked for you, collector on your side, tower/medic on the enemy side), or x,y for the top-left tile (inside an owned point's zone, or within ${BUILD_RADIUS} of your hq; collectors only in a zone). ` +
-          `Types: collector (cost ${BUILDINGS.collector.cost}, ${BUILDINGS.collector.buildTime / TICK_RATE}s, hp ${BUILDINGS.collector.hp}): the ONLY way a point pays (+${ECONOMY.pointIncomePerSec}/s), one per point, fragile. ` +
-          `tower (cost ${BUILDINGS.tower.cost}, ${BUILDINGS.tower.buildTime / TICK_RATE}s): shoots enemy units within ${BUILDINGS.tower.attack!.range}; heavies take only ${UNITS.heavy.fromTowers! * 100}% of its damage, assaults hit buildings ${UNITS.assault.vsBuildings}x. ` +
-          `medic (cost ${BUILDINGS.medic.cost}, ${BUILDINGS.medic.buildTime / TICK_RATE}s): heals your units within ${BUILDINGS.medic.heal!.radius} once they have been out of combat ${BUILDINGS.medic.heal!.calmTicks / TICK_RATE}s. ` +
-          `barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.buildTime / TICK_RATE}s): produces ${BUILDINGS.barracks.produces.join('/')}. ` +
-          `While you have any building in a point's zone the enemy cannot capture it; when the last one falls the point turns neutral. Costs one order.`,
+          'Build a structure (no builder needed). Where: give point (a letter) to build inside the zone of a point you own (a free spot is picked for you: a collector on your side of the point, defences on the enemy side), or x,y for the top-left tile (inside an owned point\'s zone, or near your hq; collectors only in a zone). ' +
+          'type is a building id from get_rules (default content: collector = the ONLY way a point pays, one per point, fragile; tower = shoots enemies; medic = heals units out of combat; barracks = produces units). ' +
+          'While you have any building in a point\'s zone the enemy cannot capture it; when the last one falls the point turns neutral. Costs one order.',
         inputSchema: {
-          type: z.enum(['collector', 'tower', 'medic', 'barracks']),
+          type: z.string().describe('Building id, e.g. "collector"'),
           point: z.string().optional().describe('Point letter, e.g. "C": build somewhere in its zone'),
           x: z.number().int().optional(),
           y: z.number().int().optional(),
@@ -500,7 +500,7 @@ export function createMcpServer(link: GameLink): McpServer {
           const myStart = obs.map.starts[obs.playerId] ?? p;
           const enemyStart = obs.map.starts.find((_, i) => i !== obs.playerId) ?? p;
           const aim = a.type === 'collector' ? toward(p, myStart, 3) : toward(p, enemyStart, 2);
-          const spot = findSpot(obs, a.type, p, ZONE_RADIUS - 0.5, aim);
+          const spot = findSpot(obs, a.type, p, obs.content.zoneRadius - 0.5, aim);
           if (!spot) return `no free explored spot for a ${a.type} in ${a.point.toUpperCase()}'s zone`;
           tx = spot.tx;
           ty = spot.ty;
@@ -515,8 +515,8 @@ export function createMcpServer(link: GameLink): McpServer {
     server.registerTool(
       'pick_hero',
       {
-        description: `Pick your side's hero (once, within the first ${HERO_RULES.autoPickAt / TICK_RATE}s; otherwise ${HERO_IDS[0]} is given). It appears at your hq. Options: ${HERO_IDS.map((id) => `${id} (${HEROES[id].skills.join(' + ')})`).join(', ')}. See get_rules for stats, skills and talents.`,
-        inputSchema: { hero: z.enum(HERO_IDS as [HeroId, ...HeroId[]]), why: whySchema },
+        description: 'Pick your side\'s hero (once, early in the game; otherwise the first one is given to you). It appears at your hq. get_situation lists the heroes you can pick; get_rules has their stats, skills and talents.',
+        inputSchema: { hero: z.string().describe('Hero id, e.g. "commander"'), why: whySchema },
       },
       guard(async (a: { hero: HeroId; why?: string }) => {
         const r = await link.command(withWhy({ type: 'pickHero', hero: a.hero }, a.why));

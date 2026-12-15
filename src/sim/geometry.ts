@@ -1,4 +1,6 @@
-import { BUILDINGS, UNITS } from './config';
+import type { Content } from '../content/types';
+import { unitDef, buildingDef } from './defs';
+
 import { tileWalkable } from './map';
 import type { Building, GameState, Unit, Vec } from './types';
 
@@ -21,9 +23,8 @@ export function buildingCenter(b: { tx: number; ty: number; w: number; h: number
 
 /** Edge-to-edge distance from a unit to a target unit or building. */
 export function edgeDistance(u: Unit, target: Unit | Building): number {
-  const ur = UNITS[u.type].radius;
-  if ('tx' in target) return distToRect(u.x, u.y, target) - ur;
-  return dist(u.x, u.y, target.x, target.y) - ur - UNITS[target.type].radius;
+  if ('tx' in target) return distToRect(u.x, u.y, target) - u.radius;
+  return dist(u.x, u.y, target.x, target.y) - u.radius - target.radius;
 }
 
 /**
@@ -80,6 +81,6 @@ function segmentHitsBox(
   return true;
 }
 
-export function buildingSight(b: Building): number {
-  return BUILDINGS[b.type].sight;
+export function buildingSight(state: { content: Content }, b: Building): number {
+  return buildingDef(state, b.type).sight;
 }

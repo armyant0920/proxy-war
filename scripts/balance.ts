@@ -8,7 +8,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { LocalAgents, type LocalSide } from '../src/bots/local';
-import { BUILDINGS, TICK_RATE, UNITS, createGame, step } from '../src/sim/index';
+import { TICK_RATE, buildingDef, createGame, step, unitDef } from '../src/sim/index';
 
 const args = process.argv.slice(2);
 const N = Number(args.find((a) => /^\d+$/.test(a)) ?? 40);
@@ -40,13 +40,13 @@ for (const [a, b] of pairs) {
       for (const u of s.units)
         if (!seen.has(u.id)) {
           seen.add(u.id);
-          spend[u.owner]!.units += UNITS[u.type].cost;
+          spend[u.owner]!.units += unitDef(s, u.type).cost;
           made[u.owner]![u.type] = (made[u.owner]![u.type] ?? 0) + 1;
         }
       for (const x of s.buildings)
         if (!seen.has(x.id)) {
           seen.add(x.id);
-          spend[x.owner]!.buildings += BUILDINGS[x.type].cost;
+          spend[x.owner]!.buildings += buildingDef(s, x.type).cost;
           made[x.owner]![x.type] = (made[x.owner]![x.type] ?? 0) + 1;
         }
     }

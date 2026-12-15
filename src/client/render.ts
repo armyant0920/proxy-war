@@ -1,9 +1,7 @@
 import {
-  BUILDINGS,
-  BUILD_RADIUS,
+  unitDef,
+  buildingDef,
   TICK_RATE,
-  CAPTURE,
-  UNITS,
   VISIBLE,
   UNEXPLORED,
   type BuildingType,
@@ -45,6 +43,9 @@ export interface RenderInput {
   /** Detachment id → short label drawn over its units (own side; every side in reveal-all). */
   detLabels: Map<number, string>;
 }
+
+/** One-character labels for the default buildings; other content uses the first character of the name. */
+const BUILDING_GLYPH: Record<string, string> = { hq: '主', barracks: '兵', collector: '採', tower: '塔', medic: '醫' };
 
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
@@ -152,7 +153,7 @@ export class Renderer {
       ctx.globalAlpha = 0.6;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, CAPTURE.radius * z, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, obs.content.capture.radius * z, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
       ctx.fillStyle = playerColor(p.owner);
@@ -205,13 +206,13 @@ export class Renderer {
       ctx.font = `bold ${Math.max(10, 0.9 * z)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText({ hq: '主', barracks: '兵', collector: '採', tower: '塔', medic: '醫' }[b.type], s.x + w / 2, s.y + h / 2 + 1);
+      ctx.fillText(BUILDING_GLYPH[b.type] ?? buildingDef(obs, b.type).name.slice(0, 1), s.x + w / 2, s.y + h / 2 + 1);
       ctx.restore();
       // Tower range / heal radius when selected (measured from the building's edge).
-      const reachR = BUILDINGS[b.type].attack?.range ?? BUILDINGS[b.type].heal?.radius;
+      const reachR = buildingDef(obs, b.type).attack?.range ?? buildingDef(obs, b.type).heal?.radius;
       if (reachR !== undefined && r.selection.has(b.id) && b.visible) {
         ctx.save();
-        ctx.strokeStyle = BUILDINGS[b.type].attack ? 'rgba(255,120,90,0.55)' : 'rgba(141,255,122,0.5)';
+        ctx.strokeStyle = buildingDef(obs, b.type).attack ? 'rgba(255,120,90,0.55)' : 'rgba(141,255,122,0.5)';
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.arc(s.x + w / 2, s.y + h / 2, (reachR + b.w / 2) * z, 0, Math.PI * 2);
@@ -249,7 +250,7 @@ export class Renderer {
       const x = p ? p.x + (u.x - p.x) * r.alpha : u.x;
       const y = p ? p.y + (u.y - p.y) * r.alpha : u.y;
       const s = cam.toScreen(x, y);
-      const def = UNITS[u.type];
+      const def = unitDef(obs, u.type);
       const rad = def.radius * z;
       const col = playerColor(u.owner);
       if (r.selection.has(u.id)) {
@@ -388,7 +389,7 @@ export class Renderer {
 
     // Build ghost (drawn over fog so it is always readable).
     if (r.ghost) {
-      const def = BUILDINGS[r.ghost.type];
+      const def = buildingDef(obs, r.ghost.type);
       const s = cam.toScreen(r.ghost.tx, r.ghost.ty);
       ctx.fillStyle = r.ghost.ok ? 'rgba(141,255,122,0.25)' : 'rgba(255,90,78,0.3)';
       ctx.strokeStyle = r.ghost.ok ? SELECT_COLOR : '#ff5a4e';

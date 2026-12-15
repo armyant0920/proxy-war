@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MODES, observe, UNITS } from '../src/sim/index';
+import { MODES, observe } from '../src/sim/index';
+import { UNITS } from './defaults';
 import { addUnit, cmd, run, testGame } from './helpers';
 
 describe('stances', () => {

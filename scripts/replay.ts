@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { BUILD, parseReplay, replayCompatible, runReplay } from '../src/bots/replay';
-import { hashState, TICK_RATE, UNITS } from '../src/sim/index';
+import { hashState, TICK_RATE, unitDef } from '../src/sim/index';
 
 const [file, tickArg] = process.argv.slice(2);
 if (!file) {
@@ -22,7 +22,7 @@ if (until === r.tick) console.log(hash === r.hash ? `hash ${hash} ✓ matches th
 for (const p of s.players) {
   const units = s.units.filter((u) => u.owner === p.id);
   console.log(
-    `P${p.id} resources ${p.resources} units ${units.length} pop ${units.reduce((a, u) => a + UNITS[u.type].pop, 0)} points ${s.points.filter((c) => c.owner === p.id).length}`,
+    `P${p.id} resources ${p.resources} units ${units.length} pop ${units.reduce((a, u) => a + unitDef(s, u.type).pop, 0)} points ${s.points.filter((c) => c.owner === p.id).length}`,
   );
   for (const u of units)
     console.log(`  #${u.id} ${u.type} (${u.x.toFixed(2)}, ${u.y.toFixed(2)}) ${u.order.type}${u.targetId ? ' target ' + u.targetId : ''}${u.path ? ' path ' + u.path.length : ''}`);

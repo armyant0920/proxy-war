@@ -4,15 +4,16 @@
 
 所有 AI 都只能透過固定上限的觀察與行動介面作戰，再強的算力也不能換成暴力操作，只能換成更好的策略。
 
-> 開發代號，正式名稱待定。目前進度：M4e（英雄框架）待驗收；下一步討論地圖／內容編輯器與美術。
+> 開發代號，正式名稱待定。目前進度：內容資料化（v0.12）完成；下一步決定美術方向，再做編輯器。
 
-## 目前功能（v0.11.0 / M4e）
+## 目前功能（v0.12.0 / M5a）
 
 - 種子產生的點對稱地圖（95×63、9 個據點），岩石地形
 - 三種單位：步槍兵（遠程）、突擊兵（近戰）、重裝兵（重型遠程）
 - 主堡、兵營；生產佇列、集結點、建造
 - 據點經濟：明確下令佔領，再在據點範圍內蓋採集點才有收入；可加蓋防禦塔、醫療站、兵營保護；範圍內最後一座建築被打掉，據點回到中立；人口上限
-- 英雄：開局選一位（指揮官、先鋒），升級、2/4/6 級選天賦、兩個主動技能、陣亡後在主堡復活；資料驅動（`HEROES`、`SKILLS`、`TALENTS`）
+- 英雄：開局選一位（指揮官、先鋒），升級、2/4/6 級選天賦、兩個主動技能、陣亡後在主堡復活；資料驅動
+- 內容包：單位、建築、英雄、技能、天賦、經濟都在 `content/default.json`，改資料不用改程式；`npm run content:validate` 檢查並列出錯誤路徑；伺服器可用 `--content` 載入自訂內容，重播檔會帶著自訂內容（`docs/content.md`）
 - 腳本 bot 對手（穩健／速攻／主代理＋分隊），可觀戰 bot 對 bot；離線版的 bot 也經過閘道、受同樣的預算限制
 - 無頭對戰執行器：任何 Controller（`decide(observation) → commands`）都能下場
 - 權威伺服器：遊戲只在伺服器跑，客戶端只拿得到自己的視野；AI 代理經 WebSocket 接入，受指令／觀察預算限制（協定見 `docs/protocol.md`）
@@ -36,6 +37,7 @@ npm test             # 單元測試
 npm run check        # typecheck + test + build
 npm run build:single # 單檔試玩版 dist-single/index.html
 npm run replay -- replay.json  # 從重播檔重建對局
+npm run content:validate       # 檢查內容包
 npm run server -- --p0 human --p1 bot:balanced   # 權威伺服器，瀏覽器開 http://localhost:8787
 npm run agent -- --seat 1 --style rush            # 用 WebSocket 接上一個代理
 npm run build:mcp                                 # 打包 MCP 橋接 dist-mcp/proxy-war-mcp.mjs

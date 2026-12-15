@@ -1,19 +1,5 @@
-import {
-  BUILD_RADIUS,
-  BUILDINGS,
-  CAPTURE,
-  DETACHMENT,
-  ECONOMY,
-  MODES,
-  STANCES,
-  UNITS,
-  ZONE_RADIUS,
-  HEROES,
-  type HeroId,
-  type BuildingType,
-  type Stance,
-  type UnitType,
-} from './config';
+import { unitDef, buildingDef, heroDef, hasDef } from './defs';
+import { DETACHMENT, MODES, STANCES, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
@@ -189,10 +175,10 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!units.length) return reject('NO_UNITS');
       const cp = state.points.find((p) => p.id === cmd.pointId);
       if (!cp) return reject('TARGET_INVALID');
-      if (cp.owner === pid && cp.progressOwner === pid && cp.progress >= CAPTURE.max) return reject('ALREADY_OWNED');
+      if (cp.owner === pid && cp.progressOwner === pid && cp.progress >= state.content.capture.max) return reject('ALREADY_OWNED');
       // Every enemy building in the zone must be destroyed first (the point then turns neutral).
       if (cp.owner !== null && cp.owner !== pid && zoneBuildings(state, cp.id, cp.owner).length) return reject('FORTIFIED');
-      const spots = formation(state, pid, units, cp.x, cp.y, CAPTURE.radius - 0.6);
+      const spots = formation(state, pid, units, cp.x, cp.y, state.content.capture.radius - 0.6);
       units.forEach((u, i) => {
         const s = spots[i]!;
         u.order = { type: 'capture', pointId: cp.id, x: s.x, y: s.y };
@@ -215,12 +201,12 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const b = isNum(cmd.buildingId) ? getBuilding(state, cmd.buildingId) : undefined;
       if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
       if (!b.complete) return reject('BUILDING_NOT_READY');
-      if (!(cmd.unitType in UNITS) || !BUILDINGS[b.type].produces.includes(cmd.unitType)) return reject('CANNOT_PRODUCE');
-      if (b.queue.length >= ECONOMY.maxQueue) return reject('QUEUE_FULL');
-      const def = UNITS[cmd.unitType];
+      if (!(hasDef(state.content.units, cmd.unitType)) || !buildingDef(state, b.type).produces.includes(cmd.unitType)) return reject('CANNOT_PRODUCE');
+      if (b.queue.length >= state.content.economy.maxQueue) return reject('QUEUE_FULL');
+      const def = unitDef(state, cmd.unitType);
       if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
       const pop = populationOf(state, pid);
-      if (pop.used + pop.queued + def.pop > ECONOMY.popCap) return reject('POP_CAP');
+      if (pop.used + pop.queued + def.pop > state.content.economy.popCap) return reject('POP_CAP');
       player.resources -= def.cost;
       b.queue.push(cmd.unitType);
       return { ok: true };
@@ -230,13 +216,14 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
       const t = b.queue.pop();
       if (!t) return reject('QUEUE_EMPTY');
-      player.resources += UNITS[t].cost;
+      player.resources += unitDef(state, t).cost;
       if (b.queue.length === 0) b.produceProgress = 0;
       return { ok: true };
     }
     case 'build': {
-      const def = BUILDINGS[cmd.buildingType];
-      if (!def || !def.buildable) return reject('NOT_BUILDABLE');
+      if (!hasDef(state.content.buildings, cmd.buildingType)) return reject('NOT_BUILDABLE');
+      const def = buildingDef(state, cmd.buildingType);
+      if (!def.buildable) return reject('NOT_BUILDABLE');
       if (!Number.isInteger(cmd.tx) || !Number.isInteger(cmd.ty)) return reject('BAD_ARGS');
       if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
       const r = canPlaceBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty);
@@ -248,7 +235,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     }
     case 'pickHero': {
       if (player.hero) return reject('ALREADY_PICKED');
-      if (typeof cmd.hero !== 'string' || !HEROES[cmd.hero]) return reject('BAD_HERO');
+      if (!hasDef(state.content.heroes, cmd.hero)) return reject('BAD_HERO');
       return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
     }
     case 'useSkill': {
@@ -258,7 +245,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     }
     case 'chooseTalent': {
       if (!player.hero) return reject('NO_HERO');
-      if (!pendingTalents(player.hero)) return reject('NO_TALENT_PENDING');
+      if (!pendingTalents(state, player.hero)) return reject('NO_TALENT_PENDING');
       return chooseTalent(state, pid, cmd.option) ? { ok: true } : reject('BAD_ARGS');
     }
     case 'setStance': {
@@ -329,7 +316,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
 /**
  * Placement rules (also used by the client to draw the placement ghost):
  * on the map, free footprint, fully explored, and inside the zone of a point we own
- * (ZONE_RADIUS) or near our HQ (BUILD_RADIUS). Collectors: zone only, one per point.
+ * (state.content.zoneRadius) or near our HQ (state.content.buildRadius). Collectors: zone only, one per point.
  */
 export function canPlaceBuilding(
   state: GameState,
@@ -338,7 +325,7 @@ export function canPlaceBuilding(
   tx: number,
   ty: number,
 ): CommandResult & { zone?: EntityId } {
-  const def = BUILDINGS[type];
+  const def = buildingDef(state, type);
   if (tx < 0 || ty < 0 || tx + def.w > state.map.width || ty + def.h > state.map.height) return reject('BLOCKED');
   const vis = state.vision[pid]!;
   for (let y = ty; y < ty + def.h; y++)
@@ -347,14 +334,14 @@ export function canPlaceBuilding(
   const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
   // The zone of a point we own (nearest first; ties by id).
   const zone = state.points
-    .filter((p) => p.owner === pid && dist(p.x, p.y, c.x, c.y) <= ZONE_RADIUS)
+    .filter((p) => p.owner === pid && dist(p.x, p.y, c.x, c.y) <= state.content.zoneRadius)
     .sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y) || a.id - b.id)[0];
   if (def.collector) {
     if (!zone) return reject('OUT_OF_RANGE');
-    if (zoneBuildings(state, zone.id, pid).some((b) => BUILDINGS[b.type].collector)) return reject('COLLECTOR_EXISTS');
+    if (zoneBuildings(state, zone.id, pid).some((b) => buildingDef(state, b.type).collector)) return reject('COLLECTOR_EXISTS');
     return { ok: true, zone: zone.id };
   }
   if (zone) return { ok: true, zone: zone.id };
-  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && b.type === 'hq' && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= BUILD_RADIUS);
+  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && b.type === state.content.hq && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= state.content.buildRadius);
   return nearHq ? { ok: true } : reject('OUT_OF_RANGE');
 }

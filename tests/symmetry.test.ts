@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LocalAgents } from '../src/bots/local';
-import { UNITS, createGame, step } from '../src/sim/index';
+import { createGame, step } from '../src/sim/index';
+import { UNITS } from './defaults';
 import { generateMap } from '../src/sim/map';
 import { addUnit, run, testGame } from './helpers';
 

@@ -1,11 +1,8 @@
 import {
-  BUILDINGS,
-  BUILD_RADIUS,
   TICK_RATE,
-  UNITS,
-  ZONE_RADIUS,
-  SKILLS,
-  TALENTS,
+  buildingDef,
+  skillDef,
+  unitDef,
   type HeroId,
   type BuildingType,
   type Command,
@@ -115,7 +112,7 @@ export class ScriptedBot implements Controller {
     const mine = obs.units.filter((u) => u.owner === me);
     const enemies = obs.units.filter((u) => u.owner !== me);
     const myBuildings = obs.buildings.filter((b) => b.owner === me && b.visible);
-    const hq = myBuildings.find((b) => b.type === 'hq');
+    const hq = myBuildings.find((b) => b.type === obs.content.hq);
     if (!hq || obs.over) return cmds;
     const home = center(hq);
     const mapMid = { x: obs.map.width / 2, y: obs.map.height / 2 };
@@ -134,18 +131,18 @@ export class ScriptedBot implements Controller {
       const hasCollector = inZone.some((b) => b.type === 'collector');
       const want: BuildingType | null = !hasCollector ? 'collector' : !inZone.some((b) => b.type === this.style.defense) ? this.style.defense : null;
       if (!want) continue;
-      const cost = BUILDINGS[want].cost;
+      const cost = buildingDef(obs, want).cost;
       if (resources < cost) {
         if (want === 'collector') saveForOutpost = cost; // hold production until it can be paid for
         break;
       }
       // Collector on the home side of the point, defence on the enemy side.
       const aim = want === 'collector' ? toward(p, home, 3) : toward(p, enemyHome, 2);
-      const spot = findSpot(obs, want, p, ZONE_RADIUS - 0.5, aim);
+      const spot = findSpot(obs, want, p, obs.content.zoneRadius - 0.5, aim);
       if (!spot) continue;
       cmds.push({
         type: 'build', buildingType: want, tx: spot.tx, ty: spot.ty,
-        note: want === 'collector' ? '規則：據點佔下後先蓋採集點，才有收入' : `規則：採集點蓋好後，在據點靠敵方那側加一座${BUILDINGS[want].name}`,
+        note: want === 'collector' ? '規則：據點佔下後先蓋採集點，才有收入' : `規則：採集點蓋好後，在據點靠敵方那側加一座${buildingDef(obs, want).name}`,
       });
       resources -= cost;
       break; // one building per decision; the next one goes up once this shows in the observation
@@ -159,19 +156,19 @@ export class ScriptedBot implements Controller {
       barracks < MAX_BARRACKS &&
       ((barracks === 0 && obs.tick >= this.style.barracksAt * TICK_RATE) ||
         (obs.resources >= FLOAT_LIMIT && obs.pop.used + obs.pop.queued < obs.pop.cap - 4));
-    const saveForBarracks = (wantBarracks ? BUILDINGS.barracks.cost : 0) + saveForOutpost;
+    const saveForBarracks = (wantBarracks ? buildingDef(obs, 'barracks').cost : 0) + saveForOutpost;
     for (const b of myBuildings) {
-      if (!b.complete || !BUILDINGS[b.type].produces.length || (b.queue?.length ?? 0) >= 2) continue;
-      const t = this.nextUnit(b);
-      const def = UNITS[t];
+      if (!b.complete || !buildingDef(obs, b.type).produces.length || (b.queue?.length ?? 0) >= 2) continue;
+      const t = this.nextUnit(obs, b);
+      const def = unitDef(obs, t);
       if (resources - saveForBarracks < def.cost || pop + def.pop > obs.pop.cap) continue;
-      cmds.push({ type: 'produce', buildingId: b.id, unitType: t, note: `規則：生產佇列少於 2，依配比補 ${UNITS[t].name}` });
+      cmds.push({ type: 'produce', buildingId: b.id, unitType: t, note: `規則：生產佇列少於 2，依配比補 ${unitDef(obs, t).name}` });
       resources -= def.cost;
       pop += def.pop;
     }
 
     // 2. Barracks.
-    if (wantBarracks && resources >= BUILDINGS.barracks.cost && obs.tick >= this.nextBuildTry) {
+    if (wantBarracks && resources >= buildingDef(obs, 'barracks').cost && obs.tick >= this.nextBuildTry) {
       const spot = this.findBuildSpot(obs, hq, mapMid);
       if (spot)
         cmds.push({
@@ -267,8 +264,8 @@ export class ScriptedBot implements Controller {
     return cmds;
   }
 
-  private nextUnit(b: ObsBuilding): UnitType {
-    const produces = BUILDINGS[b.type].produces;
+  private nextUnit(obs: Observation, b: ObsBuilding): UnitType {
+    const produces = buildingDef(obs, b.type).produces;
     if (b.type === 'barracks') return produces.includes('heavy') ? 'heavy' : produces[0]!;
     const mix = this.style.mix.filter((t) => produces.includes(t));
     const i = this.mixIndex.get(b.id) ?? 0;
@@ -288,24 +285,24 @@ export class ScriptedBot implements Controller {
       .filter((p) => !obs.units.some((u) => u.owner === me && d(u, p) <= OPPORTUNISTIC_RANGE))
       .sort((a, b) => d(a, c) - d(b, c) || a.id - b.id);
     if (enemyPoints.length) return enemyPoints[0]!;
-    const hq = obs.buildings.find((b) => b.owner !== me && b.type === 'hq');
+    const hq = obs.buildings.find((b) => b.owner !== me && b.type === obs.content.hq);
     if (hq) return center(hq);
     const start = obs.map.starts.find((_, i) => i !== me)!;
-    return { x: start.x + BUILDINGS.hq.w / 2, y: start.y + BUILDINGS.hq.h / 2 };
+    return { x: start.x + buildingDef(obs, obs.content.hq).w / 2, y: start.y + buildingDef(obs, obs.content.hq).h / 2 };
   }
 
   /** First legal barracks spot near the HQ, leaning toward the map center, with a gap around the HQ. */
   private heroOrders(obs: Observation, mine: ObsUnit[], enemies: ObsUnit[], home: Vec, used: Set<number>): Command[] {
     const out: Command[] = [];
     if (obs.heroPick) {
-      out.push({ type: 'pickHero', hero: this.style.hero, note: `規則：${this.style.name}風格固定選${UNITS[this.style.hero].name}` });
+      out.push({ type: 'pickHero', hero: this.style.hero, note: `規則：${this.style.name}風格固定選${unitDef(obs, this.style.hero).name}` });
       return out;
     }
     const h = obs.hero;
     if (!h) return out;
     if (h.talentChoice) {
       const t = h.talentChoice[this.style.talent]!;
-      out.push({ type: 'chooseTalent', option: this.style.talent, note: `規則：天賦固定選第 ${this.style.talent + 1} 個（${TALENTS[t]?.name ?? t}）` });
+      out.push({ type: 'chooseTalent', option: this.style.talent, note: `規則：天賦固定選第 ${this.style.talent + 1} 個（${obs.content.talents[t]?.name ?? t}）` });
     }
     const me = mine.find((u) => u.id === h.unitId);
     if (!me) return out;
@@ -318,7 +315,7 @@ export class ScriptedBot implements Controller {
     }
     h.skills.forEach((sk, slot) => {
       if (!sk.unlocked || sk.readyIn > 0) return;
-      const def = SKILLS[sk.id]!;
+      const def = skillDef(obs, sk.id);
       const near = (r: number, of: Vec, who: ObsUnit[]) => who.filter((u) => d(u, of) <= r);
       if (def.kind === 'buff' && (def.p.radius ?? 0) > 0) {
         const allies = near(def.p.radius!, me, mine).length - 1;
@@ -349,7 +346,7 @@ export class ScriptedBot implements Controller {
 
   private findBuildSpot(obs: Observation, hq: ObsBuilding, to: Vec): Vec | null {
     const home = center(hq);
-    const spot = findSpot(obs, 'barracks', home, BUILD_RADIUS, toward(home, to, 5));
+    const spot = findSpot(obs, "barracks", home, obs.content.buildRadius, toward(home, to, 5));
     return spot ? { x: spot.tx, y: spot.ty } : null;
   }
 

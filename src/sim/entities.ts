@@ -1,4 +1,5 @@
-import { BUILDINGS, UNITS, type BuildingType, type UnitType } from './config';
+import { unitDef, buildingDef } from './defs';
+import { type BuildingType, type UnitType } from './config';
 import { buildingCenter } from './geometry';
 import { bodyFits, nearestOpenSpot, tileWalkable } from './map';
 import type { Building, EntityId, GameState, PlayerId, Unit, Vec } from './types';
@@ -31,7 +32,7 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     owner,
     x,
     y,
-    hp: UNITS[type].hp,
+    hp: unitDef(state, type).hp,
     order: { type: 'idle' },
     targetId: null,
     cooldown: 0,
@@ -43,6 +44,7 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     bestDist: Infinity,
     stance: 'defensive',
     detachment: null,
+    radius: unitDef(state, type).radius,
     lastCombat: NO_COMBAT,
     buffs: [],
     dash: null,
@@ -65,7 +67,7 @@ export function createBuilding(
   ty: number,
   complete: boolean,
 ): Building {
-  const def = BUILDINGS[type];
+  const def = buildingDef(state, type);
   const b: Building = {
     id: newId(state),
     type,
@@ -92,7 +94,7 @@ export function createBuilding(
   for (const u of state.units) {
     if (u.hp <= 0) continue;
     const near = u.x > tx - 1 && u.x < tx + def.w + 1 && u.y > ty - 1 && u.y < ty + def.h + 1;
-    if (near && !bodyFits(state, u.x, u.y, UNITS[u.type].radius)) {
+    if (near && !bodyFits(state, u.x, u.y, unitDef(state, u.type).radius)) {
       const p = nearestOpenSpot(state, u.x, u.y);
       if (p) {
         u.x = p.x;
@@ -128,8 +130,8 @@ export function spawnPointFor(state: GameState, b: Building, toward: Vec | null)
 
 export function populationOf(state: GameState, pid: PlayerId): { used: number; queued: number } {
   let used = 0;
-  for (const u of state.units) if (u.owner === pid && u.hp > 0) used += UNITS[u.type].pop;
+  for (const u of state.units) if (u.owner === pid && u.hp > 0) used += unitDef(state, u.type).pop;
   let queued = 0;
-  for (const b of state.buildings) if (b.owner === pid && b.hp > 0) for (const t of b.queue) queued += UNITS[t].pop;
+  for (const b of state.buildings) if (b.owner === pid && b.hp > 0) for (const t of b.queue) queued += unitDef(state, t).pop;
   return { used, queued };
 }

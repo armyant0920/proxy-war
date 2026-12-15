@@ -6,7 +6,7 @@ import { debugRevealObservation } from '../gateway/debug';
 import { Gateway, type SeatKind } from '../gateway/gateway';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
 import { mapToWire, obsToWire } from '../gateway/wire';
-import { applyCommand, createGame, observe, step, TICK_RATE, type GameState } from '../sim/index';
+import { applyCommand, createGame, observe, step, TICK_RATE, type Content, type GameState } from '../sim/index';
 
 /** A connected client, as the room sees it. Real sockets and test fakes both fit. */
 export interface Conn {
@@ -16,6 +16,8 @@ export interface Conn {
 export interface RoomOptions {
   seats: SeatConfig[];
   seed?: number;
+  /** Compiled content pack (units, buildings, heroes...). Default: content/default.json. */
+  content?: Content;
   /** Wall milliseconds per tick at 1× speed; 0 = run as fast as possible. */
   tickMs?: number;
   /** Allow the "reveal all" debug view. */
@@ -52,6 +54,7 @@ export class Room {
   state!: GameState;
   gateway!: Gateway;
   readonly seats: SeatConfig[];
+  readonly content: Content | undefined;
   private clients = new Map<Conn, Client>();
   private bots: (Controller | null)[] = [];
   private log: LoggedCommand[] = [];
@@ -76,6 +79,7 @@ export class Room {
 
   constructor(opts: RoomOptions) {
     this.seats = opts.seats;
+    this.content = opts.content;
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
     this.autoStart = !!opts.autoStart;
@@ -85,7 +89,7 @@ export class Room {
   }
 
   private newGame(seed: number): void {
-    this.state = createGame({ seed });
+    this.state = createGame({ seed, content: this.content });
     this.gateway = new Gateway(this.state, this.seats.map(gatewayKind));
     this.bots = this.seats.map((s) => (s.kind === 'bot' ? new ScriptedBot(STYLES[s.style] ?? STYLES.balanced) : null));
     this.log = [];
@@ -132,7 +136,7 @@ export class Room {
       mode: this.state.mode,
       build: BUILD,
       seed: this.state.seed,
-      map: mapToWire(this.state.map),
+      map: mapToWire(this.state.map, this.state.content),
       seats: this.seats.map((s, i) => ({ kind: s.kind, style: s.kind === 'bot' ? s.style : undefined, connected: s.kind === 'bot' || this.seatTaken(i) })),
       budget: this.gateway.budget(c.ctrl),
       debug: this.debug,

@@ -1,4 +1,5 @@
-import { BUILDINGS, CAPTURE, ECONOMY, TICK_RATE, UNITS } from './config';
+import { unitDef, buildingDef } from './defs';
+import { TICK_RATE } from './config';
 import { createUnit, spawnPointFor } from './entities';
 import { dist } from './geometry';
 import { nearestWalkable } from './map';
@@ -7,7 +8,7 @@ import type { Building, EntityId, GameState, PlayerId, Unit } from './types';
 export function updateConstruction(state: GameState): void {
   for (const b of state.buildings) {
     if (b.hp <= 0 || b.complete) continue;
-    const def = BUILDINGS[b.type];
+    const def = buildingDef(state, b.type);
     b.built++;
     b.hp = Math.min(def.hp, b.hp + (def.hp * 0.9) / def.buildTime);
     if (b.built >= def.buildTime) b.complete = true;
@@ -20,7 +21,7 @@ export function updateProduction(state: GameState): void {
     const next = b.queue[0];
     if (!next) continue;
     b.produceProgress++;
-    if (b.produceProgress < UNITS[next].buildTime) continue;
+    if (b.produceProgress < unitDef(state, next).buildTime) continue;
     const spawn = spawnPointFor(state, b, b.rally);
     const u = createUnit(state, b.owner, next, spawn.x, spawn.y);
     if (b.rally) {
@@ -42,13 +43,13 @@ export function payingPoints(state: GameState, pid: PlayerId): number {
   let n = 0;
   for (const p of state.points) {
     if (p.owner !== pid) continue;
-    if (zoneBuildings(state, p.id, pid).some((b) => b.complete && BUILDINGS[b.type].collector)) n++;
+    if (zoneBuildings(state, p.id, pid).some((b) => b.complete && buildingDef(state, b.type).collector)) n++;
   }
   return n;
 }
 
 export function incomePerSecond(state: GameState, pid: PlayerId): number {
-  return ECONOMY.baseIncomePerSec + payingPoints(state, pid) * ECONOMY.pointIncomePerSec;
+  return state.content.economy.baseIncomePerSec + payingPoints(state, pid) * state.content.economy.pointIncomePerSec;
 }
 
 export function updateIncome(state: GameState): void {
@@ -81,7 +82,7 @@ export function updateCapture(state: GameState): void {
     const capturers = new Map<PlayerId, Unit[]>();
     for (const u of state.units) {
       if (u.hp <= 0) continue;
-      if (dist(u.x, u.y, cp.x, cp.y) > CAPTURE.radius) continue;
+      if (dist(u.x, u.y, cp.x, cp.y) > state.content.capture.radius) continue;
       present.add(u.owner);
       if (u.order.type === 'capture' && u.order.pointId === cp.id && u.targetId === null && u.path === null) {
         const list = capturers.get(u.owner) ?? [];
@@ -91,11 +92,11 @@ export function updateCapture(state: GameState): void {
     }
     if (capturers.size !== 1 || present.size !== 1) continue;
     const [pid, list] = [...capturers][0]!;
-    const rate = Math.min(list.length, CAPTURE.maxRatePerTick);
+    const rate = Math.min(list.length, state.content.capture.maxRatePerTick);
     if (cp.progressOwner === null || cp.progressOwner === pid) {
       cp.progressOwner = pid;
-      cp.progress = Math.min(CAPTURE.max, cp.progress + rate);
-      if (cp.progress >= CAPTURE.max) cp.owner = pid;
+      cp.progress = Math.min(state.content.capture.max, cp.progress + rate);
+      if (cp.progress >= state.content.capture.max) cp.owner = pid;
     } else {
       cp.progress = Math.max(0, cp.progress - rate);
       if (cp.progress === 0) {
@@ -103,7 +104,7 @@ export function updateCapture(state: GameState): void {
         cp.owner = null;
       }
     }
-    if (cp.owner === pid && cp.progress >= CAPTURE.max) {
+    if (cp.owner === pid && cp.progress >= state.content.capture.max) {
       for (const u of list) {
         u.order = { type: 'idle' };
         u.path = null;

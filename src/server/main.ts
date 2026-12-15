@@ -2,6 +2,7 @@
  * Authoritative game server.
  *   npm run server -- [--port 8787] [--seed N] [--p0 human] [--p1 bot:balanced] [--tick-ms 50] [--debug]
  *                      [--window 5] [--window-timeout 60]   (decision windows: pause every 5 s of game time for agents)
+ *                      [--content my-pack.json]             (content pack; validated first, see docs/content.md)
  * Seat kinds: human | agent | bot:<style>   (styles: balanced, rush)
  * Serves the browser client from dist/ and the WebSocket protocol on /ws.
  */
@@ -12,6 +13,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { BUILD } from '../bots/replay';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
 import { Room } from './room';
+import { loadContentFile } from '../content/load';
+import type { Content } from '../sim/index';
 
 export function parseSeat(v: string): SeatConfig {
   if (v === 'human' || v === 'agent') return { kind: v };
@@ -29,6 +32,7 @@ export interface ServerOptions {
   staticDir?: string;
   window?: number;
   windowTimeoutMs?: number;
+  content?: Content;
 }
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -42,6 +46,7 @@ export function startServer(opts: ServerOptions) {
     autoStart: opts.autoStart,
     window: opts.window,
     windowTimeoutMs: opts.windowTimeoutMs,
+    content: opts.content,
   });
   const root = resolve(opts.staticDir ?? 'dist');
   const http = createServer((req, res) => {
@@ -120,11 +125,13 @@ if (process.argv[1] && /main\.ts$/.test(process.argv[1])) {
     debug: process.argv.includes('--debug'),
     window: arg('window') ? Number(arg('window')) : undefined,
     windowTimeoutMs: arg('window-timeout') ? Number(arg('window-timeout')) * 1000 : undefined,
+    content: arg('content') ? loadContentFile(arg('content')!) : undefined,
   };
   startServer(opts).then(({ port, room }) => {
     const desc = seats.map((s, i) => `P${i}=${s.kind === 'bot' ? `bot:${s.style}` : s.kind}`).join('  ');
     const mode = room.windowTicks ? `   decision windows every ${opts.window}s` : '';
     console.log(`proxy-war server ${BUILD} on http://localhost:${port}   ${desc}   seed ${room.state.seed}${mode}${opts.debug ? '   [debug]' : ''}`);
+    if (opts.content) console.log(`content: ${opts.content.name} (${opts.content.id} v${opts.content.version}, ${opts.content.hash})`);
     console.log(`agents connect to ws://localhost:${port}/ws`);
   });
 }
