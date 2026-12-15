@@ -275,7 +275,7 @@ export function rulesText(): string {
   const u = Object.entries(UNITS)
     .map(
       ([k, d]) =>
-        `  ${k}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s, pop ${d.pop}`,
+        `  ${k}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s, pop ${d.pop}${d.vsBuildings ? `, x${d.vsBuildings} damage to buildings` : ''}${d.fromTowers ? `, takes x${d.fromTowers} damage from towers` : ''}`,
     )
     .join('\n');
   const bl = Object.entries(BUILDINGS)
@@ -296,7 +296,7 @@ WIN: destroy the enemy hq. LOSE: your hq is destroyed.
 MAP: tile grid, x right, y down; positions are tile coordinates (decimals allowed). Fog of war: you only see near your units/buildings.
 ECONOMY: no workers. Income = ${ECONOMY.baseIncomePerSec}/s base + ${ECONOMY.pointIncomePerSec}/s per capture point you own WITH A FINISHED OUTPOST on it. Pop cap ${ECONOMY.popCap}.
 CAPTURE: explicit order only. Units with a capture order walk into the point's circle (radius ${CAPTURE.radius}), stand still and capture (more units = faster, up to ${CAPTURE.maxRatePerTick}). Any enemy unit inside the circle freezes progress. An enemy point must first be drained to neutral. Capturing units fight back but stay at the point.
-OUTPOSTS: a captured point pays nothing by itself. Fortify it (one outpost per point, on its center, no builder): tower = shoots enemy units; medic = heals your units nearby once they are out of combat. While an outpost stands nobody can capture the point; destroying it turns the point neutral. Heavies outrange towers.
+OUTPOSTS: a captured point pays nothing by itself. Fortify it (one outpost per point, on its center, no builder): tower = shoots enemy units; medic = heals your units nearby once they are out of combat. While an outpost stands nobody can capture the point; destroying it turns the point neutral. Heavies take reduced damage from towers; assaults hit buildings harder (see UNITS).
 ORDERS: move ignores enemies (use it to retreat or reposition). attack_move fights anything on the way. attack targets one visible entity. Idle units defend themselves nearby.
 BUILD: barracks must be placed on explored, free ground within ${BUILD_RADIUS} tiles of your hq or one of your outposts. No builder needed.
 UNITS:

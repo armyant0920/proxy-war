@@ -485,7 +485,7 @@ export function createMcpServer(link: GameLink): McpServer {
     server.registerTool(
       'fortify',
       {
-        description: `Raise an outpost on the center of a capture point you fully own (no builder needed). A point pays income only once its outpost is finished. tower (cost ${BUILDINGS.tower.cost}, ${BUILDINGS.tower.buildTime / TICK_RATE}s): shoots enemy units within ${BUILDINGS.tower.attack!.range}; heavies (range ${UNITS.heavy.range}) outrange it. medic (cost ${BUILDINGS.medic.cost}, ${BUILDINGS.medic.buildTime / TICK_RATE}s): heals your units within ${BUILDINGS.medic.heal!.radius} once they have been out of combat ${BUILDINGS.medic.heal!.calmTicks / TICK_RATE}s. While it stands the enemy cannot capture the point. Costs one order.`,
+        description: `Raise an outpost on the center of a capture point you fully own (no builder needed). A point pays income only once its outpost is finished. tower (cost ${BUILDINGS.tower.cost}, ${BUILDINGS.tower.buildTime / TICK_RATE}s): shoots enemy units within ${BUILDINGS.tower.attack!.range}; heavies take only ${UNITS.heavy.fromTowers! * 100}% of its damage, assaults hit buildings ${UNITS.assault.vsBuildings}x. medic (cost ${BUILDINGS.medic.cost}, ${BUILDINGS.medic.buildTime / TICK_RATE}s): heals your units within ${BUILDINGS.medic.heal!.radius} once they have been out of combat ${BUILDINGS.medic.heal!.calmTicks / TICK_RATE}s. While it stands the enemy cannot capture the point. Costs one order.`,
         inputSchema: { point: z.string().describe('Point letter, e.g. "C"'), type: z.enum(['tower', 'medic']), why: whySchema },
       },
       guard(async (a: { point: string; type: OutpostType; why?: string }) => {

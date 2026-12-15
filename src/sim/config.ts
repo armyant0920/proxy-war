@@ -23,6 +23,10 @@ export interface UnitDef {
   cost: number;
   buildTime: number; // ticks
   pop: number;
+  /** Damage multiplier when it hits a building (default 1). */
+  vsBuildings?: number;
+  /** Multiplier on damage it takes from towers (default 1). */
+  fromTowers?: number;
 }
 
 export interface BuildingDef {
@@ -51,10 +55,12 @@ export const UNITS: Record<UnitType, UnitDef> = {
   assault: {
     name: '突擊兵', hp: 140, damage: 18, range: 0.5, cooldown: secs(0.8),
     speed: 3.5, sight: 6, radius: 0.32, cost: 70, buildTime: secs(8), pop: 1,
+    vsBuildings: 1.5, // raids: a fast way to knock down outposts
   },
   heavy: {
     name: '重裝兵', hp: 280, damage: 32, range: 6.5, cooldown: secs(2),
     speed: 1.8, sight: 8, radius: 0.45, cost: 140, buildTime: secs(14), pop: 2,
+    fromTowers: 0.4, // armour: the answer to towers (same range as a tower)
   },
 };
 
@@ -67,12 +73,12 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     name: '兵營', hp: 900, w: 3, h: 2, sight: 6, cost: 150, buildTime: secs(20),
     produces: ['rifleman', 'heavy'], buildable: true,
   },
-  // Outposts: 2x2 on the point's center. Tower range is shorter than the
-  // heavy's 6.5 on purpose: heavies are the answer to towers.
+  // Outposts: 2x2 on the point's center. Tower range equals the heavy's;
+  // heavies take reduced damage from towers (UNITS.heavy.fromTowers).
   tower: {
     name: '防禦塔', hp: 1200, w: 2, h: 2, sight: 8, cost: 150, buildTime: secs(20),
     produces: [], buildable: false, outpost: true,
-    attack: { damage: 20, range: 6, cooldown: secs(1) },
+    attack: { damage: 20, range: 6.5, cooldown: secs(1) },
   },
   medic: {
     name: '醫療站', hp: 900, w: 2, h: 2, sight: 7, cost: 120, buildTime: secs(20),

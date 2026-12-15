@@ -70,15 +70,30 @@ describe('tower', () => {
     expect(e.hp).toBeLessThan(UNITS.rifleman.hp - 2 * BUILDINGS.tower.attack!.damage + 1);
   });
 
-  it('is outranged by heavies: a heavy can take it down without being hit', () => {
+  it('has the heavy\'s range, but heavies take only part of its damage: three take it down without losses', () => {
+    expect(BUILDINGS.tower.attack!.range).toBe(UNITS.heavy.range);
     const { s, b } = fortified('tower');
     run(s, BUILDINGS.tower.buildTime);
-    const h = addUnit(s, 1, 'heavy', b.tx + 2 + 7, b.ty + 1);
-    run(s, 1); // let it see the tower
-    cmd(s, 1, { type: 'attack', unitIds: [h.id], targetId: b.id });
-    run(s, 20 * 120, () => b.hp <= 0);
+    const hs = [0, 1, 2].map((i) => addUnit(s, 1, 'heavy', b.tx + 2 + 7, b.ty + i));
+    run(s, 1); // let them see the tower
+    cmd(s, 1, { type: 'attack', unitIds: hs.map((h) => h.id), targetId: b.id });
+    run(s, 20 * 60, () => b.hp <= 0);
     expect(b.hp).toBeLessThanOrEqual(0);
-    expect(h.hp).toBe(UNITS.heavy.hp);
+    expect(hs.every((h) => h.hp > 0)).toBe(true);
+    // A tower hit on a heavy is reduced.
+    const lost = hs.reduce((a, h) => a + UNITS.heavy.hp - h.hp, 0);
+    expect(lost % (BUILDINGS.tower.attack!.damage * UNITS.heavy.fromTowers!)).toBeCloseTo(0, 5);
+  });
+
+  it('assaults hit buildings harder', () => {
+    const { s, b } = fortified('medic');
+    run(s, BUILDINGS.medic.buildTime);
+    const a = addUnit(s, 1, 'assault', b.tx + 2.4, b.ty + 1);
+    run(s, 1);
+    const hp0 = b.hp;
+    cmd(s, 1, { type: 'attack', unitIds: [a.id], targetId: b.id });
+    run(s, 3);
+    expect(hp0 - b.hp).toBe(UNITS.assault.damage * UNITS.assault.vsBuildings!);
   });
 
   it('a rifleman attacking it dies first', () => {

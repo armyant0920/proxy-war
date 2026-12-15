@@ -194,7 +194,7 @@ export function updateUnits(state: GameState): void {
         u.path = null;
         u.pathGoal = null;
         if (u.cooldown === 0) {
-          target.hp -= def.damage;
+          target.hp -= 'tx' in target ? def.damage * (def.vsBuildings ?? 1) : def.damage;
           u.cooldown = def.cooldown;
           u.lastCombat = state.tick;
           if (!('tx' in target)) target.lastCombat = state.tick;
