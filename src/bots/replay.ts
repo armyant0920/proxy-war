@@ -2,7 +2,7 @@ import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createG
 import type { ContentSource } from '../content/types';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.12.0';
+export const BUILD = '0.12.1';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
