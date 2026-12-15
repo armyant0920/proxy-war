@@ -50,6 +50,8 @@ export interface Unit {
   stance: Stance;
   /** Detachment this unit belongs to; null = under the side's lead. */
   detachment: EntityId | null;
+  /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
+  lastCombat: number;
 }
 
 /** A group of units handed to a sub-agent, with a mission and a share of the side's order budget. */
@@ -77,6 +79,11 @@ export interface Building {
   queue: UnitType[];
   produceProgress: number;
   rally: Vec | null;
+  /** Outposts: the capture point it stands on. */
+  pointId: EntityId | null;
+  /** Towers: ticks until it can shoot again, and what it is shooting. */
+  cooldown: number;
+  targetId: EntityId | null;
 }
 
 export interface CapturePoint {
@@ -87,6 +94,8 @@ export interface CapturePoint {
   /** Player currently holding the progress bar (owner or capturer). */
   progressOwner: PlayerId | null;
   progress: number;
+  /** The outpost standing on the point (tower, medic), if any. */
+  outpostId: EntityId | null;
 }
 
 export interface Player {

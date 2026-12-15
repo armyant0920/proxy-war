@@ -6,7 +6,10 @@ export const TICK_RATE = 20; // ticks per second
 export const secs = (s: number): number => Math.round(s * TICK_RATE);
 
 export type UnitType = 'rifleman' | 'assault' | 'heavy';
-export type BuildingType = 'hq' | 'barracks';
+export type BuildingType = 'hq' | 'barracks' | 'tower' | 'medic';
+/** Buildings that can only be raised on an owned capture point; they make the point pay. */
+export type OutpostType = 'tower' | 'medic';
+export const OUTPOST_TYPES: OutpostType[] = ['tower', 'medic'];
 
 export interface UnitDef {
   name: string;
@@ -31,7 +34,13 @@ export interface BuildingDef {
   cost: number;
   buildTime: number; // ticks
   produces: UnitType[];
-  buildable: boolean; // can players place it
+  buildable: boolean; // can players place it with a build order
+  /** Raised on an owned capture point (fortify order); the point pays income only while it stands and is complete. */
+  outpost?: boolean;
+  /** Shoots enemy units on its own (edge-to-edge range, like units). */
+  attack?: { damage: number; range: number; cooldown: number };
+  /** Heals own units nearby that have been out of combat long enough. */
+  heal?: { radius: number; perSecond: number; calmTicks: number };
 }
 
 export const UNITS: Record<UnitType, UnitDef> = {
@@ -57,6 +66,18 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   barracks: {
     name: '兵營', hp: 900, w: 3, h: 2, sight: 6, cost: 150, buildTime: secs(20),
     produces: ['rifleman', 'heavy'], buildable: true,
+  },
+  // Outposts: 2x2 on the point's center. Tower range is shorter than the
+  // heavy's 6.5 on purpose: heavies are the answer to towers.
+  tower: {
+    name: '防禦塔', hp: 1200, w: 2, h: 2, sight: 8, cost: 150, buildTime: secs(20),
+    produces: [], buildable: false, outpost: true,
+    attack: { damage: 20, range: 6, cooldown: secs(1) },
+  },
+  medic: {
+    name: '醫療站', hp: 900, w: 2, h: 2, sight: 7, cost: 120, buildTime: secs(20),
+    produces: [], buildable: false, outpost: true,
+    heal: { radius: 4, perSecond: 8, calmTicks: secs(3) },
   },
 };
 

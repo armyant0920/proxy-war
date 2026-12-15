@@ -2,8 +2,8 @@ import { BUILDINGS } from './config';
 import { nextRandom, randomInt } from './rng';
 import type { GameMap, GameState, Vec } from './types';
 
-export const MAP_W = 64;
-export const MAP_H = 44;
+export const MAP_W = 96;
+export const MAP_H = 64;
 
 /** Mirror a point through the map center (point symmetry for 2 players). */
 export function mirror(map: { width: number; height: number }, p: Vec): Vec {
@@ -20,14 +20,13 @@ export function generateMap(seed: number, width = MAP_W, height = MAP_H): GameMa
   const hq = BUILDINGS.hq;
   const start0: Vec = { x: 4, y: Math.floor(height / 2) - 1 };
   const start1: Vec = { x: width - start0.x - hq.w, y: height - start0.y - hq.h };
-  const leftPoints: Vec[] = [
-    { x: 13.5, y: 9.5 },
-    { x: 16.5, y: 33.5 },
-    { x: 25.5, y: 18.5 },
-  ];
+  // Points sit on tile corners (whole numbers) so a 2x2 outpost can stand on
+  // the center; positions scale with the map so tests can use smaller maps.
+  const at = (fx: number, fy: number): Vec => ({ x: Math.round(width * fx), y: Math.round(height * fy) });
+  const leftPoints: Vec[] = [at(0.19, 0.19), at(0.21, 0.81), at(0.36, 0.34), at(0.33, 0.66)];
   const points: Vec[] = [
     ...leftPoints,
-    { x: width / 2, y: height / 2 },
+    { x: Math.round(width / 2), y: Math.round(height / 2) },
     ...leftPoints.map((p) => mirror({ width, height }, p)),
   ];
 
@@ -40,7 +39,7 @@ export function generateMap(seed: number, width = MAP_W, height = MAP_H): GameMa
   for (let attempt = 0; attempt < 50; attempt++) {
     const rng = { rngState: (seed * 7919 + attempt * 104729) | 0 };
     const terrain = new Uint8Array(width * height);
-    const blobs = 16;
+    const blobs = Math.round((16 * width * height) / (64 * 44));
     for (let b = 0; b < blobs; b++) {
       let cx = randomInt(rng, Math.ceil(width / 2));
       let cy = randomInt(rng, height);
@@ -157,6 +156,52 @@ export function nearestFreeSpot(state: GameState, x: number, y: number): Vec | n
   const p = nearestWalkable(state, x, y);
   if (!p) return null;
   return { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
+}
+
+/** Walkable tiles reachable from (tx,ty), counting up to `cap` (4-neighbour flood fill). */
+function openArea(state: GameState, tx: number, ty: number, cap: number): number {
+  const w = state.map.width;
+  const seen = new Set<number>([ty * w + tx]);
+  const stack = [ty * w + tx];
+  while (stack.length && seen.size < cap) {
+    const i = stack.pop()!;
+    const x = i % w;
+    const y = (i - x) / w;
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+      const j = ny * w + nx;
+      if (seen.has(j) || !tileWalkable(state, nx, ny)) continue;
+      seen.add(j);
+      stack.push(j);
+    }
+  }
+  return seen.size;
+}
+
+/** Enough room that a spot is not a sealed pocket (e.g. between a new building and rock). */
+export const OPEN_AREA = 16;
+
+/**
+ * Center of the nearest free tile that is not in a sealed pocket: units placed
+ * there can walk away. Falls back to nearestFreeSpot when the whole map is cramped.
+ */
+export function nearestOpenSpot(state: GameState, x: number, y: number): Vec | null {
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  const maxR = Math.max(state.map.width, state.map.height);
+  for (let r = 0; r < maxR; r++) {
+    const ring: { tx: number; ty: number; d: number }[] = [];
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = cx + dx;
+        const ty = cy + dy;
+        if (!tileWalkable(state, tx, ty)) continue;
+        ring.push({ tx, ty, d: (tx + 0.5 - x) * (tx + 0.5 - x) + (ty + 0.5 - y) * (ty + 0.5 - y) });
+      }
+    ring.sort((a, b) => a.d - b.d || a.ty - b.ty || a.tx - b.tx);
+    for (const c of ring) if (openArea(state, c.tx, c.ty, OPEN_AREA) >= OPEN_AREA) return { x: c.tx + 0.5, y: c.ty + 0.5 };
+  }
+  return nearestFreeSpot(state, x, y);
 }
 
 /** Nearest walkable tile center to (x,y), searching outward in rings. */

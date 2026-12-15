@@ -52,7 +52,7 @@ export class LeadBot implements Controller {
         cmds.push({ type: 'assignUnits', unitIds: free.map((u) => u.id), detachmentId: target.id, note: `規則：新兵補給人數較少的分隊「${target.name}」` });
       }
       const econ = this.economy.decide({ ...obs, units: obs.units.filter((u) => u.owner !== me) });
-      cmds.push(...econ.filter((c) => c.type === 'produce' || c.type === 'build'));
+      cmds.push(...econ.filter((c) => c.type === 'produce' || c.type === 'build' || c.type === 'fortify'));
       return cmds;
     }
     return this.economy.decide(obs);
@@ -95,6 +95,7 @@ export class DetachmentBot implements Controller {
     const enemies = obs.units.filter((u) => u.owner !== me);
     const todo = obs.points
       .filter((p) => inRegion(p) && !(p.owner === me && p.progress >= 1))
+      .filter((p) => !(p.fortified && p.owner !== me)) // enemy outposts are attacked, not captured
       .filter((p) => !enemies.some((e) => d2(e, p) < 36))
       .sort((a, b) => d2(a, c) - d2(b, c) || a.id - b.id);
     if (todo.length)

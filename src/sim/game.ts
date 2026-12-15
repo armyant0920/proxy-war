@@ -6,6 +6,7 @@ import { updateFog } from './fog';
 import { generateMap, nearestFreeSpot } from './map';
 import type { GameMap, GameState, PlayerId } from './types';
 import { separateUnits, updateUnits } from './units';
+import { updateStructures } from './structures';
 
 export interface GameOptions {
   seed: number;
@@ -40,7 +41,7 @@ export function createGame(opts: GameOptions): GameState {
     over: false,
   };
   for (const p of map.points) {
-    state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0 });
+    state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0, outpostId: null });
   }
   map.starts.forEach((s, pid) => {
     const hq = createBuilding(state, pid, 'hq', s.x, s.y, true);
@@ -75,6 +76,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateConstruction(state);
   updateProduction(state);
   updateUnits(state);
+  updateStructures(state);
   separateUnits(state);
   updateCapture(state);
   cleanup(state);
@@ -86,7 +88,18 @@ function cleanup(state: GameState): void {
   state.units = state.units.filter((u) => u.hp > 0);
   // A side that is gone keeps no detachments.
   state.detachments = state.detachments.filter((d) => state.players[d.owner]?.alive !== false);
-  for (const b of state.buildings) if (b.hp <= 0) removeBuildingFootprint(state, b);
+  for (const b of state.buildings) {
+    if (b.hp > 0) continue;
+    removeBuildingFootprint(state, b);
+    // A destroyed outpost leaves its point neutral.
+    const cp = b.pointId !== null ? state.points.find((p) => p.id === b.pointId) : undefined;
+    if (cp && cp.outpostId === b.id) {
+      cp.outpostId = null;
+      cp.owner = null;
+      cp.progressOwner = null;
+      cp.progress = 0;
+    }
+  }
   state.buildings = state.buildings.filter((b) => b.hp > 0);
   for (const p of state.players) {
     if (!p.alive) continue;

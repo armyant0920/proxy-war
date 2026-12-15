@@ -23,6 +23,7 @@ export function debugRevealObservation(state: GameState, pid: PlayerId): DebugOb
         id: b.id, type: b.type, owner: b.owner, tx: b.tx, ty: b.ty, w: b.w, h: b.h,
         maxHp: BUILDINGS[b.type].hp, visible: true, hp: b.hp, complete: b.complete,
         buildProgress: BUILDINGS[b.type].buildTime ? b.built / BUILDINGS[b.type].buildTime : 1,
+        ...(b.pointId !== null ? { pointId: b.pointId } : {}),
       });
   o.debugDetachments = state.detachments.map((d) => ({
     id: d.id,

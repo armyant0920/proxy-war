@@ -13,7 +13,7 @@ import {
 import { findPath } from '../src/sim/pathfinding';
 import { lineWalkable } from '../src/sim/geometry';
 import { generateMap } from '../src/sim/map';
-import { addUnit, cmd, run, testGame } from './helpers';
+import { addUnit, cmd, own, run, testGame } from './helpers';
 
 describe('map', () => {
   it('generates the same map for the same seed and keeps it point-symmetric', () => {
@@ -119,12 +119,12 @@ describe('capture points', () => {
     expect(a.order.type).toBe('capture');
   });
 
-  it('owned points add income', () => {
+  it('a merely captured point adds no income (it needs an outpost)', () => {
     const s = testGame();
     const before = s.players[0]!.resources;
     s.points[0]!.owner = 0;
     run(s, 20);
-    expect(s.players[0]!.resources - before).toBe(ECONOMY.baseIncomePerSec + ECONOMY.pointIncomePerSec);
+    expect(s.players[0]!.resources - before).toBe(ECONOMY.baseIncomePerSec);
   });
 });
 
@@ -204,14 +204,16 @@ describe('building', () => {
     expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 6, ty: 12 }).ok).toBe(true);
   });
 
-  it('allows placement near an owned capture point', () => {
+  it('allows placement near our outpost, not near a merely captured point', () => {
     const s = testGame();
     s.players[0]!.resources = 10000;
     const cp = s.points[0]!;
-    addUnit(s, 0, 'rifleman', cp.x, cp.y); // explores the area
+    addUnit(s, 0, 'rifleman', cp.x, cp.y + 3); // explores the area
     run(s, 1);
     expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 22, ty: 12 })).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
-    cp.owner = 0;
+    own(s, 0, cp);
+    expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 22, ty: 12 })).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
+    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'medic' }).ok).toBe(true);
     expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 22, ty: 12 }).ok).toBe(true);
   });
 
@@ -396,5 +398,26 @@ describe('path start', () => {
     cmd(s, 0, { type: 'move', unitIds: [u.id], x: 16.5, y: 9.5 });
     run(s, 20 * 6, () => u.order.type === 'idle');
     expect(Math.abs(u.x - 16.5) + Math.abs(u.y - 9.5)).toBeLessThan(1);
+  });
+});
+
+describe('spawning', () => {
+  it('never puts a new unit in a pocket sealed off by a building and rock (stuck heavies, M4c)', () => {
+    // Barracks at tiles x5..7, y8..9; rock seals tiles (8,8),(8,9) on the far side.
+    const rock: [number, number][] = [[8, 7], [9, 8], [9, 9], [8, 10]];
+    const s = testGame(rock);
+    s.players[0]!.resources = 10000;
+    for (let y = 6; y < 12; y++) for (let x = 4; x < 12; x++) s.vision[0]![y * s.map.width + x] = 2;
+    expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 5, ty: 8 }).ok).toBe(true);
+    const b = s.buildings.find((x) => x.type === 'barracks')!;
+    run(s, BUILDINGS.barracks.buildTime);
+    cmd(s, 0, { type: 'setRally', buildingId: b.id, x: 20, y: 9 });
+    cmd(s, 0, { type: 'produce', buildingId: b.id, unitType: 'heavy' });
+    run(s, UNITS.heavy.buildTime + 1);
+    const u = s.units.find((x) => x.owner === 0 && x.type === 'heavy')!;
+    expect(u).toBeDefined();
+    expect(Math.floor(u.x) === 8 && (Math.floor(u.y) === 8 || Math.floor(u.y) === 9)).toBe(false);
+    run(s, 20 * 20, () => u.order.type === 'idle');
+    expect(Math.abs(u.x - 20) + Math.abs(u.y - 9)).toBeLessThan(2);
   });
 });

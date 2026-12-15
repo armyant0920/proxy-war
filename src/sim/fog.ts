@@ -47,7 +47,8 @@ export function updateFog(state: GameState): void {
     }
     for (const [id, m] of mem) {
       const alive = state.buildings.some((b) => b.id === id && b.hp > 0);
-      if (!alive && rectVisible(state, p.id, m.tx, m.ty, m.w, m.h)) mem.delete(id);
+      // A lost outpost is public anyway (its point turns neutral), so forget it at once.
+      if (!alive && (BUILDINGS[m.type].outpost || rectVisible(state, p.id, m.tx, m.ty, m.w, m.h))) mem.delete(id);
     }
   }
 }

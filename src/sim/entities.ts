@@ -1,7 +1,10 @@
 import { BUILDINGS, UNITS, type BuildingType, type UnitType } from './config';
 import { buildingCenter } from './geometry';
-import { bodyFits, nearestFreeSpot, nearestWalkable, tileWalkable } from './map';
+import { bodyFits, nearestOpenSpot, tileWalkable } from './map';
 import type { Building, EntityId, GameState, PlayerId, Unit, Vec } from './types';
+
+/** lastCombat of a unit that has never fought. */
+export const NO_COMBAT = -1_000_000;
 
 export function newId(state: GameState): EntityId {
   return state.nextId++;
@@ -40,6 +43,7 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     bestDist: Infinity,
     stance: 'defensive',
     detachment: null,
+    lastCombat: NO_COMBAT,
   };
   state.units.push(u);
   return u;
@@ -74,6 +78,9 @@ export function createBuilding(
     queue: [],
     produceProgress: 0,
     rally: null,
+    pointId: null,
+    cooldown: 0,
+    targetId: null,
   };
   for (let y = ty; y < ty + def.h; y++)
     for (let x = tx; x < tx + def.w; x++) state.occupancy[y * state.map.width + x] = b.id;
@@ -84,7 +91,7 @@ export function createBuilding(
     if (u.hp <= 0) continue;
     const near = u.x > tx - 1 && u.x < tx + def.w + 1 && u.y > ty - 1 && u.y < ty + def.h + 1;
     if (near && !bodyFits(state, u.x, u.y, UNITS[u.type].radius)) {
-      const p = nearestFreeSpot(state, u.x, u.y);
+      const p = nearestOpenSpot(state, u.x, u.y);
       if (p) {
         u.x = p.x;
         u.y = p.y;
@@ -111,8 +118,9 @@ export function spawnPointFor(state: GameState, b: Building, toward: Vec | null)
   const dy = dir.y - c.y;
   const len = Math.sqrt(dx * dx + dy * dy) || 1;
   const reach = Math.max(b.w, b.h) / 2 + 1;
-  // Spawn on a tile center so the new unit's body never overlaps a building edge.
-  const p = nearestFreeSpot(state, c.x + (dx / len) * reach, c.y + (dy / len) * reach);
+  // Spawn on a tile center so the new unit's body never overlaps a building edge,
+  // and never in a pocket sealed off by buildings and rock.
+  const p = nearestOpenSpot(state, c.x + (dx / len) * reach, c.y + (dy / len) * reach);
   return p ?? { x: c.x, y: b.ty + b.h + 0.5 };
 }
 

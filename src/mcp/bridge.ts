@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { BUILD } from '../bots/replay';
 import type { ClientMessage, ServerMessage } from '../gateway/protocol';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
-import { BUILDINGS, STANCES, TICK_RATE, type Command, type Observation, type Stance, type UnitType } from '../sim/index';
+import { BUILDINGS, STANCES, TICK_RATE, UNITS, type Command, type Observation, type OutpostType, type Stance, type UnitType } from '../sim/index';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 import { asciiMap, briefing, diffEvents, fmtTime, pointLabel, rulesText } from './situation';
 
@@ -224,8 +224,8 @@ You can only command units of your detachment. Refer to them by id, group label 
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time. Write them in the language the user talks to you in.`;
 
 const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
-Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
-Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …).
+Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, fortify, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
+Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …); a captured point pays only after you fortify it with an outpost.
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
 You may split your army into detachments (create_detachment) with a mission and a share of your order budget; separate sub-agents can then command them in parallel.
@@ -473,12 +473,24 @@ export function createMcpServer(link: GameLink): McpServer {
     server.registerTool(
       'build',
       {
-        description: `Build a barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.w}x${BUILDINGS.barracks.h}) with its top-left tile at (x, y). Must be explored free ground near your hq or an owned point. Costs one order.`,
+        description: `Build a barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.w}x${BUILDINGS.barracks.h}) with its top-left tile at (x, y). Must be explored free ground near your hq or one of your outposts. Costs one order.`,
         inputSchema: { x: z.number().int(), y: z.number().int(), why: whySchema },
       },
       guard(async (a: { x: number; y: number; why?: string }) => {
         const r = await link.command(withWhy({ type: 'build', buildingType: 'barracks', tx: a.x, ty: a.y }, a.why));
         return r === 'ok' ? `ok: barracks placed at (${a.x},${a.y})` : `barracks at (${a.x},${a.y}) → ${r}`;
+      }),
+    );
+
+    server.registerTool(
+      'fortify',
+      {
+        description: `Raise an outpost on the center of a capture point you fully own (no builder needed). A point pays income only once its outpost is finished. tower (cost ${BUILDINGS.tower.cost}, ${BUILDINGS.tower.buildTime / TICK_RATE}s): shoots enemy units within ${BUILDINGS.tower.attack!.range}; heavies (range ${UNITS.heavy.range}) outrange it. medic (cost ${BUILDINGS.medic.cost}, ${BUILDINGS.medic.buildTime / TICK_RATE}s): heals your units within ${BUILDINGS.medic.heal!.radius} once they have been out of combat ${BUILDINGS.medic.heal!.calmTicks / TICK_RATE}s. While it stands the enemy cannot capture the point. Costs one order.`,
+        inputSchema: { point: z.string().describe('Point letter, e.g. "C"'), type: z.enum(['tower', 'medic']), why: whySchema },
+      },
+      guard(async (a: { point: string; type: OutpostType; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'fortify', pointId: resolvePoint(a.point), outpostType: a.type }, a.why));
+        return r === 'ok' ? `ok: ${a.type} going up on ${a.point.toUpperCase()}` : `fortify ${a.point.toUpperCase()} → ${r}`;
       }),
     );
 
