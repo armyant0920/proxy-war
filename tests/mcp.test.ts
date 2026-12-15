@@ -38,7 +38,7 @@ describe('MCP bridge', () => {
     expect(names).toEqual(
       [
         'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules',
-        'get_situation', 'move', 'produce', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
+        'get_situation', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
     expect(client.getInstructions()).toMatch(/wait_for_event/);
@@ -119,6 +119,21 @@ describe('MCP bridge', () => {
     expect(await sub.call('stop', { units: [id] })).toMatch(/refused: NOT_YOUR_UNITS/);
     await sub.close();
   }, 60_000);
+
+  it('orders carry a why and reports land in the side\'s decision log', async () => {
+    const { call, srv } = await setup({ tickMs: 20 });
+    await call('get_situation');
+    expect(await call('capture', { units: ['G1'], point: 'A', why: 'A is closest and undefended' })).toMatch(/^ok/);
+    expect(await call('report', { summary: 'Opening: taking A, then B. Enemy not seen yet.' })).toBe('noted');
+    await new Promise((r) => setTimeout(r, 300));
+    const mine = srv.room.gateway.notesFor(0, 0).entries;
+    expect(mine).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'order', text: 'A is closest and undefended', order: expect.stringMatching(/佔領據點 A/) }),
+        expect.objectContaining({ kind: 'report', text: 'Opening: taking A, then B. Enemy not seen yet.' }),
+      ]),
+    );
+  }, 30_000);
 });
 
 async function connectSub(port: number, detachment: string) {
@@ -142,4 +157,3 @@ async function connectSub(port: number, detachment: string) {
     },
   };
 }
-

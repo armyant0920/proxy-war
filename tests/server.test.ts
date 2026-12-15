@@ -192,5 +192,30 @@ describe('authoritative server', () => {
     b.ws.close();
     a.ws.close();
   }, 30_000);
+
+  it('a human receives only its own side\'s decision log, never the opponent\'s', async () => {
+    const srv = await startServer({ port: 0, seats: [{ kind: 'human' }, { kind: 'bot', style: 'balanced' }], seed: 5, tickMs: 5, autoStart: true });
+    closeServer = srv.close;
+    const url = `ws://localhost:${srv.port}/ws`;
+    const h = client(url);
+    await h.open();
+    h.send({ t: 'hello', role: 'human' });
+    await h.next((m) => m.t === 'welcome');
+    applyCommand(srv.room.state, 0, { type: 'createDetachment', name: 'north', unitIds: [], share: 50 });
+    const a = client(url);
+    await a.open();
+    a.send({ t: 'hello', role: 'agent', seat: 0, detachment: 'north' });
+    await a.next((m) => m.t === 'welcome');
+    a.send({ t: 'report', text: 'holding north, waiting for reinforcements' });
+    const got = await h.next((m) => m.t === 'notes' && m.entries.some((e) => e.kind === 'report' && e.pid === 0));
+    expect(got).toMatchObject({ t: 'notes' });
+    // The red bot logs a reason with nearly every order; let a few seconds pass.
+    await new Promise((r) => setTimeout(r, 600));
+    expect(srv.room.gateway.notesFor(1, 0).entries.length).toBeGreaterThan(0);
+    const seen = h.inbox.flatMap((m) => (m.t === 'notes' ? m.entries : []));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((e) => e.pid === 0)).toBe(true);
+    a.ws.close();
+  }, 30_000);
 });
 

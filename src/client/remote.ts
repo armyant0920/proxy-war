@@ -1,4 +1,5 @@
 import type { ReplayFile } from '../bots/replay';
+import type { NoteEntry } from '../gateway/notes';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
 import type { Command, Observation } from '../sim/index';
@@ -49,6 +50,8 @@ export class RemoteLink {
   reveal = false;
   over: { winner: number | null; tick: number } | null = null;
   connected = false;
+  /** Decision-log entries the server sent for our side (every side when revealing in --debug). */
+  notes: NoteEntry[] = [];
   welcomeSeen(): boolean {
     return this.seat >= 0;
   }
@@ -100,6 +103,7 @@ export class RemoteLink {
         this.over = null;
         this.obs = null;
         this.prev = null;
+        this.notes = [];
         this.handlers.onWelcome();
         break;
       case 'lobby':
@@ -130,6 +134,9 @@ export class RemoteLink {
         break;
       case 'error':
         this.handlers.onError(m.reason, m.detail);
+        break;
+      case 'notes':
+        this.notes.push(...m.entries);
         break;
       case 'tick':
         break;

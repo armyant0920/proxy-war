@@ -11,7 +11,7 @@ import {
   type UnitType,
   type Vec,
 } from '../sim/index';
-import type { Controller } from './controller';
+import { REPORT_EVERY_SECONDS, type Controller } from './controller';
 
 /**
  * A style is a handful of knobs that change how the same rules play out.
@@ -67,6 +67,20 @@ export class ScriptedBot implements Controller {
   readonly name: string;
   private mixIndex = new Map<number, number>();
   private nextBuildTry = 0;
+  private lastReport = -Infinity;
+
+  /** Every REPORT_EVERY_SECONDS: a fixed-template summary (a control group for LLM reports). */
+  report(obs: Observation): string | null {
+    if (obs.tick - this.lastReport < REPORT_EVERY_SECONDS * TICK_RATE) return null;
+    this.lastReport = obs.tick;
+    const me = obs.playerId;
+    const mine = obs.units.filter((u) => u.owner === me);
+    const army = mine.filter((u) => u.order?.type !== 'capture').length;
+    const points = obs.points.filter((p) => p.owner === me).length;
+    const seen = obs.units.filter((u) => u.owner !== me).length;
+    const plan = army >= this.style.attackAt ? '兵力足夠，進攻中' : `集結中（${army}/${this.style.attackAt}）`;
+    return `（腳本，固定規則）兵力 ${mine.length}、據點 ${points}/${obs.points.length}、資源 ${Math.floor(obs.resources)}、視野內敵軍 ${seen}。${plan}。`;
+  }
 
   constructor(readonly style: BotStyle = STYLES.balanced!) {
     this.name = `腳本 bot（${style.name}）`;
@@ -99,7 +113,7 @@ export class ScriptedBot implements Controller {
       const t = this.nextUnit(b);
       const def = UNITS[t];
       if (resources - saveForBarracks < def.cost || pop + def.pop > obs.pop.cap) continue;
-      cmds.push({ type: 'produce', buildingId: b.id, unitType: t });
+      cmds.push({ type: 'produce', buildingId: b.id, unitType: t, note: `規則：生產佇列少於 2，依配比補 ${UNITS[t].name}` });
       resources -= def.cost;
       pop += def.pop;
     }
@@ -107,7 +121,11 @@ export class ScriptedBot implements Controller {
     // 2. Barracks.
     if (wantBarracks && resources >= BUILDINGS.barracks.cost && obs.tick >= this.nextBuildTry) {
       const spot = this.findBuildSpot(obs, hq, mapMid);
-      if (spot) cmds.push({ type: 'build', buildingType: 'barracks', tx: spot.x, ty: spot.y });
+      if (spot)
+        cmds.push({
+          type: 'build', buildingType: 'barracks', tx: spot.x, ty: spot.y,
+          note: barracks === 0 ? `規則：開局 ${this.style.barracksAt} 秒後蓋第一座兵營` : `規則：資源囤積超過 ${FLOAT_LIMIT}，加蓋兵營`,
+        });
       this.nextBuildTry = obs.tick + 5 * TICK_RATE;
     }
 
@@ -119,7 +137,7 @@ export class ScriptedBot implements Controller {
         .filter((u) => u.order?.type !== 'capture')
         .filter((u) => isIdle(u) || (u.order?.type === 'attackMove' && d(u.order, t) > 5) || u.order?.type === 'move')
         .map((u) => u.id);
-      if (ids.length) cmds.push({ type: 'attackMove', unitIds: ids, x: t.x, y: t.y });
+      if (ids.length) cmds.push({ type: 'attackMove', unitIds: ids, x: t.x, y: t.y, note: `規則：主堡 12 格內出現 ${threats.length} 個敵人，全軍回防` });
       return cmds;
     }
 
@@ -134,7 +152,7 @@ export class ScriptedBot implements Controller {
         .slice(0, Math.max(2, this.style.capturers));
       if (!near.length) continue;
       near.forEach((u) => used.add(u.id));
-      cmds.push({ type: 'capture', unitIds: near.map((u) => u.id), pointId: p.id });
+      cmds.push({ type: 'capture', unitIds: near.map((u) => u.id), pointId: p.id, note: '規則：閒置單位就在未擁有的據點旁，順手佔領' });
     }
 
     // 4b. Planned capture: nearest points we do not fully own, a few at a time.
@@ -156,7 +174,7 @@ export class ScriptedBot implements Controller {
         .slice(0, this.style.capturers - assigned.length);
       if (!free.length) continue;
       free.forEach((u) => used.add(u.id));
-      cmds.push({ type: 'capture', unitIds: free.map((u) => u.id), pointId: p.id });
+      cmds.push({ type: 'capture', unitIds: free.map((u) => u.id), pointId: p.id, note: `規則：佔領離主堡最近、附近沒有敵人的據點（同時最多 ${this.style.captureTargets} 個）` });
       active++;
     }
 
@@ -166,11 +184,11 @@ export class ScriptedBot implements Controller {
     const armySize = mine.filter((u) => u.order?.type !== 'capture').length;
     if (armySize >= this.style.attackAt) {
       const target = this.attackTarget(obs, idle);
-      cmds.push({ type: 'attackMove', unitIds: idle.map((u) => u.id), x: target.x, y: target.y });
+      cmds.push({ type: 'attackMove', unitIds: idle.map((u) => u.id), x: target.x, y: target.y, note: `規則：兵力 ${armySize} ≥ ${this.style.attackAt}，進攻最近的敵方據點，沒有就打主堡` });
     } else {
       const stage = { x: home.x + (mapMid.x - home.x) * 0.25, y: home.y + (mapMid.y - home.y) * 0.25 };
       const far = idle.filter((u) => d(u, stage) > 4).map((u) => u.id);
-      if (far.length) cmds.push({ type: 'move', unitIds: far, x: stage.x, y: stage.y });
+      if (far.length) cmds.push({ type: 'move', unitIds: far, x: stage.x, y: stage.y, note: `規則：兵力 ${armySize} < ${this.style.attackAt}，回集結點等待` });
     }
     return cmds;
   }

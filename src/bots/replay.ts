@@ -1,6 +1,7 @@
 import { applyCommand, createGame, hashState, step, type Command, type GameState, type QueuedCommand } from '../sim/index';
+import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.6.1';
+export const BUILD = '0.7.0';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -19,6 +20,8 @@ export interface ReplayFile {
   tick: number;
   hash: string;
   commands: LoggedCommand[];
+  /** Decision log (reasons and reports) recorded during the game, every side. */
+  notes?: NoteEntry[];
   /** Client context, to restore the same view. */
   pid?: number;
   opponent?: string | null;

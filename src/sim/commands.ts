@@ -22,7 +22,7 @@ import type { EntityId, GameState, PlayerId, Unit } from './types';
  * Every way of controlling the game. Human UI, scripted bots and AI agents
  * all send these; nothing else can change the state.
  */
-export type Command =
+export type CommandBody =
   | { type: 'move'; unitIds: EntityId[]; x: number; y: number }
   | { type: 'attackMove'; unitIds: EntityId[]; x: number; y: number }
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
@@ -39,6 +39,12 @@ export type Command =
   /** Move units into a detachment, or back to the lead (detachmentId null). */
   | { type: 'assignUnits'; unitIds: EntityId[]; detachmentId: EntityId | null }
   | { type: 'disbandDetachment'; detachmentId: EntityId };
+
+/**
+ * A command may carry a short reason. The simulation ignores it; the gateway
+ * records it in the side's decision log (never shown to the opponent).
+ */
+export type Command = CommandBody & { note?: string };
 
 export type RejectReason =
   | 'GAME_OVER'

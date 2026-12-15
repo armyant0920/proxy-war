@@ -51,6 +51,8 @@ export class LocalAgents {
         const o = gw.observe(a.ctrl);
         if (!o.ok) continue;
         for (const command of a.bot.decide(o.obs)) gw.submit(a.ctrl, command);
+        const r = a.bot.report?.(o.obs);
+        if (r) gw.report(a.ctrl, r);
       }
     }
     return gw.drain();
