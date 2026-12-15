@@ -51,9 +51,9 @@
 { "t": "control", "action": "pause" }    // 只有 human：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
 
-據點建設（v0.8 起）：`{ "type": "fortify", "pointId": 3, "outpostType": "tower" | "medic" }`，只能對自己完全佔領、還沒有建築的據點下；拒絕原因 `NOT_YOUR_POINT`、`ALREADY_FORTIFIED`。對有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。
+據點建設（v0.9 起，取代 v0.8 的 `fortify`）：一律用 `build`，`buildingType` 可為 `barracks`、`collector`、`tower`、`medic`。建築中心要在己方據點 7 格內（`ZONE_RADIUS`），或主堡 9 格內（採集點不行）；每個據點一座採集點，第二座回 `COLLECTOR_EXISTS`。對範圍內還有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。
 
-指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`fortify`、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
+指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
 
 ## 伺服器 → 客戶端
 
@@ -78,7 +78,7 @@
 與 `src/sim/observe.ts` 的 `Observation` 相同，但：
 - `vision` 是 base64 的位元組陣列（每格 0 未探索、1 已探索、2 目前可見），列優先，寬度為地圖寬。
 - 不含靜態地圖（在 `welcome.map`）。
-- 據點（`points[]`）多兩個公開欄位：`fortified`（上面有據點建築）、`paying`（建築已完工、有收入）。建築本身（`type` 為 `tower`／`medic`、耐久）跟其他建築一樣受戰爭迷霧限制，據點建築多帶 `pointId`。
+- 據點（`points[]`）多兩個公開欄位：`fortified`（擁有者在範圍內有建築，不能被佔）、`paying`（範圍內的採集點已完工）。建築本身跟其他建築一樣受戰爭迷霧限制；蓋在據點範圍內的建築帶 `pointId`。
 - agent 收到的觀察多一個 `budget`：目前可用的指令數與觀察數。
 
 敵方單位只在可見格上出現，且不含指令、目標；敵方建築在迷霧中只保留最後看到的外形；敵方資源、佇列永遠不給。

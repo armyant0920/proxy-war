@@ -204,7 +204,7 @@ describe('building', () => {
     expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 6, ty: 12 }).ok).toBe(true);
   });
 
-  it('allows placement near our outpost, not near a merely captured point', () => {
+  it('allows placement inside the zone of a point we own', () => {
     const s = testGame();
     s.players[0]!.resources = 10000;
     const cp = s.points[0]!;
@@ -212,8 +212,6 @@ describe('building', () => {
     run(s, 1);
     expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 22, ty: 12 })).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
     own(s, 0, cp);
-    expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 22, ty: 12 })).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
-    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'medic' }).ok).toBe(true);
     expect(cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 22, ty: 12 }).ok).toBe(true);
   });
 

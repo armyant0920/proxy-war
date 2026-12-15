@@ -61,7 +61,6 @@ export function hashState(state: GameState): string {
     num(cp.owner ?? -1);
     num(cp.progressOwner ?? -1);
     num(cp.progress);
-    num(cp.outpostId ?? -1);
   }
   for (const d of state.detachments) {
     num(d.id);

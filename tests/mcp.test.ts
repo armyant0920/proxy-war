@@ -37,7 +37,7 @@ describe('MCP bridge', () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
-        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'fortify', 'get_map', 'get_rules',
+        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules',
         'get_situation', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
@@ -60,8 +60,8 @@ describe('MCP bridge', () => {
       if (!captured) {
         expect(await call('capture', { units: ['G1'], point: 'A' })).toMatch(/^ok: \d+ units capturing A/);
         captured = true;
-      } else if (!fortified && /A \(\d+,\d+\) OURS \| NO OUTPOST/.test(text)) {
-        const r = await call('fortify', { point: 'A', type: 'tower' });
+      } else if (!fortified && /A \(\d+,\d+\) OURS \| EMPTY ZONE/.test(text)) {
+        const r = await call('build', { type: 'collector', point: 'A' });
         if (r.startsWith('ok')) fortified = true;
       } else {
         const target = /Known enemy buildings:\n\s+hq#\d+ at \(([\d.]+),([\d.]+)\)/.exec(text) ?? /enemy start position: \(([\d.]+),([\d.]+)\)/.exec(text);
@@ -78,7 +78,7 @@ describe('MCP bridge', () => {
     const { call } = await setup({});
     await call('get_situation');
     await expect(call('move', { units: ['G9'], x: 5, y: 5 })).rejects.toThrow(/unknown unit reference "G9"/);
-    expect(await call('build', { x: 0, y: 0 })).toMatch(/refused: (BLOCKED|OUT_OF_RANGE|NOT_ENOUGH_RESOURCES|UNEXPLORED)/);
+    expect(await call('build', { type: 'barracks', x: 0, y: 0 })).toMatch(/refused: (BLOCKED|OUT_OF_RANGE|NOT_ENOUGH_RESOURCES|UNEXPLORED)/);
   }, 30_000);
 
   it('in decision-window mode, wait_for_event ends the turn and returns at the next window', async () => {

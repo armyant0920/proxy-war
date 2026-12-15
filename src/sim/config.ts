@@ -6,10 +6,7 @@ export const TICK_RATE = 20; // ticks per second
 export const secs = (s: number): number => Math.round(s * TICK_RATE);
 
 export type UnitType = 'rifleman' | 'assault' | 'heavy';
-export type BuildingType = 'hq' | 'barracks' | 'tower' | 'medic';
-/** Buildings that can only be raised on an owned capture point; they make the point pay. */
-export type OutpostType = 'tower' | 'medic';
-export const OUTPOST_TYPES: OutpostType[] = ['tower', 'medic'];
+export type BuildingType = 'hq' | 'barracks' | 'collector' | 'tower' | 'medic';
 
 export interface UnitDef {
   name: string;
@@ -39,8 +36,8 @@ export interface BuildingDef {
   buildTime: number; // ticks
   produces: UnitType[];
   buildable: boolean; // can players place it with a build order
-  /** Raised on an owned capture point (fortify order); the point pays income only while it stands and is complete. */
-  outpost?: boolean;
+  /** Only inside the zone of a point you own, at most one per point; pays ECONOMY.pointIncomePerSec once complete. */
+  collector?: boolean;
   /** Shoots enemy units on its own (edge-to-edge range, like units). */
   attack?: { damage: number; range: number; cooldown: number };
   /** Heals own units nearby that have been out of combat long enough. */
@@ -73,16 +70,20 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     name: '兵營', hp: 900, w: 3, h: 2, sight: 6, cost: 150, buildTime: secs(20),
     produces: ['rifleman', 'heavy'], buildable: true,
   },
-  // Outposts: 2x2 on the point's center. Tower range equals the heavy's;
-  // heavies take reduced damage from towers (UNITS.heavy.fromTowers).
+  // The only source of point income, and deliberately fragile: worth guarding.
+  collector: {
+    name: '採集點', hp: 400, w: 2, h: 2, sight: 5, cost: 100, buildTime: secs(15),
+    produces: [], buildable: true, collector: true,
+  },
+  // Tower range equals the heavy's; heavies take reduced damage from towers (UNITS.heavy.fromTowers).
   tower: {
     name: '防禦塔', hp: 1200, w: 2, h: 2, sight: 8, cost: 150, buildTime: secs(20),
-    produces: [], buildable: false, outpost: true,
+    produces: [], buildable: true,
     attack: { damage: 20, range: 6.5, cooldown: secs(1) },
   },
   medic: {
     name: '醫療站', hp: 900, w: 2, h: 2, sight: 7, cost: 120, buildTime: secs(20),
-    produces: [], buildable: false, outpost: true,
+    produces: [], buildable: true,
     heal: { radius: 4, perSecond: 8, calmTicks: secs(3) },
   },
 };
@@ -103,6 +104,8 @@ export const CAPTURE = {
 
 /** Buildings must be placed within this distance of an own HQ or owned point. */
 export const BUILD_RADIUS = 9;
+/** Once you own a point you may build anywhere within this distance of its center. */
+export const ZONE_RADIUS = 7;
 
 export const START_UNITS: UnitType[] = ['rifleman', 'rifleman', 'rifleman'];
 

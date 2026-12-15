@@ -79,7 +79,7 @@ export interface Building {
   queue: UnitType[];
   produceProgress: number;
   rally: Vec | null;
-  /** Outposts: the capture point it stands on. */
+  /** The capture point whose zone it was built in (null: built by the HQ). */
   pointId: EntityId | null;
   /** Towers: ticks until it can shoot again, and what it is shooting. */
   cooldown: number;
@@ -94,8 +94,6 @@ export interface CapturePoint {
   /** Player currently holding the progress bar (owner or capturer). */
   progressOwner: PlayerId | null;
   progress: number;
-  /** The outpost standing on the point (tower, medic), if any. */
-  outpostId: EntityId | null;
 }
 
 export interface Player {

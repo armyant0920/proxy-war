@@ -2,17 +2,18 @@ import {
   BUILDINGS,
   BUILD_RADIUS,
   TICK_RATE,
-  UNEXPLORED,
   UNITS,
+  ZONE_RADIUS,
+  type BuildingType,
   type Command,
   type ObsBuilding,
   type Observation,
   type ObsUnit,
-  type OutpostType,
   type UnitType,
   type Vec,
 } from '../sim/index';
 import { REPORT_EVERY_SECONDS, type Controller } from './controller';
+import { findSpot, toward } from './placement';
 
 /**
  * A style is a handful of knobs that change how the same rules play out.
@@ -30,8 +31,8 @@ export interface BotStyle {
   mix: UnitType[];
   /** Game seconds before building a barracks; Infinity = never. */
   barracksAt: number;
-  /** What it builds on the points it takes. */
-  outpost: OutpostType;
+  /** The defence it adds to a point once the collector is up. */
+  defense: 'tower' | 'medic';
 }
 
 export const STYLES: Record<string, BotStyle> = {
@@ -42,7 +43,7 @@ export const STYLES: Record<string, BotStyle> = {
     captureTargets: 2,
     mix: ['rifleman', 'rifleman', 'assault'],
     barracksAt: 45,
-    outpost: 'tower',
+    defense: 'tower',
   },
   rush: {
     name: '速攻',
@@ -51,7 +52,7 @@ export const STYLES: Record<string, BotStyle> = {
     captureTargets: 1,
     mix: ['assault', 'rifleman'],
     barracksAt: Infinity,
-    outpost: 'medic',
+    defense: 'medic',
   },
 };
 
@@ -108,18 +109,31 @@ export class ScriptedBot implements Controller {
     const mapMid = { x: obs.map.width / 2, y: obs.map.height / 2 };
     const used = new Set<number>();
 
-    // 0. Outposts first: a captured point pays nothing until one stands on it.
+    // 0. Points first: a collector makes a point pay; then one defence beside it.
     let resources = obs.resources;
-    const outpost = BUILDINGS[this.style.outpost];
     let saveForOutpost = 0;
-    for (const p of obs.points) {
-      if (p.owner !== me || p.progress < 1 || p.fortified) continue;
-      if (resources < outpost.cost) {
-        saveForOutpost = outpost.cost; // hold production until it can be paid for
+    const enemyHome = obs.map.starts.find((_, i) => i !== me) ?? mapMid;
+    const owned = obs.points.filter((p) => p.owner === me && p.progress >= 1).sort((a, b) => d(a, home) - d(b, home) || a.id - b.id);
+    for (const p of owned) {
+      const inZone = myBuildings.filter((b) => b.pointId === p.id);
+      const hasCollector = inZone.some((b) => b.type === 'collector');
+      const want: BuildingType | null = !hasCollector ? 'collector' : !inZone.some((b) => b.type === this.style.defense) ? this.style.defense : null;
+      if (!want) continue;
+      const cost = BUILDINGS[want].cost;
+      if (resources < cost) {
+        if (want === 'collector') saveForOutpost = cost; // hold production until it can be paid for
         break;
       }
-      cmds.push({ type: 'fortify', pointId: p.id, outpostType: this.style.outpost, note: `規則：據點佔下後立刻蓋${outpost.name}，蓋好才有收入` });
-      resources -= outpost.cost;
+      // Collector on the home side of the point, defence on the enemy side.
+      const aim = want === 'collector' ? toward(p, home, 3) : toward(p, enemyHome, 2);
+      const spot = findSpot(obs, want, p, ZONE_RADIUS - 0.5, aim);
+      if (!spot) continue;
+      cmds.push({
+        type: 'build', buildingType: want, tx: spot.tx, ty: spot.ty,
+        note: want === 'collector' ? '規則：據點佔下後先蓋採集點，才有收入' : `規則：採集點蓋好後，在據點靠敵方那側加一座${BUILDINGS[want].name}`,
+      });
+      resources -= cost;
+      break; // one building per decision; the next one goes up once this shows in the observation
     }
 
     // 1. Production.
@@ -266,30 +280,10 @@ export class ScriptedBot implements Controller {
   }
 
   /** First legal barracks spot near the HQ, leaning toward the map center, with a gap around the HQ. */
-  private findBuildSpot(obs: Observation, hq: ObsBuilding, toward: Vec): Vec | null {
-    const def = BUILDINGS.barracks;
+  private findBuildSpot(obs: Observation, hq: ObsBuilding, to: Vec): Vec | null {
     const home = center(hq);
-    const len = d(home, toward) || 1;
-    const aim = { x: home.x + ((toward.x - home.x) / len) * 5, y: home.y + ((toward.y - home.y) / len) * 5 };
-    const { width, height, terrain } = obs.map;
-    const candidates: { x: number; y: number; score: number }[] = [];
-    for (let ty = Math.floor(home.y - BUILD_RADIUS); ty <= home.y + BUILD_RADIUS; ty++)
-      for (let tx = Math.floor(home.x - BUILD_RADIUS); tx <= home.x + BUILD_RADIUS; tx++) {
-        if (tx < 0 || ty < 0 || tx + def.w > width || ty + def.h > height) continue;
-        const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
-        if (d(c, home) > BUILD_RADIUS) continue;
-        let ok = true;
-        for (let y = ty; y < ty + def.h && ok; y++)
-          for (let x = tx; x < tx + def.w && ok; x++) {
-            const i = y * width + x;
-            if (terrain[i] !== 0 || obs.vision[i] === UNEXPLORED) ok = false;
-          }
-        if (!ok) continue;
-        // Keep one free tile around every building so units can get out.
-        if (obs.buildings.some((b) => tx < b.tx + b.w + 1 && tx + def.w > b.tx - 1 && ty < b.ty + b.h + 1 && ty + def.h > b.ty - 1)) continue;
-        candidates.push({ x: tx, y: ty, score: d(c, aim) });
-      }
-    candidates.sort((a, b) => a.score - b.score || a.y - b.y || a.x - b.x);
-    return candidates[0] ?? null;
+    const spot = findSpot(obs, 'barracks', home, BUILD_RADIUS, toward(home, to, 5));
+    return spot ? { x: spot.tx, y: spot.ty } : null;
   }
+
 }

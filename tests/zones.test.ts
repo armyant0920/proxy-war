@@ -1,28 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, ECONOMY, UNITS, observe, outpostFootprint } from '../src/sim/index';
+import { BUILDINGS, ECONOMY, UNITS, ZONE_RADIUS, observe, type GameState } from '../src/sim/index';
 import { generateMap, mirror } from '../src/sim/map';
 import { addUnit, cmd, own, run, testGame } from './helpers';
 
-function fortified(type: 'tower' | 'medic', pid = 0) {
+/** Let a player see the whole test map, so placement is not blocked by fog. */
+function explore(s: GameState, pid: number): void {
+  s.vision[pid]!.fill(2);
+}
+
+function build(s: GameState, pid: number, type: 'collector' | 'tower' | 'medic' | 'barracks', tx: number, ty: number) {
+  return cmd(s, pid, { type: 'build', buildingType: type, tx, ty });
+}
+
+/** A point owned by `pid` with one building of `type` on its center. */
+function fortified(type: 'tower' | 'medic' | 'collector', pid = 0) {
   const s = testGame();
   s.players[pid]!.resources = 10000;
+  explore(s, pid);
   const cp = s.points[0]!;
   own(s, pid, cp);
-  expect(cmd(s, pid, { type: 'fortify', pointId: cp.id, outpostType: type })).toEqual({ ok: true });
-  const b = s.buildings.find((x) => x.id === cp.outpostId)!;
+  expect(build(s, pid, type, Math.floor(cp.x) - 1, Math.floor(cp.y) - 1)).toEqual({ ok: true });
+  const b = s.buildings[s.buildings.length - 1]!;
   return { s, cp, b };
 }
 
-describe('outposts', () => {
-  it('stand on the point center and pay only once complete', () => {
+describe('point zones', () => {
+  it('pay only through a finished collector in the zone', () => {
     const { s, cp, b } = fortified('tower');
-    expect({ tx: b.tx, ty: b.ty }).toEqual(outpostFootprint(cp));
     expect(b.pointId).toBe(cp.id);
     const r0 = s.players[0]!.resources;
-    run(s, 20);
-    expect(s.players[0]!.resources - r0).toBe(ECONOMY.baseIncomePerSec); // still building
-    run(s, BUILDINGS.tower.buildTime);
-    expect(b.complete).toBe(true);
+    run(s, BUILDINGS.tower.buildTime + 20);
+    expect(s.players[0]!.resources - r0).toBe(ECONOMY.baseIncomePerSec * (BUILDINGS.tower.buildTime / 20 + 1)); // a tower pays nothing
+    expect(build(s, 0, 'collector', Math.floor(cp.x) + 2, Math.floor(cp.y) + 2)).toEqual({ ok: true });
+    run(s, BUILDINGS.collector.buildTime);
     const r1 = s.players[0]!.resources;
     run(s, 20);
     expect(s.players[0]!.resources - r1).toBe(ECONOMY.baseIncomePerSec + ECONOMY.pointIncomePerSec);
@@ -31,28 +41,38 @@ describe('outposts', () => {
     expect(o.paying).toBe(true);
   });
 
-  it('can only be raised on a point you fully own, once, with enough resources', () => {
+  it('collectors: only in a zone you own, one per point; other buildings also by the HQ', () => {
     const s = testGame();
+    s.players[0]!.resources = 10000;
+    explore(s, 0);
     const cp = s.points[0]!;
-    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'tower' })).toEqual({ ok: false, reason: 'NOT_YOUR_POINT' });
+    const tx = Math.floor(cp.x) + 1;
+    const ty = Math.floor(cp.y) + 1;
+    expect(build(s, 0, 'collector', tx, ty)).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
     own(s, 0, cp);
-    s.players[0]!.resources = 10;
-    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'tower' })).toEqual({ ok: false, reason: 'NOT_ENOUGH_RESOURCES' });
-    s.players[0]!.resources = 1000;
-    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'barracks' as 'tower' })).toEqual({ ok: false, reason: 'NOT_BUILDABLE' });
-    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'medic' }).ok).toBe(true);
-    expect(cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'tower' })).toEqual({ ok: false, reason: 'ALREADY_FORTIFIED' });
-    expect(cmd(s, 0, { type: 'build', buildingType: 'tower', tx: 5, ty: 2 })).toEqual({ ok: false, reason: 'NOT_BUILDABLE' });
+    expect(build(s, 0, 'collector', Math.floor(cp.x + ZONE_RADIUS) + 2, ty)).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
+    expect(build(s, 0, 'collector', tx, ty)).toEqual({ ok: true });
+    expect(build(s, 0, 'collector', tx - 4, ty)).toEqual({ ok: false, reason: 'COLLECTOR_EXISTS' });
+    expect(build(s, 0, 'collector', 5, 2)).toEqual({ ok: false, reason: 'OUT_OF_RANGE' }); // by the HQ: no
+    expect(build(s, 0, 'tower', 5, 2)).toEqual({ ok: true }); // by the HQ: fine
+    expect(s.buildings[s.buildings.length - 1]!.pointId).toBeNull();
+    expect(build(s, 0, 'barracks', tx - 5, ty - 4)).toEqual({ ok: true }); // in the zone
+    expect(s.buildings[s.buildings.length - 1]!.pointId).toBe(cp.id);
   });
 
-  it('must be destroyed before the enemy can take the point; then the point is neutral', () => {
+  it('cannot be captured while the owner has buildings there; the last one falling makes it neutral', () => {
     const { s, cp, b } = fortified('medic');
-    const e = addUnit(s, 1, 'rifleman', cp.x + 3, cp.y);
+    expect(build(s, 0, 'collector', Math.floor(cp.x) + 2, Math.floor(cp.y) + 2)).toEqual({ ok: true });
+    const c = s.buildings[s.buildings.length - 1]!;
+    const e = addUnit(s, 1, 'rifleman', cp.x + 3, cp.y - 2);
     expect(cmd(s, 1, { type: 'capture', unitIds: [e.id], pointId: cp.id })).toEqual({ ok: false, reason: 'FORTIFIED' });
-    b.hp = 1;
-    cmd(s, 1, { type: 'attack', unitIds: [e.id], targetId: b.id });
-    run(s, 40, () => cp.outpostId === null);
-    expect(cp.outpostId).toBeNull();
+    c.hp = 0;
+    run(s, 1);
+    expect(cp.owner).toBe(0); // the medic still stands
+    expect(observe(s, 1).points[0]!.paying).toBe(false);
+    expect(cmd(s, 1, { type: 'capture', unitIds: [e.id], pointId: cp.id })).toEqual({ ok: false, reason: 'FORTIFIED' });
+    b.hp = 0;
+    run(s, 1);
     expect(cp.owner).toBeNull();
     expect(cp.progress).toBe(0);
     expect(observe(s, 0).points[0]!.fortified).toBe(false);
@@ -130,34 +150,34 @@ describe('medic station', () => {
   });
 });
 
-describe('map with outposts', () => {
-  it('is 96x64 with 9 whole-number points, point-symmetric, each with room for an outpost', () => {
+describe('map', () => {
+  it('is 96x64 with 9 point-symmetric points, each with open ground around it', () => {
     const m = generateMap(11);
     expect([m.width, m.height]).toEqual([96, 64]);
     expect(m.points.length).toBe(9);
     for (const p of m.points) {
-      expect(Number.isInteger(p.x) && Number.isInteger(p.y)).toBe(true);
       const q = mirror(m, p);
       expect(m.points.some((r) => r.x === q.x && r.y === q.y)).toBe(true);
-      const { tx, ty } = outpostFootprint(p);
-      for (let y = ty; y < ty + 2; y++) for (let x = tx; x < tx + 2; x++) expect(m.terrain[y * m.width + x]).toBe(0);
+      for (let y = Math.floor(p.y) - 2; y < Math.floor(p.y) + 2; y++)
+        for (let x = Math.floor(p.x) - 2; x < Math.floor(p.x) + 2; x++) expect(m.terrain[y * m.width + x]).toBe(0);
     }
   });
 });
 
-describe('capture orders on a point that gets an outpost', () => {
+describe('capture orders on a point that gets a building', () => {
   it('end instead of hanging forever (stalled lead-bot match, M4c)', () => {
     const s = testGame();
     s.players[0]!.resources = 1000;
+    explore(s, 0);
     const cp = s.points[0]!;
     // Units sent to capture while the point is still neutral...
     const late = addUnit(s, 0, 'rifleman', cp.x - 8, cp.y);
     const enemy = addUnit(s, 1, 'rifleman', cp.x + 12, cp.y);
     cmd(s, 0, { type: 'capture', unitIds: [late.id], pointId: cp.id });
     cmd(s, 1, { type: 'capture', unitIds: [enemy.id], pointId: cp.id });
-    // ...and meanwhile the point is taken and fortified.
+    // ...and meanwhile the point is taken and built on.
     own(s, 0, cp);
-    cmd(s, 0, { type: 'fortify', pointId: cp.id, outpostType: 'medic' });
+    expect(build(s, 0, 'collector', Math.floor(cp.x) + 1, Math.floor(cp.y) + 1).ok).toBe(true);
     run(s, 2);
     expect(late.order.type).toBe('idle');
     expect(enemy.order.type).toBe('idle');

@@ -21,7 +21,7 @@ describe('situation briefing', () => {
     expect(text).toContain('enemy start position');
   });
 
-  it('shows outposts on points: ours paying, ours unfortified, the enemy\'s to destroy', () => {
+  it('shows point zones: ours paying, ours empty, the enemy\'s to clear', () => {
     const s = testGame([], [{ x: 10, y: 10 }, { x: 20, y: 10 }, { x: 30, y: 10 }]);
     s.players[0]!.resources = 1000;
     s.players[1]!.resources = 1000;
@@ -31,14 +31,17 @@ describe('situation briefing', () => {
       cp.progressOwner = pid;
       cp.progress = 300;
     }
-    cmd(s, 0, { type: 'fortify', pointId: s.points[0]!.id, outpostType: 'tower' });
-    cmd(s, 1, { type: 'fortify', pointId: s.points[2]!.id, outpostType: 'medic' });
+    s.vision[0]!.fill(2);
+    s.vision[1]!.fill(2);
+    expect(cmd(s, 0, { type: 'build', buildingType: 'collector', tx: 9, ty: 9 }).ok).toBe(true);
+    expect(cmd(s, 0, { type: 'build', buildingType: 'tower', tx: 9, ty: 12 }).ok).toBe(true);
+    expect(cmd(s, 1, { type: 'build', buildingType: 'collector', tx: 29, ty: 9 }).ok).toBe(true);
     run(s, 20 * 21);
     const { text } = briefing(observe(s, 0));
-    expect(text).toMatch(/A \(10,10\) OURS \| tower#\d+ hp 1200\/1200, paying/);
-    expect(text).toMatch(/B \(20,10\) OURS \| NO OUTPOST/);
-    expect(text).toMatch(/C \(30,10\) ENEMY \| outpost, paying — destroy it before you can capture/);
-    expect(rulesText()).toMatch(/OUTPOSTS:/);
+    expect(text).toMatch(/A \(10,10\) OURS \| collector#\d+ hp 400\/400, tower#\d+ hp 1200\/1200 \| paying/);
+    expect(text).toMatch(/B \(20,10\) OURS \| EMPTY ZONE/);
+    expect(text).toMatch(/C \(30,10\) ENEMY \| buildings unseen \| paying — destroy every building/);
+    expect(rulesText()).toMatch(/ZONES:/);
     expect(asciiMap(observe(s, 0))).toContain('T');
   });
 

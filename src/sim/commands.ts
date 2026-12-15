@@ -5,17 +5,17 @@ import {
   DETACHMENT,
   ECONOMY,
   MODES,
-  OUTPOST_TYPES,
   STANCES,
   UNITS,
+  ZONE_RADIUS,
   type BuildingType,
-  type OutpostType,
   type Stance,
   type UnitType,
 } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
+import { zoneBuildings } from './economy';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
@@ -33,8 +33,6 @@ export type CommandBody =
   | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
   | { type: 'cancelProduce'; buildingId: EntityId }
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
-  /** Raise an outpost (tower or medic) on a point you own; the point pays income once it is complete. */
-  | { type: 'fortify'; pointId: EntityId; outpostType: OutpostType }
   | { type: 'setRally'; buildingId: EntityId; x: number; y: number }
   | { type: 'setStance'; unitIds: EntityId[]; stance: Stance }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
@@ -73,8 +71,7 @@ export type RejectReason =
   | 'TOO_MANY_DETACHMENTS'
   | 'SHARE_EXCEEDED'
   | 'NO_DETACHMENT'
-  | 'NOT_YOUR_POINT'
-  | 'ALREADY_FORTIFIED'
+  | 'COLLECTOR_EXISTS'
   | 'FORTIFIED';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
@@ -174,8 +171,8 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const cp = state.points.find((p) => p.id === cmd.pointId);
       if (!cp) return reject('TARGET_INVALID');
       if (cp.owner === pid && cp.progressOwner === pid && cp.progress >= CAPTURE.max) return reject('ALREADY_OWNED');
-      // An enemy outpost must be destroyed first (the point then turns neutral).
-      if (cp.outpostId !== null) return reject('FORTIFIED');
+      // Every enemy building in the zone must be destroyed first (the point then turns neutral).
+      if (cp.owner !== null && cp.owner !== pid && zoneBuildings(state, cp.id, cp.owner).length) return reject('FORTIFIED');
       const spots = formation(state, units, cp.x, cp.y, CAPTURE.radius - 0.6);
       units.forEach((u, i) => {
         const s = spots[i]!;
@@ -226,23 +223,8 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const r = canPlaceBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty);
       if (!r.ok) return r;
       player.resources -= def.cost;
-      createBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty, false);
-      return { ok: true };
-    }
-    case 'fortify': {
-      const cp = state.points.find((p) => p.id === cmd.pointId);
-      if (!cp) return reject('TARGET_INVALID');
-      if (!OUTPOST_TYPES.includes(cmd.outpostType)) return reject('NOT_BUILDABLE');
-      if (cp.outpostId !== null) return reject('ALREADY_FORTIFIED');
-      if (cp.owner !== pid || cp.progressOwner !== pid || cp.progress < CAPTURE.max) return reject('NOT_YOUR_POINT');
-      const def = BUILDINGS[cmd.outpostType];
-      if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
-      const { tx, ty } = outpostFootprint(cp);
-      if (!footprintFree(state, tx, ty, def.w, def.h)) return reject('BLOCKED');
-      player.resources -= def.cost;
-      const b = createBuilding(state, pid, cmd.outpostType, tx, ty, false);
-      b.pointId = cp.id;
-      cp.outpostId = b.id;
+      const b = createBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty, false);
+      b.pointId = r.zone ?? null;
       return { ok: true };
     }
     case 'setStance': {
@@ -310,14 +292,10 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
   }
 }
 
-/** Top-left tile of the 2x2 outpost standing on a point's center. */
-export function outpostFootprint(cp: { x: number; y: number }): { tx: number; ty: number } {
-  return { tx: Math.floor(cp.x) - 1, ty: Math.floor(cp.y) - 1 };
-}
-
 /**
  * Placement rules (also used by the client to draw the placement ghost):
- * on the map, free footprint, fully explored, and near an own HQ or one of our outposts.
+ * on the map, free footprint, fully explored, and inside the zone of a point we own
+ * (ZONE_RADIUS) or near our HQ (BUILD_RADIUS). Collectors: zone only, one per point.
  */
 export function canPlaceBuilding(
   state: GameState,
@@ -325,7 +303,7 @@ export function canPlaceBuilding(
   type: BuildingType,
   tx: number,
   ty: number,
-): CommandResult {
+): CommandResult & { zone?: EntityId } {
   const def = BUILDINGS[type];
   if (tx < 0 || ty < 0 || tx + def.w > state.map.width || ty + def.h > state.map.height) return reject('BLOCKED');
   const vis = state.vision[pid]!;
@@ -333,11 +311,16 @@ export function canPlaceBuilding(
     for (let x = tx; x < tx + def.w; x++) if (vis[y * state.map.width + x] === UNEXPLORED) return reject('UNEXPLORED');
   if (!footprintFree(state, tx, ty, def.w, def.h)) return reject('BLOCKED');
   const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
-  const anchors = [
-    ...state.buildings.filter((b) => b.owner === pid && b.hp > 0 && b.type === 'hq').map(buildingCenter),
-    // Only points with an outpost of ours count: a point that is merely claimed does nothing.
-    ...state.points.filter((p) => p.owner === pid && p.outpostId !== null),
-  ];
-  if (!anchors.some((a) => dist(a.x, a.y, c.x, c.y) <= BUILD_RADIUS)) return reject('OUT_OF_RANGE');
-  return { ok: true };
+  // The zone of a point we own (nearest first; ties by id).
+  const zone = state.points
+    .filter((p) => p.owner === pid && dist(p.x, p.y, c.x, c.y) <= ZONE_RADIUS)
+    .sort((a, b) => dist(a.x, a.y, c.x, c.y) - dist(b.x, b.y, c.x, c.y) || a.id - b.id)[0];
+  if (def.collector) {
+    if (!zone) return reject('OUT_OF_RANGE');
+    if (zoneBuildings(state, zone.id, pid).some((b) => BUILDINGS[b.type].collector)) return reject('COLLECTOR_EXISTS');
+    return { ok: true, zone: zone.id };
+  }
+  if (zone) return { ok: true, zone: zone.id };
+  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && b.type === 'hq' && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= BUILD_RADIUS);
+  return nearHq ? { ok: true } : reject('OUT_OF_RANGE');
 }

@@ -8,6 +8,7 @@ import {
   BUILDINGS,
   BUDGETS,
   BUILD_RADIUS,
+  ZONE_RADIUS,
   CAPTURE,
   ECONOMY,
   TICK_RATE,
@@ -126,18 +127,21 @@ export function briefing(
     );
   if (obs.over) lines.push(`GAME OVER — ${obs.winner === me ? 'YOU WON' : obs.winner === null ? 'draw' : 'you lost'}`);
 
-  lines.push('', `Capture points (+${ECONOMY.pointIncomePerSec}/s each, only with a finished outpost on it):`);
+  lines.push('', `Capture points (+${ECONOMY.pointIncomePerSec}/s each, only with a finished collector in its zone; zone radius ${ZONE_RADIUS}):`);
   obs.points.forEach((p, i) => {
     const owner = p.owner === null ? 'neutral' : p.owner === me ? 'OURS' : 'ENEMY';
     const prog = p.progress > 0 && p.progress < 1 && p.progressOwner !== null ? ` (${p.progressOwner === me ? 'we are' : 'enemy is'} at ${Math.floor(p.progress * 100)}%)` : '';
-    const ob = obs.buildings.find((b) => b.pointId === p.id || (b.owner === p.owner && BUILDINGS[b.type].outpost && b.tx === Math.floor(p.x) - 1 && b.ty === Math.floor(p.y) - 1));
+    // Buildings we know of in its zone (ours always; the enemy's as seen or last seen).
+    const known = obs.buildings.filter((b) => b.pointId === p.id && b.owner === p.owner);
+    const list = known
+      .map((b) => `${b.type}#${b.id}${b.visible ? ` hp ${Math.ceil(b.hp ?? 0)}/${BUILDINGS[b.type].hp}` : ' (last seen)'}${b.complete === false ? ' building' : ''}`)
+      .join(', ');
     let fort = '';
     if (p.fortified) {
-      const kind = ob ? `${ob.type}#${ob.id}` : 'outpost';
-      const hp = ob?.visible ? ` hp ${Math.ceil(ob.hp ?? 0)}/${BUILDINGS[ob.type].hp}` : '';
-      fort = ` | ${kind}${hp}${p.paying ? ', paying' : ', under construction'}`;
-      if (p.owner !== me) fort += ' — destroy it before you can capture';
-    } else if (p.owner === me && p.progress >= 1) fort = ' | NO OUTPOST: pays nothing until you fortify it';
+      fort = ` | ${list || 'buildings unseen'} | ${p.paying ? 'paying' : 'NOT paying'}`;
+      if (p.owner !== me) fort += ' — destroy every building in the zone before you can capture';
+      else if (!p.paying && !known.some((b) => b.type === 'collector')) fort += ': build a collector';
+    } else if (p.owner === me && p.progress >= 1) fort = ' | EMPTY ZONE: pays nothing until you build a collector';
     lines.push(`  ${pointLabel(i)} ${xy(p.x, p.y)} ${owner}${prog}${fort}`);
   });
 
@@ -256,7 +260,7 @@ export function asciiMap(obs: Observation): string {
     grid.push(row);
   }
   for (const b of obs.buildings) {
-    const ch = b.type === 'hq' ? 'H' : b.type === 'barracks' ? 'B' : b.type === 'tower' ? 'T' : 'M';
+    const ch = ({ hq: 'H', barracks: 'B', collector: 'C', tower: 'T', medic: 'M' } as const)[b.type];
     for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) grid[y]![x] = b.owner === me ? ch : ch.toLowerCase();
   }
   obs.points.forEach((p, i) => (grid[Math.floor(p.y)]![Math.floor(p.x)] = pointLabel(i)));
@@ -264,7 +268,7 @@ export function asciiMap(obs: Observation): string {
   const body = grid.map((r, y) => `${String(y).padStart(3)} ${r.join('')}`).join('\n');
   return [
     `Map ${width}x${height} tiles. x grows right (0..${width - 1}), y grows down (0..${height - 1}). Ruler shows tens of x.`,
-    `Legend: . ground  # rock (impassable)  ? unexplored  H/B/T/M your HQ/barracks/tower/medic  lowercase = enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points`,
+    `Legend: . ground  # rock (impassable)  ? unexplored  H/B/C/T/M your HQ/barracks/collector/tower/medic  lowercase = enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points`,
     ruler,
     body,
   ].join('\n');
@@ -284,9 +288,9 @@ export function rulesText(): string {
       if (d.produces.length) s += `, produces ${d.produces.join('/')}`;
       if (d.attack) s += `, shoots enemy units: damage ${d.attack.damage} every ${d.attack.cooldown / TICK_RATE}s, range ${d.attack.range}, sight ${d.sight}`;
       if (d.heal) s += `, heals own units within ${d.heal.radius} by ${d.heal.perSecond} hp/s once they have been out of combat ${d.heal.calmTicks / TICK_RATE}s, sight ${d.sight}`;
-      if (d.buildable || d.outpost) s += `, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s`;
-      if (d.outpost) s += ' (outpost: fortify a point you own)';
-      else if (!d.buildable) s += ' (start building)';
+      if (d.collector) s += `, +${ECONOMY.pointIncomePerSec}/s for its point (one per point, only in an owned zone)`;
+      if (d.buildable) s += `, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s`;
+      else s += ' (start building)';
       return s;
     })
     .join('\n');
@@ -294,11 +298,11 @@ export function rulesText(): string {
   return `proxy-war — real-time strategy, you command one side against an opponent.
 WIN: destroy the enemy hq. LOSE: your hq is destroyed.
 MAP: tile grid, x right, y down; positions are tile coordinates (decimals allowed). Fog of war: you only see near your units/buildings.
-ECONOMY: no workers. Income = ${ECONOMY.baseIncomePerSec}/s base + ${ECONOMY.pointIncomePerSec}/s per capture point you own WITH A FINISHED OUTPOST on it. Pop cap ${ECONOMY.popCap}.
+ECONOMY: no workers. Income = ${ECONOMY.baseIncomePerSec}/s base + ${ECONOMY.pointIncomePerSec}/s per capture point you own WITH A FINISHED COLLECTOR in its zone. Pop cap ${ECONOMY.popCap}.
 CAPTURE: explicit order only. Units with a capture order walk into the point's circle (radius ${CAPTURE.radius}), stand still and capture (more units = faster, up to ${CAPTURE.maxRatePerTick}). Any enemy unit inside the circle freezes progress. An enemy point must first be drained to neutral. Capturing units fight back but stay at the point.
-OUTPOSTS: a captured point pays nothing by itself. Fortify it (one outpost per point, on its center, no builder): tower = shoots enemy units; medic = heals your units nearby once they are out of combat. While an outpost stands nobody can capture the point; destroying it turns the point neutral. Heavies take reduced damage from towers; assaults hit buildings harder (see UNITS).
+ZONES: once you own a point you may build anywhere within ${ZONE_RADIUS} of its center (no builder): collector = the point's income (one per point, fragile), tower = shoots enemy units, medic = heals your units nearby once they are out of combat, barracks. While you have any building in the zone nobody can capture the point; when your last one there falls, the point turns neutral. Heavies take reduced damage from towers; assaults hit buildings harder (see UNITS).
 ORDERS: move ignores enemies (use it to retreat or reposition). attack_move fights anything on the way. attack targets one visible entity. Idle units defend themselves nearby.
-BUILD: barracks must be placed on explored, free ground within ${BUILD_RADIUS} tiles of your hq or one of your outposts. No builder needed.
+BUILD: on explored, free ground, inside the zone of a point you own or within ${BUILD_RADIUS} tiles of your hq (collectors: zone only). No builder needed. The build tool can pick a spot in a point's zone for you.
 UNITS:
 ${u}
 BUILDINGS:

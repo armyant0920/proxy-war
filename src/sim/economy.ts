@@ -2,7 +2,7 @@ import { BUILDINGS, CAPTURE, ECONOMY, TICK_RATE, UNITS } from './config';
 import { createUnit, spawnPointFor } from './entities';
 import { dist } from './geometry';
 import { nearestWalkable } from './map';
-import type { GameState, PlayerId, Unit } from './types';
+import type { Building, EntityId, GameState, PlayerId, Unit } from './types';
 
 export function updateConstruction(state: GameState): void {
   for (const b of state.buildings) {
@@ -32,13 +32,17 @@ export function updateProduction(state: GameState): void {
   }
 }
 
-/** Points that pay: owned and with a finished outpost of ours standing on them. */
+/** Living buildings a player has in a point's zone (in id order). */
+export function zoneBuildings(state: GameState, pointId: EntityId, pid?: PlayerId): Building[] {
+  return state.buildings.filter((b) => b.pointId === pointId && b.hp > 0 && (pid === undefined || b.owner === pid));
+}
+
+/** Points that pay: owned, with a finished collector of ours in the zone. */
 export function payingPoints(state: GameState, pid: PlayerId): number {
   let n = 0;
   for (const p of state.points) {
-    if (p.owner !== pid || p.outpostId === null) continue;
-    const b = state.buildings.find((x) => x.id === p.outpostId);
-    if (b && b.hp > 0 && b.complete && b.owner === pid) n++;
+    if (p.owner !== pid) continue;
+    if (zoneBuildings(state, p.id, pid).some((b) => b.complete && BUILDINGS[b.type].collector)) n++;
   }
   return n;
 }
@@ -62,10 +66,10 @@ export function updateIncome(state: GameState): void {
  */
 export function updateCapture(state: GameState): void {
   for (const cp of state.points) {
-    // A point with an outpost cannot be taken: the outpost must be destroyed first.
-    // Capture orders on it (given before the outpost went up) end: those units
-    // go idle where they are and defend themselves (enemies attack the outpost).
-    if (cp.outpostId !== null) {
+    // While the owner has buildings in the zone the point cannot be taken: they
+    // must all be destroyed first. Capture orders on it (given before the first
+    // one went up) end: those units go idle and defend themselves.
+    if (cp.owner !== null && zoneBuildings(state, cp.id, cp.owner).length) {
       for (const u of state.units)
         if (u.hp > 0 && u.order.type === 'capture' && u.order.pointId === cp.id) {
           u.order = { type: 'idle' };
