@@ -142,6 +142,8 @@ export interface Content {
   buildRadius: number;
   /** ...or anywhere within this distance of a point you own. */
   zoneRadius: number;
+  /** Your units inside the zone of a point you own slowly heal once out of combat (none if absent). */
+  pointHeal?: { perSecond: number; calm: number }; // calm: ticks (seconds in the source)
   startUnits: UnitType[];
   units: Record<UnitType, UnitDef>;
   buildings: Record<BuildingType, BuildingDef>;
@@ -170,6 +172,7 @@ export interface ContentSource {
   capture: { radius: number; oneUnitSeconds: number; maxUnits: number };
   buildRadius: number;
   zoneRadius: number;
+  pointHeal?: { perSecond: number; calm: number };
   startUnits: UnitType[];
   units: Record<string, UnitDef>;
   buildings: Record<string, BuildingDef>;

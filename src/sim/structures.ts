@@ -11,13 +11,32 @@ function reach(b: Building, u: Unit): number {
   return distToRect(u.x, u.y, b) - u.radius;
 }
 
-/** Towers shoot, medic stations heal. Buildings in id order; only complete ones act. */
+/** Towers shoot, healing buildings heal (content may define them). Buildings in id order; only complete ones act. */
 export function updateStructures(state: GameState): void {
   for (const b of state.buildings) {
     if (b.hp <= 0 || !b.complete) continue;
     const def = buildingDef(state, b.type);
     if (def.attack) tower(state, b, def.attack);
     if (def.heal) heal(state, b, def.heal);
+  }
+  pointHeal(state);
+}
+
+/**
+ * Inside the zone of a point you own, your units slowly heal once they have
+ * been out of combat for a while. Once per unit per tick, however many zones overlap.
+ */
+function pointHeal(state: GameState): void {
+  const ph = state.content.pointHeal;
+  if (!ph || ph.perSecond <= 0) return;
+  const amount = ph.perSecond / TICK_RATE;
+  const r2 = state.content.zoneRadius * state.content.zoneRadius;
+  for (const u of state.units) {
+    if (u.hp <= 0 || state.tick - u.lastCombat < ph.calm) continue;
+    const max = maxHp(state, u);
+    if (u.hp >= max) continue;
+    const inZone = state.points.some((p) => p.owner === u.owner && (u.x - p.x) * (u.x - p.x) + (u.y - p.y) * (u.y - p.y) <= r2);
+    if (inZone) u.hp = Math.min(max, u.hp + amount);
   }
 }
 

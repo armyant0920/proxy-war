@@ -479,7 +479,7 @@ export function createMcpServer(link: GameLink): McpServer {
       {
         description:
           'Build a structure (no builder needed). Where: give point (a letter) to build inside the zone of a point you own (a free spot is picked for you: a collector on your side of the point, defences on the enemy side), or x,y for the top-left tile (inside an owned point\'s zone, or near your hq; collectors only in a zone). ' +
-          'type is a building id from get_rules (default content: collector = the ONLY way a point pays, one per point, fragile; tower = shoots enemies; medic = heals units out of combat; barracks = produces units). ' +
+          'type is a building id from get_rules (default content: collector = the ONLY way a point pays, one per point, fragile; tower = shoots enemies; barracks = produces units). ' +
           'While you have any building in a point\'s zone the enemy cannot capture it; when the last one falls the point turns neutral. Costs one order.',
         inputSchema: {
           type: z.string().describe('Building id, e.g. "collector"'),

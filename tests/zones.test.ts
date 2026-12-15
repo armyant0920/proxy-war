@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { observe, type GameState } from '../src/sim/index';
+import { compileContent, createGame, DEFAULT_SOURCE, observe, type GameState } from '../src/sim/index';
 import { BUILDINGS, ECONOMY, UNITS, ZONE_RADIUS } from './defaults';
 import { generateMap, mirror } from '../src/sim/map';
 import { addUnit, cmd, own, run, testGame } from './helpers';
@@ -9,13 +9,12 @@ function explore(s: GameState, pid: number): void {
   s.vision[pid]!.fill(2);
 }
 
-function build(s: GameState, pid: number, type: 'collector' | 'tower' | 'medic' | 'barracks', tx: number, ty: number) {
+function build(s: GameState, pid: number, type: 'collector' | 'tower' | 'barracks', tx: number, ty: number) {
   return cmd(s, pid, { type: 'build', buildingType: type, tx, ty });
 }
 
 /** A point owned by `pid` with one building of `type` on its center. */
-function fortified(type: 'tower' | 'medic' | 'collector', pid = 0) {
-  const s = testGame();
+function fortified(type: 'tower' | 'barracks' | 'collector', pid = 0, s = testGame()) {
   s.players[pid]!.resources = 10000;
   explore(s, pid);
   const cp = s.points[0]!;
@@ -62,14 +61,14 @@ describe('point zones', () => {
   });
 
   it('cannot be captured while the owner has buildings there; the last one falling makes it neutral', () => {
-    const { s, cp, b } = fortified('medic');
+    const { s, cp, b } = fortified('barracks');
     expect(build(s, 0, 'collector', Math.floor(cp.x) + 2, Math.floor(cp.y) + 2)).toEqual({ ok: true });
     const c = s.buildings[s.buildings.length - 1]!;
     const e = addUnit(s, 1, 'rifleman', cp.x + 3, cp.y - 2);
     expect(cmd(s, 1, { type: 'capture', unitIds: [e.id], pointId: cp.id })).toEqual({ ok: false, reason: 'FORTIFIED' });
     c.hp = 0;
     run(s, 1);
-    expect(cp.owner).toBe(0); // the medic still stands
+    expect(cp.owner).toBe(0); // the barracks still stands
     expect(observe(s, 1).points[0]!.paying).toBe(false);
     expect(cmd(s, 1, { type: 'capture', unitIds: [e.id], pointId: cp.id })).toEqual({ ok: false, reason: 'FORTIFIED' });
     b.hp = 0;
@@ -107,9 +106,9 @@ describe('tower', () => {
   });
 
   it('assaults hit buildings harder', () => {
-    const { s, b } = fortified('medic');
-    run(s, BUILDINGS.medic.buildTime);
-    const a = addUnit(s, 1, 'assault', b.tx + 2.4, b.ty + 1);
+    const { s, b } = fortified('barracks');
+    run(s, BUILDINGS.barracks.buildTime);
+    const a = addUnit(s, 1, 'assault', b.tx + b.w + 0.4, b.ty + 1);
     run(s, 1);
     const hp0 = b.hp;
     cmd(s, 1, { type: 'attack', unitIds: [a.id], targetId: b.id });
@@ -129,25 +128,52 @@ describe('tower', () => {
   });
 });
 
-describe('medic station', () => {
-  it('heals own units nearby that are out of combat, not those still fighting', () => {
-    const { s, b } = fortified('medic');
-    run(s, BUILDINGS.medic.buildTime);
-    const calm = addUnit(s, 0, 'rifleman', b.tx - 1, b.ty + 1);
+describe('point healing', () => {
+  const PH = () => DEFAULT_SOURCE.pointHeal!;
+  it('heals own units in the zone of an owned point once out of combat; not outside, not the enemy', () => {
+    const { s, cp } = fortified('tower');
+    const calm = addUnit(s, 0, 'rifleman', cp.x - 3, cp.y + 1);
     calm.hp = 50;
-    const far = addUnit(s, 0, 'rifleman', b.tx - 8, b.ty + 1);
+    const far = addUnit(s, 0, 'rifleman', cp.x - ZONE_RADIUS - 2, cp.y);
     far.hp = 50;
     run(s, 20 * 2);
-    expect(calm.hp).toBeCloseTo(50 + 2 * BUILDINGS.medic.heal!.perSecond, 5);
+    expect(calm.hp).toBeCloseTo(50 + 2 * PH().perSecond, 5);
     expect(far.hp).toBe(50);
-    // A unit hit a moment ago waits the calm time before healing starts.
-    const hurt = addUnit(s, 0, 'rifleman', b.tx + 3, b.ty + 1);
+    // A unit hit a moment ago waits the calm time first.
+    const hurt = addUnit(s, 0, 'rifleman', cp.x - 2, cp.y - 2);
     hurt.hp = 50;
     hurt.lastCombat = s.tick;
-    run(s, BUILDINGS.medic.heal!.calm - 2);
+    run(s, PH().calm * 20 - 2);
     expect(hurt.hp).toBe(50);
     run(s, 20);
     expect(hurt.hp).toBeGreaterThan(50);
+  });
+
+  it('heals only the owner\'s units', () => {
+    const { s, cp } = fortified('collector'); // owned, and nothing shoots the visitor
+    const enemy = addUnit(s, 1, 'rifleman', cp.x + 2, cp.y);
+    enemy.hp = 50;
+    run(s, 20 * 5);
+    expect(cp.owner).toBe(0);
+    expect(enemy.hp).toBe(50);
+  });
+
+  it('a neutral point heals nobody, and content without pointHeal has none', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const u = addUnit(s, 0, 'rifleman', cp.x, cp.y);
+    u.hp = 50;
+    run(s, 20 * 5);
+    expect(u.hp).toBe(50);
+    const src = JSON.parse(JSON.stringify(DEFAULT_SOURCE));
+    delete src.pointHeal;
+    const g = createGame({ seed: 4, content: compileContent(src), heroes: false });
+    const p = g.points[0]!;
+    own(g, 0, p);
+    const v = addUnit(g, 0, 'rifleman', p.x, p.y);
+    v.hp = 50;
+    run(g, 20 * 5);
+    expect(v.hp).toBe(50);
   });
 });
 

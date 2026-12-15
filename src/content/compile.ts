@@ -72,6 +72,13 @@ export function validateContent(src: unknown): ContentError[] {
   }
   num('buildRadius', s.buildRadius, 0, 100);
   num('zoneRadius', s.zoneRadius, 0, 100);
+  if (s.pointHeal !== undefined) {
+    if (!isObj(s.pointHeal)) err('pointHeal', 'must be an object');
+    else {
+      num('pointHeal.perSecond', s.pointHeal.perSecond, 0, 1000);
+      num('pointHeal.calm', s.pointHeal.calm, 0, 600);
+    }
+  }
 
   const units = table('units');
   const buildings = table('buildings');
@@ -266,6 +273,7 @@ export function compileContent(src: ContentSource): Content {
     capture: { radius: src.capture.radius, max: ticks(src.capture.oneUnitSeconds), maxRatePerTick: src.capture.maxUnits },
     buildRadius: src.buildRadius,
     zoneRadius: src.zoneRadius,
+    ...(src.pointHeal ? { pointHeal: { perSecond: src.pointHeal.perSecond, calm: ticks(src.pointHeal.calm) } } : {}),
     startUnits: [...src.startUnits],
     units,
     buildings,

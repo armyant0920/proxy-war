@@ -19,7 +19,7 @@ import { Camera, playerColor, SELECT_COLOR } from './view';
 // you see touching really is touching.
 
 export interface Effect {
-  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke';
+  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal';
   r?: number;
   x1: number;
   y1: number;
@@ -134,6 +134,7 @@ export class Renderer {
   private face = new Map<number, number>();
   private fired = new Map<number, { at: number; x: number; y: number }>();
   private hit = new Map<number, number>();
+  private healedAt = new Map<number, number>();
   private decals: { x: number; y: number; r: number }[] = [];
   /** Average render time (ms), for the debug panel and the performance check. */
   frameMs = 0;
@@ -155,7 +156,7 @@ export class Renderer {
   /** Clear everything tied to the previous game (new game, replay start). */
   reset(): void {
     this.effects = [];
-    this.face.clear(); this.fired.clear(); this.hit.clear();
+    this.face.clear(); this.fired.clear(); this.hit.clear(); this.healedAt.clear();
     this.decals = [];
   }
 
@@ -174,7 +175,17 @@ export class Renderer {
       this.fired.set(e.shooterId, { at: now, x: e.x2, y: e.y2 });
       this.hit.set(e.targetId, now);
     }
-    if (prev) this.deaths(prev, obs, now);
+    if (prev) {
+      this.deaths(prev, obs, now);
+      // Healing is not an event; show it where a unit's hp went up.
+      const before = new Map(prev.units.map((u) => [u.id, u.hp]));
+      for (const u of obs.units) {
+        const h0 = before.get(u.id);
+        if (h0 === undefined || u.hp <= h0 || now - (this.healedAt.get(u.id) ?? -1e9) < 700) continue;
+        this.healedAt.set(u.id, now);
+        this.effects.push({ kind: 'heal', x1: u.x + ((u.id * 37) % 7 - 3) * 0.06, y1: u.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 900 });
+      }
+    }
     if (this.decals.length > 60) this.decals.splice(0, this.decals.length - 60);
   }
 
@@ -727,6 +738,12 @@ export class Renderer {
           ctx.fillStyle = (e.seed ?? 0) < 0.5 ? '#3c352c' : '#7d705c';
           const q = Math.max(1.5, z * 0.11);
           ctx.fillRect(sp.x - q / 2, sp.y - q / 2, q, q);
+          break;
+        }
+        case 'heal': {
+          const q = Math.max(2, z * 0.11), yy = p1.y - z * (0.5 + a * 0.7);
+          ctx.globalAlpha = k; ctx.fillStyle = C.heal;
+          ctx.fillRect(p1.x - q * 1.5, yy - q / 2, q * 3, q); ctx.fillRect(p1.x - q / 2, yy - q * 1.5, q, q * 3);
           break;
         }
         case 'smoke':

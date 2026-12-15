@@ -247,6 +247,28 @@
           "minimum": 0
         }
       }
+    },
+    "pointHeal": {
+      "type": "object",
+      "required": [
+        "perSecond",
+        "calm"
+      ],
+      "description": "佔領的據點範圍內，己方單位離開戰鬥一段時間後緩慢回血；沒有這欄就不回血",
+      "properties": {
+        "perSecond": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "每秒回血量"
+        },
+        "calm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "多久沒受傷才開始回血（秒）"
+        }
+      }
     }
   },
   "definitions": {

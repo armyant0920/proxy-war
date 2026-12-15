@@ -592,9 +592,6 @@ class App {
       case 't':
         this.beginBuild('tower');
         break;
-      case 'm':
-        this.beginBuild('medic');
-        break;
       case 'q':
       case 'w': {
         const b = this.selectedBuilding();
@@ -982,7 +979,7 @@ class App {
           .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
           .join('')}</div>`
       : '';
-    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點後在範圍內蓋採集點（C）才有收入，再用防禦塔（T）、醫療站（M）保護它；摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
+    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點後在範圍內蓋採集點（C）才有收入，再用防禦塔（T）保護它；己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
       <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
   }
 
@@ -1041,9 +1038,9 @@ class App {
     for (const [t, key, tip] of [
       ['collector', 'C', '據點唯一的收入來源，每個據點一座，只能蓋在己方據點範圍內'],
       ['tower', 'T', '自動攻擊射程內的敵人；重裝兵受到的傷害只有 40%'],
-      ['medic', 'M', '治療附近離開戰鬥 3 秒以上的己方單位'],
       ['barracks', 'B', '生產步槍兵、重裝兵'],
     ] as const) {
+      if (!Object.hasOwn(o.content.buildings, t)) continue;
       const d = buildingDef(this.obs, t);
       const able = o.resources >= d.cost && (t !== 'collector' || ownsPoint);
       parts.push(`<button data-action="build" data-t="${t}" title="${tip}" class="${this.mode.kind === 'build' && this.mode.type === t ? 'on' : ''}" ${able ? '' : 'disabled'}>

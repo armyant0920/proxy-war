@@ -18,6 +18,10 @@
   },
   "buildRadius": 9,
   "zoneRadius": 7,
+  "pointHeal": {
+    "perSecond": 3,
+    "calm": 3
+  },
   "startUnits": [
     "rifleman",
     "rifleman",
@@ -150,22 +154,6 @@
         "damage": 20,
         "range": 6.5,
         "cooldown": 1
-      }
-    },
-    "medic": {
-      "name": "醫療站",
-      "hp": 900,
-      "w": 2,
-      "h": 2,
-      "sight": 7,
-      "cost": 120,
-      "buildTime": 20,
-      "produces": [],
-      "buildable": true,
-      "heal": {
-        "radius": 4,
-        "perSecond": 8,
-        "calm": 3
       }
     }
   },

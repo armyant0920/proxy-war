@@ -279,7 +279,7 @@ function heroLines(obs: Observation): string[] {
   return out;
 }
 
-const MAP_GLYPH: Record<string, string> = { barracks: 'B', collector: 'C', tower: 'T', medic: 'M' };
+const MAP_GLYPH: Record<string, string> = { barracks: 'B', collector: 'C', tower: 'T' };
 
 /** ASCII map from this player's point of view. */
 export function asciiMap(obs: Observation): string {
@@ -303,7 +303,7 @@ export function asciiMap(obs: Observation): string {
   const body = grid.map((r, y) => `${String(y).padStart(3)} ${r.join('')}`).join('\n');
   return [
     `Map ${width}x${height} tiles. x grows right (0..${width - 1}), y grows down (0..${height - 1}). Ruler shows tens of x.`,
-    `Legend: . ground  # rock (impassable)  ? unexplored  H/B/C/T/M your HQ/barracks/collector/tower/medic  lowercase = enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points`,
+    `Legend: . ground  # rock (impassable)  ? unexplored  H/B/C/T your HQ/barracks/collector/tower (other buildings: first letter)  lowercase = enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points`,
     ruler,
     body,
   ].join('\n');
@@ -356,7 +356,7 @@ WIN: destroy the enemy hq. LOSE: your hq is destroyed.
 MAP: tile grid, x right, y down; positions are tile coordinates (decimals allowed). Fog of war: you only see near your units/buildings.
 ECONOMY: no workers. Income = ${ECONOMY.baseIncomePerSec}/s base + ${ECONOMY.pointIncomePerSec}/s per capture point you own WITH A FINISHED COLLECTOR in its zone. Pop cap ${ECONOMY.popCap}.
 CAPTURE: explicit order only. Units with a capture order walk into the point's circle (radius ${CAPTURE.radius}), stand still and capture (more units = faster, up to ${CAPTURE.maxRatePerTick}). Any enemy unit inside the circle freezes progress. An enemy point must first be drained to neutral. Capturing units fight back but stay at the point.
-ZONES: once you own a point you may build anywhere within ${ZONE_RADIUS} of its center (no builder): collector = the point's income (one per point, fragile), tower = shoots enemy units, medic = heals your units nearby once they are out of combat, barracks. While you have any building in the zone nobody can capture the point; when your last one there falls, the point turns neutral. Heavies take reduced damage from towers; assaults hit buildings harder (see UNITS).
+ZONES: once you own a point you may build anywhere within ${ZONE_RADIUS} of its center (no builder): collector = the point's income (one per point, fragile), tower = shoots enemy units, barracks.${C.pointHeal ? ` Your units inside the zone of a point you own heal ${C.pointHeal.perSecond} hp/s once out of combat for ${C.pointHeal.calm / TICK_RATE}s — fall back to a point to recover.` : ''} While you have any building in the zone nobody can capture the point; when your last one there falls, the point turns neutral. Heavies take reduced damage from towers; assaults hit buildings harder (see UNITS).
 ORDERS: move ignores enemies (use it to retreat or reposition). attack_move fights anything on the way. attack targets one visible entity. Idle units defend themselves nearby.
 BUILD: on explored, free ground, inside the zone of a point you own or within ${BUILD_RADIUS} tiles of your hq (collectors: zone only). No builder needed. The build tool can pick a spot in a point's zone for you.
 UNITS:
