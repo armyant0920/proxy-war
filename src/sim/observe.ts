@@ -1,4 +1,4 @@
-import { BUILDINGS, CAPTURE, ECONOMY, UNITS, type BuildingType, type UnitType } from './config';
+import { BUILDINGS, CAPTURE, ECONOMY, UNITS, type BuildingType, type Stance, type UnitType } from './config';
 import { incomePerSecond } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
@@ -15,6 +15,16 @@ export interface ObsUnit {
   /** Own units only. */
   order?: Order;
   targetId?: EntityId | null;
+  stance?: Stance;
+  detachment?: EntityId | null;
+}
+
+export interface ObsDetachment {
+  id: EntityId;
+  name: string;
+  mission: string;
+  share: number;
+  unitIds: EntityId[];
 }
 
 export interface ObsBuilding {
@@ -62,6 +72,9 @@ export interface Observation {
   buildings: ObsBuilding[];
   /** Capture point state is public (like strategic points on a minimap). */
   points: ObsPoint[];
+  /** Your side's detachments (never the enemy's). */
+  detachments: ObsDetachment[];
+  mode: string;
   events: ShotEvent[];
 }
 
@@ -79,6 +92,8 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (u.owner === pid) {
       o.order = { ...u.order };
       o.targetId = u.targetId;
+      o.stance = u.stance;
+      o.detachment = u.detachment;
     }
     units.push(o);
   }
@@ -131,6 +146,16 @@ export function observe(state: GameState, pid: PlayerId): Observation {
       id: p.id, x: p.x, y: p.y, owner: p.owner, progressOwner: p.progressOwner,
       progress: p.progress / CAPTURE.max,
     })),
+    detachments: state.detachments
+      .filter((d) => d.owner === pid)
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        mission: d.mission,
+        share: d.share,
+        unitIds: state.units.filter((u) => u.hp > 0 && u.detachment === d.id).map((u) => u.id),
+      })),
+    mode: state.mode,
     events: state.events.filter(
       (e) => pointVisibleTo(state, e.x1, e.y1, pid) || pointVisibleTo(state, e.x2, e.y2, pid),
     ),

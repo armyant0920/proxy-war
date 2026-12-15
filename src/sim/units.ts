@@ -21,9 +21,23 @@ function visibleTo(state: GameState, e: Unit | Building, pid: number): boolean {
   return 'tx' in e ? buildingVisibleTo(state, e, pid) : unitVisibleTo(state, e, pid);
 }
 
+/** How far a unit without an explicit attack order looks for enemies on its own (depends on stance). */
 function idleAcquireRadius(u: Unit): number {
-  return Math.max(UNITS[u.type].range + IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN);
+  const def = UNITS[u.type];
+  if (u.stance === 'aggressive') return def.sight;
+  if (u.stance === 'hold') return def.range;
+  return Math.max(def.range + IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN);
 }
+
+/** How far it will chase such a target before giving up. */
+function idleLeash(u: Unit): number {
+  if (u.stance === 'aggressive') return Infinity; // until it loses sight
+  if (u.stance === 'hold') return UNITS[u.type].range; // never chases
+  return idleAcquireRadius(u) + 3;
+}
+
+/** Skirmishers (ranged only) step back while reloading when an enemy gets this close (fraction of range). */
+const SKIRMISH_TOO_CLOSE = 0.5;
 
 /** Nearest visible enemy within radius; units preferred over buildings, ties by id. */
 function acquire(state: GameState, u: Unit, radius: number): Unit | Building | undefined {
@@ -161,7 +175,7 @@ export function updateUnits(state: GameState): void {
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && !visibleTo(state, target, u.owner)) target = undefined;
     const holding = u.order.type === 'idle' || u.order.type === 'capture';
-    if (target && holding && edgeDistance(u, target) > idleAcquireRadius(u) + 3) target = undefined;
+    if (target && holding && edgeDistance(u, target) > idleLeash(u)) target = undefined;
     if (!target) {
       if (u.targetId !== null) resetMotion(u);
       u.targetId = null;
@@ -192,7 +206,22 @@ export function updateUnits(state: GameState): void {
             y2: aim.y,
             melee: def.range < 1,
           });
+        } else if (u.stance === 'skirmish' && def.range >= 2 && !('tx' in target)) {
+          // Reloading and the enemy is too close: back off one step, keep shooting at range.
+          const d = dist(u.x, u.y, target.x, target.y);
+          if (d > 1e-6 && edgeDistance(u, target) < def.range * SKIRMISH_TOO_CLOSE) {
+            const step = def.speed / TICK_RATE;
+            const nx = u.x + ((u.x - target.x) / d) * step;
+            const ny = u.y + ((u.y - target.y) / d) * step;
+            if (canOccupy(state, u.x, u.y, nx, ny, def.radius * 0.9)) {
+              u.x = nx;
+              u.y = ny;
+            }
+          }
         }
+      } else if (holding && u.stance === 'hold') {
+        // Hold position: let it go rather than chase.
+        u.targetId = null;
       } else {
         moveToward(state, u, aimPoint(u, target));
       }

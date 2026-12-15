@@ -4,7 +4,8 @@ import { runWsAgent } from '../src/agents/ws-agent';
 import { ScriptedBot, STYLES } from '../src/bots/scripted';
 import type { ClientMessage, ServerMessage } from '../src/gateway/protocol';
 import { startServer } from '../src/server/main';
-import { BUDGETS } from '../src/sim/index';
+import { BUDGETS, applyCommand } from '../src/sim/index';
+import { DetachmentBot, LeadBot } from '../src/bots/command';
 
 let closeServer: (() => Promise<void>) | null = null;
 afterEach(async () => {
@@ -149,5 +150,47 @@ describe('authoritative server', () => {
     expect(a.winner).not.toBeNull();
     expect(a.winner).toBe(b.winner);
   }, 90_000);
+
+  it('a lead agent splits into two detachments; two sub-agents claim them and fight a full match', async () => {
+    const srv = await startServer({ port: 0, seats: [{ kind: 'agent' }, { kind: 'bot', style: 'balanced' }], seed: 5, tickMs: 0 });
+    closeServer = srv.close;
+    const url = `ws://localhost:${srv.port}/ws`;
+    const [lead, north, south] = await Promise.all([
+      runWsAgent(url, new LeadBot(), 0),
+      runWsAgent(url, new DetachmentBot('north'), 0, 'north'),
+      runWsAgent(url, new DetachmentBot('south'), 0, 'south'),
+    ]);
+    expect(srv.room.state.over).toBe(true);
+    expect([lead.role, north.role, south.role]).toEqual(['lead', 'sub', 'sub']);
+    expect(north.winner).toBe(lead.winner);
+    for (const sub of [north, south]) {
+      expect(sub.sent).toBeGreaterThan(0); // they really commanded
+      expect(sub.rejected / sub.sent).toBeLessThan(0.05); // and stayed inside their own detachment
+    }
+  }, 90_000);
+
+  it('sub-agents need an existing detachment, and only one agent per detachment', async () => {
+    const srv = await startServer({ port: 0, seats: [{ kind: 'human' }, { kind: 'bot', style: 'balanced' }], seed: 5, tickMs: 20, autoStart: true });
+    closeServer = srv.close;
+    const url = `ws://localhost:${srv.port}/ws`;
+    const a = client(url);
+    await a.open();
+    a.send({ t: 'hello', role: 'agent', seat: 0, detachment: 'north' });
+    expect(await a.next((m) => m.t === 'error')).toMatchObject({ reason: 'NO_DETACHMENT' });
+    // The human side creates a detachment (later the browser will do this); an agent then joins it.
+    applyCommand(srv.room.state, 0, { type: 'createDetachment', name: 'north', unitIds: srv.room.state.units.filter((u) => u.owner === 0).map((u) => u.id), share: 50 });
+    a.send({ t: 'hello', role: 'agent', seat: 0, detachment: 'north' });
+    const w = await a.next((m) => m.t === 'welcome');
+    expect(w).toMatchObject({ role: 'sub', seat: 0, mode: 'standard' });
+    const b = client(url);
+    await b.open();
+    b.send({ t: 'hello', role: 'agent', seat: 0, detachment: 'north' });
+    expect(await b.next((m) => m.t === 'error')).toMatchObject({ reason: 'DETACHMENT_TAKEN' });
+    // A sub-agent cannot use match controls.
+    a.send({ t: 'control', action: 'pause' });
+    expect(await a.next((m) => m.t === 'error' && m.reason === 'NOT_ALLOWED')).toBeTruthy();
+    b.ws.close();
+    a.ws.close();
+  }, 30_000);
 });
 

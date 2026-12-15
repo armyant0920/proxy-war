@@ -1,4 +1,4 @@
-import type { BuildingType, UnitType } from './config';
+import type { BuildingType, Stance, UnitType } from './config';
 
 export type PlayerId = number;
 export type EntityId = number;
@@ -47,6 +47,19 @@ export interface Unit {
   stuckTicks: number;
   /** Closest distance reached to the end of the current path. */
   bestDist: number;
+  stance: Stance;
+  /** Detachment this unit belongs to; null = under the side's lead. */
+  detachment: EntityId | null;
+}
+
+/** A group of units handed to a sub-agent, with a mission and a share of the side's order budget. */
+export interface Detachment {
+  id: EntityId;
+  owner: PlayerId;
+  name: string;
+  mission: string;
+  /** Percent (0–100) of the side's order budget. */
+  share: number;
 }
 
 export interface Building {
@@ -104,6 +117,7 @@ export interface ShotEvent {
 }
 
 export interface GameState {
+  mode: string;
   tick: number;
   seed: number;
   rngState: number;
@@ -115,6 +129,7 @@ export interface GameState {
   units: Unit[]; // always sorted by id
   buildings: Building[]; // always sorted by id
   points: CapturePoint[];
+  detachments: Detachment[]; // sorted by id
   /** Per player: 0 unexplored, 1 explored, 2 visible now. */
   vision: Uint8Array[];
   memory: Map<EntityId, BuildingMemory>[];

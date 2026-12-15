@@ -32,7 +32,7 @@
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
 - `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
 - `npm run server -- --p0 human --p1 bot:balanced [--debug]` — 權威伺服器（`http://localhost:8787`）
-- `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理
+- `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run build:mcp` — 打包 MCP 橋接（`dist-mcp/proxy-war-mcp.mjs`）；給 AI 的工具描述與戰況文字用英文
 
 ## 除錯回報

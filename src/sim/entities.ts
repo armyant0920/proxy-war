@@ -38,6 +38,8 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     repathCooldown: 0,
     stuckTicks: 0,
     bestDist: Infinity,
+    stance: 'defensive',
+    detachment: null,
   };
   state.units.push(u);
   return u;

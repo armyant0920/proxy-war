@@ -36,7 +36,10 @@ describe('MCP bridge', () => {
     const { client } = await setup({});
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ['attack', 'attack_move', 'build', 'capture', 'get_map', 'get_rules', 'get_situation', 'move', 'produce', 'set_rally', 'stop', 'wait_for_event'].sort(),
+      [
+        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules',
+        'get_situation', 'move', 'produce', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
+      ].sort(),
     );
     expect(client.getInstructions()).toMatch(/wait_for_event/);
   });
@@ -83,4 +86,60 @@ describe('MCP bridge', () => {
     expect(next).toMatch(/time 0:02 \(tick 40\)/);
     expect(srv.room.state.tick).toBe(40);
   }, 30_000);
+
+  it('lead creates a detachment over MCP; a second MCP bridge commands it as a sub-agent', async () => {
+    const { call, srv } = await setup({ tickMs: 20 });
+    await call('get_situation');
+    // No detachment yet: a sub-agent bridge explains what is missing.
+    const early = await connectSub(srv.port, 'north');
+    await expect(early.call('get_situation')).rejects.toThrow(/does not exist yet/);
+    await early.close();
+
+    expect(await call('create_detachment', { name: 'north', units: ['all'], share: 40, mission: 'Take point A and hold it.' })).toMatch(/^ok: detachment "north" with 3 units and 40%/);
+    const lead = await call('get_situation');
+    expect(lead).toMatch(/keep 60% of the side's order budget/);
+    expect(lead).toMatch(/"north" #\d+: 40% budget, 3 units, mission: Take point A/);
+
+    const sub = await connectSub(srv.port, 'north');
+    const names = (await sub.client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain('capture');
+    expect(names).toContain('set_stance');
+    expect(names).not.toContain('produce');
+    expect(names).not.toContain('create_detachment');
+    const view = await sub.call('get_situation');
+    expect(view).toMatch(/sub-agent commanding detachment "north".*40%.*Mission: Take point A and hold it\./);
+    expect(view).toMatch(/Your units \(3\) — only these obey you/);
+    expect(await sub.call('capture', { units: ['all'], point: 'A' })).toMatch(/^ok: 3 units capturing A/);
+    expect(await sub.call('set_stance', { units: ['G1'], stance: 'hold' })).toMatch(/^ok: 3 units now hold/);
+
+    // Take one unit back to the lead: the sub-agent may no longer command it.
+    const id = Number(/ids (\d+)/.exec(view)![1]);
+    expect(await call('assign_units', { units: [id], detachment: 'lead' })).toMatch(/^ok: 1 units moved to your own command/);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await sub.call('stop', { units: [id] })).toMatch(/refused: NOT_YOUR_UNITS/);
+    await sub.close();
+  }, 60_000);
 });
+
+async function connectSub(port: number, detachment: string) {
+  const link = new GameLink(`ws://localhost:${port}/ws`, 0, 'sub', detachment);
+  const mcp = createMcpServer(link);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'sub', version: '1' });
+  await Promise.all([mcp.connect(a), client.connect(b)]);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args });
+    const t = (r.content as { type: string; text: string }[]).map((c) => c.text).join('\n');
+    if (r.isError) throw new Error(t);
+    return t;
+  };
+  return {
+    client,
+    call,
+    close: async () => {
+      await client.close();
+      link.close();
+    },
+  };
+}
+

@@ -1,9 +1,11 @@
 import {
   BUDGETS,
+  MODES,
   TICK_RATE,
   observe,
   type BucketSpec,
   type Command,
+  type EntityId,
   type GameState,
   type Observation,
   type PlayerId,
@@ -13,7 +15,23 @@ import {
 /** human: pushed a view every tick, anti-macro cap only. agent: pulls views, hard budget. */
 export type SeatKind = 'human' | 'agent';
 
-export type GatewayReject = 'ACTION_BUDGET' | 'OBSERVE_BUDGET' | 'NOT_SEATED';
+/**
+ * Who is speaking for a side:
+ * human — a person (anti-macro cap only);
+ * lead  — the side's main agent: commands everything, keeps the budget not given to detachments;
+ * sub   — a sub-agent bound to one detachment: commands only its units, with that detachment's share.
+ */
+export type ControllerRole = 'human' | 'lead' | 'sub';
+
+export type GatewayReject =
+  | 'ACTION_BUDGET'
+  | 'OBSERVE_BUDGET'
+  | 'NOT_SEATED'
+  | 'NOT_YOUR_UNITS'
+  | 'LEAD_ONLY'
+  | 'AGENT_LIMIT'
+  | 'DETACHMENT_TAKEN'
+  | 'NO_DETACHMENT';
 
 export interface BudgetStatus {
   /** Whole commands available right now. */
@@ -22,18 +40,24 @@ export interface BudgetStatus {
   /** Whole observations available right now; null = unlimited. */
   observations: number | null;
   observationsPerSecond: number | null;
+  /** Percent of the side's order budget this controller holds (agents only). */
+  sharePercent?: number;
 }
 
-/** What an agent receives: its observation plus its own budget, so it can plan. */
+/** What an agent receives: its observation, its own budget and role, so it can plan. */
 export interface AgentObservation extends Observation {
   budget: BudgetStatus;
+  you: { role: ControllerRole; detachment: EntityId | null };
 }
 
 /** Token bucket refilled by game ticks (deterministic, pauses with the game). */
 class Bucket {
   private tokens: number;
   private last: number;
-  constructor(readonly spec: BucketSpec, tick: number) {
+  constructor(
+    public spec: BucketSpec,
+    tick: number,
+  ) {
     this.tokens = spec.capacity;
     this.last = tick;
   }
@@ -42,6 +66,13 @@ class Bucket {
       this.tokens = Math.min(this.spec.capacity, this.tokens + ((tick - this.last) * this.spec.perSecond) / TICK_RATE);
       this.last = tick;
     }
+  }
+  /** Change the rate from now on (budget re-split); stored tokens are kept up to the new capacity. */
+  setSpec(spec: BucketSpec, tick: number): void {
+    if (spec.capacity === this.spec.capacity && spec.perSecond === this.spec.perSecond) return;
+    this.refill(tick);
+    this.spec = spec;
+    this.tokens = Math.min(this.tokens, spec.capacity);
   }
   take(tick: number): boolean {
     this.refill(tick);
@@ -53,55 +84,166 @@ class Bucket {
     this.refill(tick);
     return Math.floor(this.tokens);
   }
-  /** Ticks until one token is available. */
+  /** Ticks until one token is available (Infinity if the rate is zero). */
   waitTicks(tick: number): number {
     this.refill(tick);
-    return this.tokens >= 1 ? 0 : Math.ceil(((1 - this.tokens) * TICK_RATE) / this.spec.perSecond);
+    if (this.tokens >= 1) return 0;
+    if (this.spec.perSecond <= 0) return Infinity;
+    return Math.ceil(((1 - this.tokens) * TICK_RATE) / this.spec.perSecond);
   }
 }
 
+interface Controller {
+  id: number;
+  pid: PlayerId;
+  role: ControllerRole;
+  detachment: EntityId | null;
+  commands: Bucket;
+  observations: Bucket | null;
+}
+
+/** Orders a sub-agent may give, always limited to its own detachment's units. */
+const SUB_ALLOWED = new Set<Command['type']>(['move', 'attackMove', 'attack', 'stop', 'capture', 'setStance']);
+
 /**
  * The single door between controllers and the simulation. Every command and
- * every observation passes here and is charged against the seat's budget.
+ * every observation passes here and is charged against that controller's
+ * budget. A side's order budget is split: each detachment gets its share,
+ * the lead keeps the rest — adding agents never raises the side's total.
  * Pure logic (no I/O): the server, headless matches and tests all use it.
  */
 export class Gateway {
-  private commands: Bucket[];
-  private observations: (Bucket | null)[];
+  private controllers = new Map<number, Controller>();
+  private nextId: number;
   private queue: QueuedCommand[] = [];
 
+  /** One controller per seat is created up front, with id = seat (human seats → human, agent seats → lead). */
   constructor(
     private state: GameState,
     readonly seats: SeatKind[],
   ) {
-    this.commands = seats.map((k) => new Bucket(BUDGETS[k].commands, state.tick));
-    this.observations = seats.map((k) => {
-      const spec = BUDGETS[k].observations;
-      return spec ? new Bucket(spec, state.tick) : null;
+    this.nextId = seats.length;
+    this.createSeatControllers();
+  }
+
+  private createSeatControllers(): void {
+    this.controllers.clear();
+    this.seats.forEach((k, pid) => {
+      const role: ControllerRole = k === 'human' ? 'human' : 'lead';
+      this.controllers.set(pid, this.makeController(pid, pid, role, null));
     });
   }
 
-  /** Point the gateway at a new game (restart), resetting budgets. */
+  private makeController(id: number, pid: PlayerId, role: ControllerRole, detachment: EntityId | null): Controller {
+    const obsSpec = role === 'human' ? BUDGETS.human.observations : MODES[this.state.mode]!.agentObservations;
+    const c: Controller = {
+      id,
+      pid,
+      role,
+      detachment,
+      commands: new Bucket(role === 'human' ? BUDGETS.human.commands : { capacity: 0, perSecond: 0 }, this.state.tick),
+      observations: obsSpec ? new Bucket(obsSpec, this.state.tick) : null,
+    };
+    if (role !== 'human') {
+      // Start full at its current share.
+      const spec = this.agentSpec(c);
+      c.commands = new Bucket(spec, this.state.tick);
+    }
+    return c;
+  }
+
+  /** Point the gateway at a new game (restart), resetting budgets and dropping sub-agents. */
   reset(state: GameState): void {
     this.state = state;
     this.queue = [];
-    this.commands = this.seats.map((k) => new Bucket(BUDGETS[k].commands, state.tick));
-    this.observations = this.seats.map((k) => {
-      const spec = BUDGETS[k].observations;
-      return spec ? new Bucket(spec, state.tick) : null;
-    });
+    this.createSeatControllers();
+  }
+
+  /** Percent of the side's order budget this agent holds right now. */
+  private sharePercent(c: Controller): number {
+    const mine = this.state.detachments.filter((d) => d.owner === c.pid);
+    if (c.role === 'sub') return mine.find((d) => d.id === c.detachment)?.share ?? 0;
+    return 100 - mine.reduce((a, d) => a + d.share, 0);
+  }
+
+  private agentSpec(c: Controller): BucketSpec {
+    const mode = MODES[this.state.mode]!;
+    const p = this.sharePercent(c) / 100;
+    const perSecond = Math.min(mode.sideCommands.perSecond * p, mode.agentCommandCap.perSecond);
+    if (perSecond <= 0) return { capacity: 0, perSecond: 0 };
+    const capacity = Math.max(1, Math.min(mode.sideCommands.capacity * p, mode.agentCommandCap.capacity));
+    return { capacity, perSecond };
+  }
+
+  /** Follow budget re-splits (detachments created, re-shared, disbanded). */
+  private sync(c: Controller): void {
+    if (c.role !== 'human') c.commands.setSpec(this.agentSpec(c), this.state.tick);
+  }
+
+  /** Agents (lead + subs) currently speaking for a side. */
+  agentsOn(pid: PlayerId): number {
+    let n = 0;
+    for (const c of this.controllers.values()) if (c.pid === pid && c.role !== 'human') n++;
+    return n;
   }
 
   /**
-   * Charge one command against the seat's budget and queue it for the next
-   * step. The budget is spent even if the simulation later rejects the
+   * Attach a sub-agent to one of the side's detachments. Limited by the mode's
+   * agents per side, and one agent per detachment.
+   */
+  addSub(pid: PlayerId, detachmentId: EntityId): { ok: true; id: number } | { ok: false; reason: GatewayReject } {
+    if (pid < 0 || pid >= this.seats.length) return { ok: false, reason: 'NOT_SEATED' };
+    const d = this.state.detachments.find((x) => x.id === detachmentId && x.owner === pid);
+    if (!d) return { ok: false, reason: 'NO_DETACHMENT' };
+    for (const c of this.controllers.values()) if (c.role === 'sub' && c.detachment === d.id) return { ok: false, reason: 'DETACHMENT_TAKEN' };
+    if (this.agentsOn(pid) >= MODES[this.state.mode]!.maxAgentsPerSide) return { ok: false, reason: 'AGENT_LIMIT' };
+    const id = this.nextId++;
+    this.controllers.set(id, this.makeController(id, pid, 'sub', d.id));
+    return { ok: true, id };
+  }
+
+  /** Detach a sub-agent (disconnect). Seat controllers stay. */
+  remove(id: number): void {
+    const c = this.controllers.get(id);
+    if (c && c.role === 'sub') this.controllers.delete(id);
+  }
+
+  controller(id: number): { pid: PlayerId; role: ControllerRole; detachment: EntityId | null } | undefined {
+    const c = this.controllers.get(id);
+    return c ? { pid: c.pid, role: c.role, detachment: c.detachment } : undefined;
+  }
+
+  /** May this controller give this order at all? (Checked before charging the budget.) */
+  private permitted(c: Controller, command: Command): GatewayReject | null {
+    if (c.role !== 'sub') return null;
+    if (!this.state.detachments.some((d) => d.id === c.detachment && d.owner === c.pid)) return 'NO_DETACHMENT';
+    if (!command || !SUB_ALLOWED.has(command.type)) return 'LEAD_ONLY';
+    const ids = (command as { unitIds?: unknown }).unitIds;
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        const u = this.state.units.find((x) => x.id === id && x.hp > 0);
+        if (u && (u.owner !== c.pid || u.detachment !== c.detachment)) return 'NOT_YOUR_UNITS';
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Charge one command against the controller's budget and queue it for the
+   * next step. The budget is spent even if the simulation later rejects the
    * command, so probing with invalid commands is not free.
    */
-  submit(pid: PlayerId, command: Command): { ok: true } | { ok: false; reason: GatewayReject; retryInTicks?: number } {
-    const bucket = this.commands[pid];
-    if (!bucket) return { ok: false, reason: 'NOT_SEATED' };
-    if (!bucket.take(this.state.tick)) return { ok: false, reason: 'ACTION_BUDGET', retryInTicks: bucket.waitTicks(this.state.tick) };
-    this.queue.push({ player: pid, command });
+  submit(id: number, command: Command): { ok: true } | { ok: false; reason: GatewayReject; retryInTicks?: number } {
+    const c = this.controllers.get(id);
+    if (!c) return { ok: false, reason: 'NOT_SEATED' };
+    const denied = this.permitted(c, command);
+    if (denied) return { ok: false, reason: denied };
+    this.sync(c);
+    if (!c.commands.take(this.state.tick)) {
+      const wait = c.commands.waitTicks(this.state.tick);
+      return { ok: false, reason: 'ACTION_BUDGET', retryInTicks: Number.isFinite(wait) ? wait : undefined };
+    }
+    this.queue.push({ player: c.pid, command });
     return { ok: true };
   }
 
@@ -112,24 +254,29 @@ export class Gateway {
     return q;
   }
 
-  /** An observation for the seat, charged against its observation budget (if any). */
-  observe(pid: PlayerId): { ok: true; obs: AgentObservation } | { ok: false; reason: GatewayReject; retryInTicks?: number } {
-    if (pid < 0 || pid >= this.seats.length) return { ok: false, reason: 'NOT_SEATED' };
-    const bucket = this.observations[pid];
-    if (bucket && !bucket.take(this.state.tick)) {
-      return { ok: false, reason: 'OBSERVE_BUDGET', retryInTicks: bucket.waitTicks(this.state.tick) };
+  /** An observation for the controller (its side's view), charged against its look budget (if any). */
+  observe(id: number): { ok: true; obs: AgentObservation } | { ok: false; reason: GatewayReject; retryInTicks?: number } {
+    const c = this.controllers.get(id);
+    if (!c) return { ok: false, reason: 'NOT_SEATED' };
+    if (c.observations && !c.observations.take(this.state.tick)) {
+      return { ok: false, reason: 'OBSERVE_BUDGET', retryInTicks: c.observations.waitTicks(this.state.tick) };
     }
-    return { ok: true, obs: { ...observe(this.state, pid), budget: this.budget(pid) } };
+    return {
+      ok: true,
+      obs: { ...observe(this.state, c.pid), budget: this.budget(id), you: { role: c.role, detachment: c.detachment } },
+    };
   }
 
-  budget(pid: PlayerId): BudgetStatus {
-    const c = this.commands[pid]!;
-    const o = this.observations[pid] ?? null;
+  budget(id: number): BudgetStatus {
+    const c = this.controllers.get(id)!;
+    this.sync(c);
+    const o = c.observations;
     return {
-      commands: c.available(this.state.tick),
-      commandsPerSecond: c.spec.perSecond,
+      commands: c.commands.available(this.state.tick),
+      commandsPerSecond: c.commands.spec.perSecond,
       observations: o ? o.available(this.state.tick) : null,
       observationsPerSecond: o ? o.spec.perSecond : null,
+      ...(c.role === 'human' ? {} : { sharePercent: this.sharePercent(c) }),
     };
   }
 }

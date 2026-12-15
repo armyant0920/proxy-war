@@ -1,4 +1,4 @@
-import { ECONOMY, START_UNITS } from './config';
+import { DEFAULT_MODE, ECONOMY, MODES, START_UNITS } from './config';
 import { applyCommand, type Command, type CommandResult } from './commands';
 import { createBuilding, createUnit, removeBuildingFootprint, spawnPointFor } from './entities';
 import { updateCapture, updateConstruction, updateIncome, updateProduction } from './economy';
@@ -11,12 +11,17 @@ export interface GameOptions {
   seed: number;
   /** Use a fixed map instead of generating one (tests, hand-made maps). */
   map?: GameMap;
+  /** Key of MODES (default 'standard'). */
+  mode?: string;
 }
 
 export function createGame(opts: GameOptions): GameState {
   const map = opts.map ?? generateMap(opts.seed);
   const n = map.width * map.height;
+  const mode = opts.mode ?? DEFAULT_MODE;
+  if (!MODES[mode]) throw new Error(`unknown mode ${mode}`);
   const state: GameState = {
+    mode,
     tick: 0,
     seed: opts.seed,
     rngState: opts.seed | 0,
@@ -27,6 +32,7 @@ export function createGame(opts: GameOptions): GameState {
     units: [],
     buildings: [],
     points: [],
+    detachments: [],
     vision: map.starts.map(() => new Uint8Array(n)),
     memory: map.starts.map(() => new Map()),
     events: [],
@@ -78,6 +84,8 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
 
 function cleanup(state: GameState): void {
   state.units = state.units.filter((u) => u.hp > 0);
+  // A side that is gone keeps no detachments.
+  state.detachments = state.detachments.filter((d) => state.players[d.owner]?.alive !== false);
   for (const b of state.buildings) if (b.hp <= 0) removeBuildingFootprint(state, b);
   state.buildings = state.buildings.filter((b) => b.hp > 0);
   for (const p of state.players) {

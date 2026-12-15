@@ -10,11 +10,11 @@ import { z } from 'zod';
 import { BUILD } from '../bots/replay';
 import type { ClientMessage, ServerMessage } from '../gateway/protocol';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
-import { BUILDINGS, TICK_RATE, type Command, type Observation, type UnitType } from '../sim/index';
-import type { BudgetStatus } from '../gateway/gateway';
+import { BUILDINGS, STANCES, TICK_RATE, type Command, type Observation, type Stance, type UnitType } from '../sim/index';
+import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 import { asciiMap, briefing, diffEvents, fmtTime, pointLabel, rulesText } from './situation';
 
-type Obs = Observation & { budget?: BudgetStatus };
+type Obs = Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; detachment: number | null } };
 
 /** One agent connection to the game server, with promise-based helpers. */
 export class GameLink {
@@ -27,6 +27,8 @@ export class GameLink {
   map: WireMap | null = null;
   private terrain: Uint8Array | undefined;
   seat = -1;
+  role: ControllerRole | null = null;
+  detachmentId: number | null = null;
   tick = 0;
   started = false;
   windowMode = false;
@@ -41,6 +43,8 @@ export class GameLink {
     readonly url: string,
     readonly wantSeat?: number,
     readonly name = 'mcp-bridge',
+    /** Join as a sub-agent of this detachment (name needs wantSeat, or an id). */
+    readonly detachment?: string | number,
   ) {}
 
   /** Connect (once) and wait for the seat to be assigned. */
@@ -57,11 +61,23 @@ export class GameLink {
         this.ready = null;
         this.ws = null;
       });
-      ws.on('open', () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name }));
+      ws.on('open', () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment }));
       ws.on('message', (d) => {
         const m = JSON.parse(String(d)) as ServerMessage;
         if (m.t === 'welcome') ok();
         if (m.t === 'error' && m.reason === 'NO_SEAT') fail(new Error(`the server has no free agent seat (${m.detail ?? ''})`));
+        if (m.t === 'error' && (m.reason === 'NO_DETACHMENT' || m.reason === 'DETACHMENT_TAKEN' || m.reason === 'AGENT_LIMIT')) {
+          ws.close();
+          fail(
+            new Error(
+              m.reason === 'NO_DETACHMENT'
+                ? `detachment ${JSON.stringify(this.detachment)} does not exist yet — the side's lead must create it first. Try again later.`
+                : m.reason === 'DETACHMENT_TAKEN'
+                  ? `another agent already commands detachment ${JSON.stringify(this.detachment)}`
+                  : 'this side already has the maximum number of agents for this mode',
+            ),
+          );
+        }
         this.receive(m);
       });
     });
@@ -76,6 +92,8 @@ export class GameLink {
     switch (m.t) {
       case 'welcome':
         this.seat = m.seat;
+        this.role = m.role;
+        this.detachmentId = m.detachment;
         this.map = m.map;
         this.terrain = b64ToBytes(m.map.terrain);
         this.started = m.started;
@@ -195,10 +213,15 @@ export class GameLink {
   }
 }
 
+const SUB_INSTRUCTIONS = `You command ONE DETACHMENT of a side in proxy-war, a real-time strategy game. Your lead gave you a mission (see get_situation) and a share of the side's order budget.
+Loop: call get_rules once, then get_situation; order your units (move, attack_move, attack, capture, stop, set_stance); then call wait_for_event and repeat until the game is over.
+You can only command units of your detachment. Refer to them by id, group label from the last situation (e.g. "G1"), or "all".`;
+
 const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
 Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
 Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …).
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
+You may split your army into detachments (create_detachment) with a mission and a share of your order budget; separate sub-agents can then command them in parallel.
 The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
 
 const unitsSchema = z
@@ -206,9 +229,10 @@ const unitsSchema = z
   .min(1)
   .describe('Unit ids, group labels from the last situation (e.g. "G1"), or "all"');
 
-/** Build the MCP server for one game link. */
+/** Build the MCP server for one game link. A link with a detachment gets the sub-agent tool set. */
 export function createMcpServer(link: GameLink): McpServer {
-  const server = new McpServer({ name: 'proxy-war', version: BUILD }, { instructions: INSTRUCTIONS });
+  const isSub = link.detachment !== undefined;
+  const server = new McpServer({ name: 'proxy-war', version: BUILD }, { instructions: isSub ? SUB_INSTRUCTIONS : INSTRUCTIONS });
   const text = (t: string, isError = false) => ({ content: [{ type: 'text' as const, text: t }], ...(isError ? { isError: true } : {}) });
   const guard =
     <A>(fn: (a: A) => Promise<string>) =>
@@ -222,7 +246,9 @@ export function createMcpServer(link: GameLink): McpServer {
 
   /** Turn ids / group labels / "all" into unit ids. */
   const resolveUnits = (refs: (number | string)[]): number[] => {
-    const own = (link.lastObs?.units ?? []).filter((u) => u.owner === link.seat).map((u) => u.id);
+    const own = (link.lastObs?.units ?? [])
+      .filter((u) => u.owner === link.seat && (link.role !== 'sub' || u.detachment === link.detachmentId))
+      .map((u) => u.id);
     const out = new Set<number>();
     for (const r of refs) {
       if (typeof r === 'number') out.add(r);
@@ -328,48 +354,125 @@ export function createMcpServer(link: GameLink): McpServer {
   });
 
   server.registerTool(
-    'produce',
+    'set_stance',
     {
-      description: 'Queue units in a building (hq: rifleman/assault, barracks: rifleman/heavy). Each unit queued costs one order and its price.',
-      inputSchema: {
-        building_id: z.number().int(),
-        unit_type: z.enum(['rifleman', 'assault', 'heavy']),
-        count: z.number().int().min(1).max(5).optional().describe('How many to queue (default 1, each is one order)'),
+      description: `Set how units act on their own between orders: ${STANCES.join(', ')} (see get_rules). Costs one order.`,
+      inputSchema: { units: unitsSchema, stance: z.enum(STANCES as [Stance, ...Stance[]]) },
+    },
+    guard(async (a: { units: (number | string)[]; stance: Stance }) => {
+      const ids = resolveUnits(a.units);
+      const r = await link.command({ type: 'setStance', unitIds: ids, stance: a.stance });
+      return r === 'ok' ? `ok: ${ids.length} units now ${a.stance}` : `stance → ${r}`;
+    }),
+  );
+
+  if (!isSub) registerLeadTools();
+
+  function registerLeadTools() {
+    const resolveDetachment = (ref: string | number): number => {
+      const ds = link.lastObs?.detachments ?? [];
+      const d = typeof ref === 'number' ? ds.find((x) => x.id === ref) : ds.find((x) => x.name === String(ref).trim() || `#${x.id}` === String(ref).trim());
+      if (!d) throw new Error(`unknown detachment "${ref}". Detachments are listed in get_situation.`);
+      return d.id;
+    };
+    const detRef = z.union([z.string(), z.number().int()]).describe('Detachment name or id');
+
+    server.registerTool(
+      'create_detachment',
+      {
+        description:
+          'Hand units to a new named detachment with a mission (free text for the sub-agent that will command it) and a share (0-100%) of your order budget. A sub-agent can then join it by name. Costs one order.',
+        inputSchema: {
+          name: z.string().min(1).max(24),
+          units: unitsSchema,
+          share: z.number().int().min(0).max(100).describe('Percent of the side order budget for this detachment'),
+          mission: z.string().max(600).optional(),
+        },
       },
-    },
-    guard(async (a: { building_id: number; unit_type: UnitType; count?: number }) => {
-      const out: string[] = [];
-      for (let i = 0; i < (a.count ?? 1); i++) {
-        const r = await link.command({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type });
-        out.push(r);
-        if (r !== 'ok' && !r.startsWith('queued')) break;
-      }
-      const ok = out.filter((r) => r === 'ok').length;
-      const last = out[out.length - 1];
-      return `${ok}/${a.count ?? 1} ${a.unit_type} queued${last && last !== 'ok' ? ` (${last})` : ''}`;
-    }),
-  );
+      guard(async (a: { name: string; units: (number | string)[]; share: number; mission?: string }) => {
+        const ids = resolveUnits(a.units);
+        const r = await link.command({ type: 'createDetachment', name: a.name, unitIds: ids, share: a.share, mission: a.mission });
+        return r === 'ok' ? `ok: detachment "${a.name}" with ${ids.length} units and ${a.share}% of the order budget` : `create_detachment → ${r}`;
+      }),
+    );
+    server.registerTool(
+      'update_detachment',
+      {
+        description: 'Change a detachment\'s share of the order budget, mission or name. Costs one order.',
+        inputSchema: { detachment: detRef, share: z.number().int().min(0).max(100).optional(), mission: z.string().max(600).optional(), name: z.string().min(1).max(24).optional() },
+      },
+      guard(async (a: { detachment: string | number; share?: number; mission?: string; name?: string }) => {
+        const r = await link.command({ type: 'updateDetachment', detachmentId: resolveDetachment(a.detachment), share: a.share, mission: a.mission, name: a.name });
+        return r === 'ok' ? 'ok: detachment updated' : `update_detachment → ${r}`;
+      }),
+    );
+    server.registerTool(
+      'assign_units',
+      {
+        description: 'Move units into a detachment, or back under your own command with detachment "lead". Costs one order.',
+        inputSchema: { units: unitsSchema, detachment: detRef },
+      },
+      guard(async (a: { units: (number | string)[]; detachment: string | number }) => {
+        const ids = resolveUnits(a.units);
+        const to = String(a.detachment).toLowerCase() === 'lead' ? null : resolveDetachment(a.detachment);
+        const r = await link.command({ type: 'assignUnits', unitIds: ids, detachmentId: to });
+        return r === 'ok' ? `ok: ${ids.length} units moved to ${to === null ? 'your own command' : `detachment #${to}`}` : `assign_units → ${r}`;
+      }),
+    );
+    server.registerTool(
+      'disband_detachment',
+      { description: 'Disband a detachment; its units return to your command and its budget share returns to you. Costs one order.', inputSchema: { detachment: detRef } },
+      guard(async (a: { detachment: string | number }) => {
+        const r = await link.command({ type: 'disbandDetachment', detachmentId: resolveDetachment(a.detachment) });
+        return r === 'ok' ? 'ok: detachment disbanded' : `disband_detachment → ${r}`;
+      }),
+    );
 
-  server.registerTool(
-    'build',
-    {
-      description: `Build a barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.w}x${BUILDINGS.barracks.h}) with its top-left tile at (x, y). Must be explored free ground near your hq or an owned point. Costs one order.`,
-      inputSchema: { x: z.number().int(), y: z.number().int() },
-    },
-    guard(async (a: { x: number; y: number }) => {
-      const r = await link.command({ type: 'build', buildingType: 'barracks', tx: a.x, ty: a.y });
-      return r === 'ok' ? `ok: barracks placed at (${a.x},${a.y})` : `barracks at (${a.x},${a.y}) → ${r}`;
-    }),
-  );
+    server.registerTool(
+      'produce',
+      {
+        description: 'Queue units in a building (hq: rifleman/assault, barracks: rifleman/heavy). Each unit queued costs one order and its price.',
+        inputSchema: {
+          building_id: z.number().int(),
+          unit_type: z.enum(['rifleman', 'assault', 'heavy']),
+          count: z.number().int().min(1).max(5).optional().describe('How many to queue (default 1, each is one order)'),
+        },
+      },
+      guard(async (a: { building_id: number; unit_type: UnitType; count?: number }) => {
+        const out: string[] = [];
+        for (let i = 0; i < (a.count ?? 1); i++) {
+          const r = await link.command({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type });
+          out.push(r);
+          if (r !== 'ok' && !r.startsWith('queued')) break;
+        }
+        const ok = out.filter((r) => r === 'ok').length;
+        const last = out[out.length - 1];
+        return `${ok}/${a.count ?? 1} ${a.unit_type} queued${last && last !== 'ok' ? ` (${last})` : ''}`;
+      }),
+    );
 
-  server.registerTool(
-    'set_rally',
-    { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number() } },
-    guard(async (a: { building_id: number; x: number; y: number }) => {
-      const r = await link.command({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y });
-      return r === 'ok' ? `ok: rally set to (${a.x},${a.y})` : `rally → ${r}`;
-    }),
-  );
+    server.registerTool(
+      'build',
+      {
+        description: `Build a barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.w}x${BUILDINGS.barracks.h}) with its top-left tile at (x, y). Must be explored free ground near your hq or an owned point. Costs one order.`,
+        inputSchema: { x: z.number().int(), y: z.number().int() },
+      },
+      guard(async (a: { x: number; y: number }) => {
+        const r = await link.command({ type: 'build', buildingType: 'barracks', tx: a.x, ty: a.y });
+        return r === 'ok' ? `ok: barracks placed at (${a.x},${a.y})` : `barracks at (${a.x},${a.y}) → ${r}`;
+      }),
+    );
+
+    server.registerTool(
+      'set_rally',
+      { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number() } },
+      guard(async (a: { building_id: number; x: number; y: number }) => {
+        const r = await link.command({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y });
+        return r === 'ok' ? `ok: rally set to (${a.x},${a.y})` : `rally → ${r}`;
+      }),
+    );
+
+  }
 
   server.registerTool(
     'wait_for_event',

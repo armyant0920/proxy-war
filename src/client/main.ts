@@ -15,6 +15,7 @@ import {
   type Observation,
   type ObsBuilding,
   type UnitType,
+  type Stance,
 } from '../sim/index';
 import { applyCommand } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
@@ -34,7 +35,7 @@ import {
 import { hashState } from '../sim/index';
 import { debugRevealObservation } from '../gateway/debug';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
-import { HELP_HTML, orderText, REASON_TEXT, reasonText } from './text';
+import { HELP_HTML, orderText, REASON_TEXT, reasonText, STANCE_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -813,7 +814,7 @@ class App {
       const u = units[0]!;
       const def = UNITS[u.type];
       return `<h4 style="color:${playerColor(u.owner)}">${def.name}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
-        <div class="row">生命 ${Math.ceil(u.hp)} / ${def.hp}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}</div>
+        <div class="row">生命 ${Math.ceil(u.hp)} / ${def.hp}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${STANCE_TEXT[u.stance ?? 'defensive']!.name}` : ''}${u.detachment ? `　分隊 ${escapeHtml(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
         <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>`;
     }
     if (units.length > 1) {
@@ -838,9 +839,13 @@ class App {
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
-    if (this.selectedUnits().length) {
+    const sel = this.selectedUnits();
+    if (sel.length) {
       parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
       parts.push(`<button data-action="stop">停止 <small>(S)</small></button>`);
+      const cur = new Set(sel.map((u) => u.stance ?? 'defensive'));
+      for (const [k, v] of Object.entries(STANCE_TEXT))
+        parts.push(`<button data-action="stance" data-v="${k}" title="${v.tip}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${v.name}</button>`);
     }
     const bdef = BUILDINGS.barracks;
     parts.push(`<button data-action="build" data-t="barracks" class="${this.mode.kind === 'build' ? 'on' : ''}" ${o.resources >= bdef.cost ? '' : 'disabled'}>
@@ -942,6 +947,11 @@ class App {
       case 'attackMove':
         this.setMode({ kind: 'attackMove' });
         break;
+      case 'stance': {
+        const ids = this.selectedUnits().map((u) => u.id);
+        if (ids.length) this.send({ type: 'setStance', unitIds: ids, stance: el.dataset.v as Stance });
+        break;
+      }
       case 'stop': {
         const ids = this.selectedUnits().map((u) => u.id);
         if (ids.length) this.send({ type: 'stop', unitIds: ids });
