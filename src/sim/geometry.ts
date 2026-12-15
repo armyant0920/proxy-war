@@ -31,6 +31,8 @@ export function edgeDistance(u: Unit, target: Unit | Building): number {
  * without touching a blocked tile? Exact swept test (segment vs each blocked
  * tile grown by r), consistent with bodyFits: touching counts as blocked.
  */
+const EPS = 1e-7;
+
 export function lineWalkable(state: GameState, ax: number, ay: number, bx: number, by: number, r: number): boolean {
   const x0 = Math.floor(Math.min(ax, bx) - r);
   const x1 = Math.floor(Math.max(ax, bx) + r);
@@ -39,7 +41,9 @@ export function lineWalkable(state: GameState, ax: number, ay: number, bx: numbe
   for (let ty = y0; ty <= y1; ty++)
     for (let tx = x0; tx <= x1; tx++) {
       if (tileWalkable(state, tx, ty)) continue;
-      if (segmentHitsBox(ax, ay, bx, by, tx - r, ty - r, tx + 1 + r, ty + 1 + r)) return false;
+      // Grazing a corner exactly does not count (EPS): otherwise float rounding
+      // decides, and mirrored units (different absolute coordinates) disagree.
+      if (segmentHitsBox(ax, ay, bx, by, tx - r + EPS, ty - r + EPS, tx + 1 + r - EPS, ty + 1 + r - EPS)) return false;
     }
   return true;
 }

@@ -2,8 +2,11 @@ import { BUILDINGS } from './config';
 import { nextRandom, randomInt } from './rng';
 import type { GameMap, GameState, Vec } from './types';
 
-export const MAP_W = 96;
-export const MAP_H = 64;
+// Odd sizes on purpose: the map center is then a tile center, so every
+// position (and every tile) has an exact mirror tile. With even sizes the
+// center point sat on a tile corner and the two sides got different goal tiles.
+export const MAP_W = 95;
+export const MAP_H = 63;
 
 /** Mirror a point through the map center (point symmetry for 2 players). */
 export function mirror(map: { width: number; height: number }, p: Vec): Vec {
@@ -20,13 +23,14 @@ export function generateMap(seed: number, width = MAP_W, height = MAP_H): GameMa
   const hq = BUILDINGS.hq;
   const start0: Vec = { x: 4, y: Math.floor(height / 2) - 1 };
   const start1: Vec = { x: width - start0.x - hq.w, y: height - start0.y - hq.h };
-  // Points sit on tile corners (whole numbers) so a 2x2 outpost can stand on
-  // the center; positions scale with the map so tests can use smaller maps.
-  const at = (fx: number, fy: number): Vec => ({ x: Math.round(width * fx), y: Math.round(height * fy) });
+  // Points sit on tile centers so their mirror is a tile center too (a whole
+  // number would be a tile corner, and floor() would pick unmirrored tiles).
+  // Positions scale with the map so tests can use smaller maps.
+  const at = (fx: number, fy: number): Vec => ({ x: Math.floor(width * fx) + 0.5, y: Math.floor(height * fy) + 0.5 });
   const leftPoints: Vec[] = [at(0.19, 0.19), at(0.21, 0.81), at(0.36, 0.34), at(0.33, 0.66)];
   const points: Vec[] = [
     ...leftPoints,
-    { x: Math.round(width / 2), y: Math.round(height / 2) },
+    { x: width / 2, y: height / 2 }, // a tile center when the size is odd
     ...leftPoints.map((p) => mirror({ width, height }, p)),
   ];
 
@@ -61,10 +65,14 @@ export function generateMap(seed: number, width = MAP_W, height = MAP_H): GameMa
       }
     }
     // Mirror the left half onto the right half (tile (x,y) ↔ (W-1-x, H-1-y)).
+    // With an odd width the middle column is its own mirror: its lower half
+    // copies its upper half.
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
-        if (x < width / 2) continue;
-        terrain[y * width + x] = terrain[(height - 1 - y) * width + (width - 1 - x)]!;
+        const mx = width - 1 - x;
+        const my = height - 1 - y;
+        if (x < mx || (x === mx && y <= my)) continue;
+        terrain[y * width + x] = terrain[my * width + mx]!;
       }
     // Clear zones.
     for (let y = 0; y < height; y++)
@@ -181,53 +189,53 @@ function openArea(state: GameState, tx: number, ty: number, cap: number): number
 export const OPEN_AREA = 16;
 
 /**
+ * The tile whose center is nearest to (x,y) among those `accept` passes. Exact
+ * ties go to the tile nearer the map center, then by position: unlike a plain
+ * (y, x) order this is the same choice for both sides of a point-symmetric
+ * map, so mirrored situations resolve to mirrored tiles.
+ */
+export function nearestTile(state: GameState, x: number, y: number, accept: (tx: number, ty: number) => boolean): { tx: number; ty: number } | null {
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  const mx = state.map.width / 2;
+  const my = state.map.height / 2;
+  const maxR = Math.max(state.map.width, state.map.height);
+  let best: { tx: number; ty: number } | null = null;
+  let bestD = Infinity;
+  let bestC = Infinity;
+  for (let r = 0; r < maxR; r++) {
+    // Every tile of ring r is at least r - 0.5 away: nothing further out can win.
+    if (best && r > 0 && (r - 0.5) * (r - 0.5) > bestD) break;
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = cx + dx;
+        const ty = cy + dy;
+        const d = (tx + 0.5 - x) * (tx + 0.5 - x) + (ty + 0.5 - y) * (ty + 0.5 - y);
+        if (d > bestD) continue;
+        const c = (tx + 0.5 - mx) * (tx + 0.5 - mx) + (ty + 0.5 - my) * (ty + 0.5 - my);
+        if (d === bestD && (c > bestC || (c === bestC && (ty > best!.ty || (ty === best!.ty && tx > best!.tx))))) continue;
+        if (!accept(tx, ty)) continue;
+        best = { tx, ty };
+        bestD = d;
+        bestC = c;
+      }
+  }
+  return best;
+}
+
+/**
  * Center of the nearest free tile that is not in a sealed pocket: units placed
  * there can walk away. Falls back to nearestFreeSpot when the whole map is cramped.
  */
 export function nearestOpenSpot(state: GameState, x: number, y: number): Vec | null {
-  const cx = Math.floor(x);
-  const cy = Math.floor(y);
-  const maxR = Math.max(state.map.width, state.map.height);
-  for (let r = 0; r < maxR; r++) {
-    const ring: { tx: number; ty: number; d: number }[] = [];
-    for (let dy = -r; dy <= r; dy++)
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const tx = cx + dx;
-        const ty = cy + dy;
-        if (!tileWalkable(state, tx, ty)) continue;
-        ring.push({ tx, ty, d: (tx + 0.5 - x) * (tx + 0.5 - x) + (ty + 0.5 - y) * (ty + 0.5 - y) });
-      }
-    ring.sort((a, b) => a.d - b.d || a.ty - b.ty || a.tx - b.tx);
-    for (const c of ring) if (openArea(state, c.tx, c.ty, OPEN_AREA) >= OPEN_AREA) return { x: c.tx + 0.5, y: c.ty + 0.5 };
-  }
-  return nearestFreeSpot(state, x, y);
+  const t = nearestTile(state, x, y, (tx, ty) => tileWalkable(state, tx, ty) && openArea(state, tx, ty, OPEN_AREA) >= OPEN_AREA);
+  return t ? { x: t.tx + 0.5, y: t.ty + 0.5 } : nearestFreeSpot(state, x, y);
 }
 
-/** Nearest walkable tile center to (x,y), searching outward in rings. */
+/** (x,y) itself if walkable, else the center of the nearest walkable tile. */
 export function nearestWalkable(state: GameState, x: number, y: number): Vec | null {
-  const cx = Math.floor(x);
-  const cy = Math.floor(y);
-  if (tileWalkable(state, cx, cy)) return { x, y };
-  const maxR = Math.max(state.map.width, state.map.height);
-  for (let r = 1; r < maxR; r++) {
-    let best: Vec | null = null;
-    let bestD = Infinity;
-    for (let dy = -r; dy <= r; dy++)
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const tx = cx + dx;
-        const ty = cy + dy;
-        if (!tileWalkable(state, tx, ty)) continue;
-        const px = tx + 0.5;
-        const py = ty + 0.5;
-        const d = (px - x) * (px - x) + (py - y) * (py - y);
-        if (d < bestD) {
-          bestD = d;
-          best = { x: px, y: py };
-        }
-      }
-    if (best) return best;
-  }
-  return null;
+  if (tileWalkable(state, Math.floor(x), Math.floor(y))) return { x, y };
+  const t = nearestTile(state, x, y, (tx, ty) => tileWalkable(state, tx, ty));
+  return t ? { x: t.tx + 0.5, y: t.ty + 0.5 } : null;
 }
