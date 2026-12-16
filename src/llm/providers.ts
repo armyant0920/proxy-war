@@ -47,9 +47,42 @@ export const DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
 };
 
 export class LlmError extends Error {
-  constructor(message: string, readonly hint?: string) {
+  constructor(message: string, readonly hint?: string, readonly kind?: 'model') {
     super(message);
   }
+}
+
+/** Error texts that mean "no such model" (OpenAI, LiteLLM, vLLM, Ollama, Anthropic). */
+const MODEL_ERROR = /model.{0,40}(not.{0,10}(found|exist|support)|invalid|unknown|does not)|invalid model|unknown model|no such model/i;
+
+function statusHint(status: number, msg: string): string | undefined {
+  if (MODEL_ERROR.test(msg)) return '模型名稱不對：要填端點認得的模型 id（例如設定檔裡的 id，不是顯示名稱）。可以在設定視窗按「取得清單」選一個。';
+  if (status === 401 || status === 403) return '請檢查 API key。';
+  if (status === 404) return '請檢查網址（OpenAI 相容端點通常以 /v1 結尾）與模型名稱。';
+  if (status === 429) return '請求太頻繁或額度不足。';
+  if (status === 400) return '端點不接受這個請求，請看上面的訊息；常見原因是不支援工具呼叫、額外參數有誤或模型名稱不對。';
+  return undefined;
+}
+
+/** Model ids the endpoint offers (GET /models). */
+export async function listModels(cfg: Pick<LlmConfig, 'provider' | 'baseUrl' | 'apiKey'>, signal?: AbortSignal): Promise<string[]> {
+  const base = cfg.baseUrl.replace(/\/$/, '');
+  const [url, headers]: [string, Record<string, string>] =
+    cfg.provider === 'anthropic'
+      ? [`${base}/v1/models?limit=100`, { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }]
+      : [`${base}/models`, cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}];
+  let r: Response;
+  try {
+    r = await fetch(url, { headers, signal });
+  } catch {
+    throw new LlmError(`連不上 ${url}`, '網址、服務或跨網域設定有問題（同一個端點要能從瀏覽器連）。');
+  }
+  const text = await r.text();
+  if (!r.ok) throw new LlmError(`取得模型清單失敗（${r.status}）：${text.slice(0, 200)}`, statusHint(r.status, ''));
+  let j: any;
+  try { j = JSON.parse(text); } catch { throw new LlmError('模型清單不是 JSON'); }
+  const items: any[] = Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : Array.isArray(j) ? j : [];
+  return [...new Set(items.map((m) => (typeof m === 'string' ? m : m.id ?? m.name ?? m.model)).filter((x): x is string => typeof x === 'string'))].sort();
 }
 
 /** JSON Schema without keys that some endpoints reject. */
@@ -84,7 +117,8 @@ async function post(cfg: LlmConfig, url: string, headers: Record<string, string>
     if (!r.ok) {
       let msg = text.slice(0, 300);
       try { const j = JSON.parse(text); msg = j.error?.message ?? j.error ?? j.message ?? msg; } catch { /* keep text */ }
-      last = new LlmError(`LLM 回應 ${r.status}：${typeof msg === 'string' ? msg : JSON.stringify(msg)}`, r.status === 401 || r.status === 403 ? '請檢查 API key。' : r.status === 404 ? '請檢查網址（OpenAI 相容端點通常以 /v1 結尾）與模型名稱。' : r.status === 429 ? '請求太頻繁或額度不足。' : r.status === 400 ? '端點不接受這個請求：可能不支援工具呼叫，或額外參數有誤。' : undefined);
+      const m = typeof msg === 'string' ? msg : JSON.stringify(msg);
+      last = new LlmError(`LLM 回應 ${r.status}：${m}`, statusHint(r.status, m), MODEL_ERROR.test(m) ? 'model' : undefined);
       if (r.status === 429 || r.status >= 500) continue;
       throw last;
     }

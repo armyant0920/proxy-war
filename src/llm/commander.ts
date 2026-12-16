@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
 import type { Connector } from '../net/channel';
-import { chat, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
+import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
 
 // An LLM commander that runs anywhere JavaScript runs (here: the browser).
 // It uses exactly the MCP tools Claude Desktop would get, through an
@@ -146,6 +146,12 @@ export class Commander {
       if (this.stopped || (e as Error).name === 'AbortError') return;
       this.note('error', (e as Error).message + (e instanceof LlmError && e.hint ? `\n${e.hint}` : ''));
       this.set('error');
+      if (e instanceof LlmError && e.kind === 'model') {
+        try {
+          const ids = await listModels(this.cfg);
+          this.note('info', ids.length ? `這個端點提供的模型：${ids.join('、')}` : '端點回報沒有可用的模型。');
+        } catch { /* the error above already explains */ }
+      }
     }
   }
 }

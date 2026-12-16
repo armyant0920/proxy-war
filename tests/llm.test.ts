@@ -131,3 +131,24 @@ describe('spectators', () => {
     room.stop();
   });
 });
+
+describe('model names', () => {
+  it('lists models and explains an unknown model name', async () => {
+    const { listModels, chat, LlmError } = await import('../src/llm/providers');
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'qwen3.6-35b-a3b' }, { id: 'qwen3.5-122b' }] }));
+      return new Response(JSON.stringify({ error: { message: 'Invalid model name passed in model=chpt-qwen3.5-122b. Call `/v1/models` to view available models for your key.' } }), { status: 400 });
+    }) as typeof fetch;
+    try {
+      const cfg = { provider: 'openai' as const, baseUrl: 'http://x/v1/', model: 'chpt-qwen3.5-122b', apiKey: 'k', retries: 0 };
+      expect(await listModels(cfg)).toEqual(['qwen3.5-122b', 'qwen3.6-35b-a3b']);
+      const err = await chat(cfg, 's', [{ role: 'user', text: 'hi' }], []).catch((e) => e);
+      expect(err).toBeInstanceOf(LlmError);
+      expect(err.kind).toBe('model');
+      expect(err.hint).toContain('模型 id');
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});

@@ -114,6 +114,7 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 
 - claude.ai 的 artifact 禁止連外，要用下載的單檔 HTML（`npm run build:single`）或 `npm run dev`。
 - 本機 LLM 要允許跨網域請求：Ollama 啟動前設 `OLLAMA_ORIGINS=*`；LM Studio 在伺服器設定開 CORS。用檔案直接打開的頁面，來源是 `null`。
+- 模型欄填端點認得的模型 id（例如設定檔裡的 id，不是顯示名稱）；「取得清單」會向端點查 `/models`。模型名稱錯誤時，面板會列出端點提供的模型。
 - 模型要支援工具呼叫（function calling）。端點沒開工具呼叫解析時（例如 vLLM 沒加 `--enable-auto-tool-choice`），Qwen 會把呼叫寫成文字裡的 `<tool_call>{…}</tool_call>`，這裡也會解析；連續兩輪都沒有工具呼叫時面板會提醒。
 
 思考型模型（Qwen3、DeepSeek-R1…）：

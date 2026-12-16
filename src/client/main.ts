@@ -26,7 +26,7 @@ import { applyCommand } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { MapEditor } from '../editor/map-editor';
 import { Commander } from '../llm/commander';
-import { DEFAULTS, type LlmConfig, type Provider } from '../llm/providers';
+import { DEFAULTS, listModels, LlmError, type LlmConfig, type Provider } from '../llm/providers';
 import { memoryConnector, type Connector } from '../net/channel';
 import { Room } from '../server/room';
 import type { MapSource } from '../maps/format';
@@ -316,15 +316,15 @@ class App {
   openLlmDialog(): void {
     const saved = loadLlmSettings();
     overlayCard.innerHTML = `<h3>LLM 對戰</h3>
-      <p class="dim">LLM 透過和 Claude Desktop 一樣的工具、預算與決策窗口下場（藍軍是你或腳本 bot，LLM 是紅軍）。請求從這個瀏覽器直接送出，API key 只存在這台電腦。<br>
+      <p class="dim">LLM 透過和 Claude Desktop 一樣的工具、預算與決策窗口下場（紅軍是 LLM；藍軍可以是你、腳本 bot 或另一個 LLM）。請求從這個瀏覽器直接送出，API key 只存在這台電腦。<br>
       claude.ai 的 artifact 禁止連外，要在下載的單檔 HTML 或 <code>npm run dev</code> 裡用。</p>
       <table class="llm-form">
         <tr><td>供應商</td><td><select id="llmProv"><option value="anthropic">Anthropic API</option><option value="openai">OpenAI 相容（Ollama、LM Studio、OpenAI…）</option></select></td></tr>
         <tr><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
-        <tr><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"></td></tr>
+        <tr><td>模型</td><td><input id="llmModel" size="38" list="llmModelList" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><datalist id="llmModelList"></datalist><div id="llmModelInfo" class="dim"></div></td></tr>
         <tr><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
         <tr><td>藍軍</td><td><label><input type="radio" name="llmVs" value="human" checked> 你自己</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot</label> <label><input type="radio" name="llmVs" value="llm"> 另一個 LLM（同一個端點）</label><span class="dim">　紅軍一律是 LLM</span></td></tr>
-        <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" placeholder="留空 = 和紅軍同一個模型"></td></tr>
+        <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" list="llmModelList" placeholder="留空 = 和紅軍同一個模型"></td></tr>
         <tr><td>最大輸出</td><td><input id="llmMax" type="number" min="512" max="65536" step="512" style="width:6em"> token（思考型模型要給多一點）　逾時 <input id="llmTimeout" type="number" min="30" max="1800" style="width:5em"> 秒</td></tr>
         <tr><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
         <tr><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
@@ -352,6 +352,22 @@ class App {
     prov.value = saved.last ?? 'anthropic';
     fill(prov.value as Provider, true);
     prov.onchange = () => fill(prov.value as Provider, true);
+  }
+
+  /** Ask the endpoint which model ids it accepts and offer them in the model fields. */
+  private async llmModels(): Promise<void> {
+    const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
+    const info = q<HTMLElement>('llmModelInfo');
+    const cfg = { provider: q<HTMLSelectElement>('llmProv').value as Provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim() };
+    if (!cfg.baseUrl) return this.toast('請先填網址');
+    info.textContent = '查詢中…';
+    try {
+      const ids = await listModels(cfg);
+      q<HTMLDataListElement>('llmModelList').innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join('');
+      info.textContent = ids.length ? `可用（點輸入框可選）：${ids.join('、')}` : '端點回報沒有可用的模型。';
+    } catch (e) {
+      info.textContent = (e as Error).message + (e instanceof LlmError && e.hint ? ` ${e.hint}` : '');
+    }
   }
 
   private llmGo(): void {
@@ -1255,6 +1271,9 @@ class App {
         break;
       case 'llmGo':
         this.llmGo();
+        break;
+      case 'llmModels':
+        void this.llmModels();
         break;
       case 'llmLeave':
         this.leaveLlmMatch();
