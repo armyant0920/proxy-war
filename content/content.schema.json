@@ -80,7 +80,8 @@
           "minimum": 1,
           "maximum": 50
         }
-      }
+      },
+      "description": "經濟：開局資源、收入、人口"
     },
     "capture": {
       "type": "object",
@@ -108,7 +109,8 @@
           "minimum": 1,
           "maximum": 100
         }
-      }
+      },
+      "description": "佔領據點"
     },
     "buildRadius": {
       "type": "number",
@@ -246,7 +248,8 @@
           "description": "衝刺最長秒數",
           "minimum": 0
         }
-      }
+      },
+      "description": "英雄規則：經驗、等級、成長、復活"
     },
     "pointHeal": {
       "type": "object",
@@ -436,6 +439,10 @@
           "type": "boolean",
           "description": "主堡：開局就有，全滅即落敗"
         },
+        "collector": {
+          "type": "boolean",
+          "description": "採集點：據點的收入來源，每個據點一座，只能蓋在己方據點範圍內"
+        },
         "attack": {
           "type": "object",
           "required": [
@@ -461,7 +468,8 @@
               "minimum": 0.05,
               "maximum": 60
             }
-          }
+          },
+          "description": "會自動攻擊（例如防禦塔）；沒有這欄就不攻擊"
         },
         "heal": {
           "type": "object",
@@ -488,7 +496,8 @@
               "minimum": 0,
               "maximum": 600
             }
-          }
+          },
+          "description": "範圍治療；沒有這欄就不治療"
         }
       }
     },
@@ -606,7 +615,8 @@
                 "maximum": 100
               }
             }
-          }
+          },
+          "description": "效果：對英雄本身（on = \"hero\"）或某個技能的數值加上或乘上"
         }
       }
     },

@@ -22,9 +22,10 @@ import {
   type HeroId,
   type Stance,
 } from '../sim/index';
-import { applyCommand } from '../sim/index';
+import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { MapEditor } from '../editor/map-editor';
+import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
 import { DEFAULTS, listModels, LlmError, type LlmConfig, type Provider } from '../llm/providers';
 import { memoryConnector, type Connector } from '../net/channel';
@@ -151,13 +152,33 @@ class App {
   /** A map loaded from a map file (editor or import); undefined = generate from the seed. */
   customMap: GameMap | undefined = undefined;
   private editor: MapEditor | null = null;
+  /** Content from the content editor or a replay; undefined = the default pack. Kept across restarts. */
+  customContent: Content | undefined = undefined;
+  private contentEditor: ContentEditor | null = null;
   private pausedBeforeEditor = false;
+
+  openContentEditor(): void {
+    this.contentEditor ??= new ContentEditor(
+      () => this.state.content,
+      () => this.customMap,
+      (content) => {
+        this.start((Math.random() * 1e9) | 0, content, this.customMap);
+        this.paused = false;
+        this.toast(`試玩內容：${content.name}`);
+      },
+      () => { this.paused = this.pausedBeforeEditor; },
+      (msg) => this.toast(msg),
+    );
+    this.pausedBeforeEditor = this.paused;
+    this.paused = true;
+    this.contentEditor.open();
+  }
 
   openEditor(): void {
     this.editor ??= new MapEditor(
       () => this.state.content,
       (map) => {
-        this.start((Math.random() * 1e9) | 0, undefined, map);
+        this.start((Math.random() * 1e9) | 0, this.customContent, map);
         this.paused = false;
         this.toast(`試玩地圖：${map.file?.name ?? ''}`);
       },
@@ -173,6 +194,7 @@ class App {
   start(seed: number, content?: Content, map?: GameMap): void {
     this.seed = seed;
     this.customMap = map;
+    this.customContent = content && content.hash !== DEFAULT_CONTENT.hash ? content : undefined;
     this.state = createGame({ seed, content, map });
     this.pid = 0;
     this.selection.clear();
@@ -292,7 +314,7 @@ class App {
     this.remote?.close();
     this.remote = null;
     llmPanel.hidden = true;
-    if (restart) this.start(this.seed, undefined, this.customMap);
+    if (restart) this.start(this.seed, this.customContent, this.customMap);
   }
 
   private llmLogShown = '';
@@ -1100,6 +1122,7 @@ class App {
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
       ${this.remote ? '' : '<button data-action="mapEditor" title="畫地形、放據點、對稱編輯，做好直接試玩">地圖編輯器</button>'}
+      ${this.remote ? '' : `<button data-action="contentEditor" title="改單位、建築、英雄、技能、天賦與經濟；可以用 bot 對戰比較改動的影響"${this.customContent ? ' class="on"' : ''}>內容編輯器${this.customContent ? `：${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}` : ''}</button>`}
       ${this.remote ? '' : '<button data-action="llm" title="讓 LLM 當紅軍：Anthropic API 或本機 LLM">LLM 對戰…</button>'}
       <button data-action="help">說明 (H)</button>`;
     if (stats !== this.hudParts.stats) {
@@ -1199,9 +1222,10 @@ class App {
     if (b && b.owner === this.pid && b.complete) {
       buildingDef(this.obs, b.type).produces.forEach((t, i) => {
         const def = unitDef(this.obs, t);
-        const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < 5;
+        const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < o.content.economy.maxQueue;
+        const key = ['Q', 'W'][i];
         parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" ${can ? '' : 'disabled'}>
-          ${def.name} <small>(${i === 0 ? 'Q' : 'W'})</small><br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
+          ${def.name}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
@@ -1285,14 +1309,17 @@ class App {
       case 'mapEditor':
         this.openEditor();
         break;
+      case 'contentEditor':
+        this.openContentEditor();
+        break;
       case 'newMap':
         if (this.remote) this.remote.control('restart');
-        else this.start((Math.random() * 1e9) | 0);
+        else this.start((Math.random() * 1e9) | 0, this.customContent);
         overlay.classList.remove('show');
         break;
       case 'restart':
         if (this.remote) this.remote.control('restart', this.seed);
-        else this.start(this.seed, undefined, this.customMap);
+        else this.start(this.seed, this.customContent, this.customMap);
         overlay.classList.remove('show');
         break;
       case 'notes':
@@ -1322,7 +1349,7 @@ class App {
         this.takeOver();
         break;
       case 'exitPlayback':
-        this.start(this.seed, undefined, this.customMap);
+        this.start(this.seed, this.customContent, this.customMap);
         this.toast('已離開重播');
         break;
       case 'closeOverlay':

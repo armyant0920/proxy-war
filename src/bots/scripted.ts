@@ -64,6 +64,24 @@ export const STYLES: Record<string, BotStyle> = {
 };
 
 const MAX_BARRACKS = 3;
+
+/**
+ * The ids this bot's plan needs. The styles name default-content ids; with other
+ * content the bot falls back to what the content's flags say (a collector, a
+ * building that attacks, one that produces) or skips that part of the plan,
+ * so edited content makes the bot do less, never crash.
+ */
+function planIds(obs: Observation, style: BotStyle): { collector: BuildingType | null; defense: BuildingType | null; barracks: BuildingType | null; hero: HeroId | null } {
+  const B = obs.content.buildings;
+  const has = (k: string) => Object.hasOwn(B, k);
+  const first = (ok: (d: (typeof B)[string]) => boolean) => (Object.keys(B).sort().find((k) => ok(B[k]!)) ?? null) as BuildingType | null;
+  return {
+    collector: has('collector') && B.collector!.collector ? ('collector' as BuildingType) : first((d) => !!d.collector && d.buildable),
+    defense: has(style.defense) && B[style.defense]!.buildable ? style.defense : first((d) => !!d.attack && d.buildable && !d.collector),
+    barracks: has('barracks') && B.barracks!.buildable ? ('barracks' as BuildingType) : first((d) => d.buildable && !d.main && d.produces.length > 0),
+    hero: Object.hasOwn(obs.content.heroes, style.hero) ? style.hero : ((Object.keys(obs.content.heroes).sort()[0] ?? null) as HeroId | null),
+  };
+}
 const FLOAT_LIMIT = 500;
 /** Idle units this close to a point we do not own will take it, on top of planned captures. */
 const OPPORTUNISTIC_RANGE = 4;
@@ -122,27 +140,28 @@ export class ScriptedBot implements Controller {
     cmds.push(...this.heroOrders(obs, mine, enemies, home, used));
 
     // 0. Points first: a collector makes a point pay; then one defence beside it.
+    const ids = planIds(obs, this.style);
     let resources = obs.resources;
     let saveForOutpost = 0;
     const enemyHome = obs.map.starts.find((_, i) => i !== me) ?? mapMid;
     const owned = obs.points.filter((p) => p.owner === me && p.progress >= 1).sort((a, b) => d(a, home) - d(b, home) || a.id - b.id);
     for (const p of owned) {
       const inZone = myBuildings.filter((b) => b.pointId === p.id);
-      const hasCollector = inZone.some((b) => b.type === 'collector');
-      const want: BuildingType | null = !hasCollector ? 'collector' : !inZone.some((b) => b.type === this.style.defense) ? this.style.defense : null;
+      const hasCollector = !ids.collector || inZone.some((b) => b.type === ids.collector);
+      const want: BuildingType | null = !hasCollector ? ids.collector : ids.defense && !inZone.some((b) => b.type === ids.defense) ? ids.defense : null;
       if (!want) continue;
       const cost = buildingDef(obs, want).cost;
       if (resources < cost) {
-        if (want === 'collector') saveForOutpost = cost; // hold production until it can be paid for
+        if (want === ids.collector) saveForOutpost = cost; // hold production until it can be paid for
         break;
       }
       // Collector on the home side of the point, defence on the enemy side.
-      const aim = want === 'collector' ? toward(p, home, 3) : toward(p, enemyHome, 2);
+      const aim = want === ids.collector ? toward(p, home, 3) : toward(p, enemyHome, 2);
       const spot = findSpot(obs, want, p, obs.content.zoneRadius - 0.5, aim);
       if (!spot) continue;
       cmds.push({
         type: 'build', buildingType: want, tx: spot.tx, ty: spot.ty,
-        note: want === 'collector' ? '規則：據點佔下後先蓋採集點，才有收入' : `規則：採集點蓋好後，在據點靠敵方那側加一座${buildingDef(obs, want).name}`,
+        note: want === ids.collector ? '規則：據點佔下後先蓋採集點，才有收入' : `規則：採集點蓋好後，在據點靠敵方那側加一座${buildingDef(obs, want).name}`,
       });
       resources -= cost;
       break; // one building per decision; the next one goes up once this shows in the observation
@@ -150,13 +169,14 @@ export class ScriptedBot implements Controller {
 
     // 1. Production.
     let pop = obs.pop.used + obs.pop.queued;
-    const barracks = obs.buildings.filter((b) => b.owner === me && b.type === 'barracks').length;
+    const barracks = obs.buildings.filter((b) => b.owner === me && b.type === ids.barracks).length;
     // First barracks on the style's schedule; more whenever money piles up faster than one HQ can spend it.
     const wantBarracks =
+      ids.barracks !== null &&
       barracks < MAX_BARRACKS &&
       ((barracks === 0 && obs.tick >= this.style.barracksAt * TICK_RATE) ||
         (obs.resources >= FLOAT_LIMIT && obs.pop.used + obs.pop.queued < obs.pop.cap - 4));
-    const saveForBarracks = (wantBarracks ? buildingDef(obs, 'barracks').cost : 0) + saveForOutpost;
+    const saveForBarracks = (wantBarracks ? buildingDef(obs, ids.barracks!).cost : 0) + saveForOutpost;
     for (const b of myBuildings) {
       if (!b.complete || !buildingDef(obs, b.type).produces.length || (b.queue?.length ?? 0) >= 2) continue;
       const t = this.nextUnit(obs, b);
@@ -168,11 +188,11 @@ export class ScriptedBot implements Controller {
     }
 
     // 2. Barracks.
-    if (wantBarracks && resources >= buildingDef(obs, 'barracks').cost && obs.tick >= this.nextBuildTry) {
-      const spot = this.findBuildSpot(obs, hq, mapMid);
+    if (wantBarracks && resources >= buildingDef(obs, ids.barracks!).cost && obs.tick >= this.nextBuildTry) {
+      const spot = this.findBuildSpot(obs, ids.barracks!, hq, mapMid);
       if (spot)
         cmds.push({
-          type: 'build', buildingType: 'barracks', tx: spot.x, ty: spot.y,
+          type: 'build', buildingType: ids.barracks!, tx: spot.x, ty: spot.y,
           note: barracks === 0 ? `規則：開局 ${this.style.barracksAt} 秒後蓋第一座兵營` : `規則：資源囤積超過 ${FLOAT_LIMIT}，加蓋兵營`,
         });
       this.nextBuildTry = obs.tick + 5 * TICK_RATE;
@@ -268,7 +288,7 @@ export class ScriptedBot implements Controller {
 
   private nextUnit(obs: Observation, b: ObsBuilding): UnitType {
     const produces = buildingDef(obs, b.type).produces;
-    if (b.type === 'barracks') return produces.includes('heavy') ? 'heavy' : produces[0]!;
+    if (b.type === planIds(obs, this.style).barracks) return produces.includes('heavy') ? 'heavy' : produces[0]!;
     const mix = this.style.mix.filter((t) => produces.includes(t));
     const i = this.mixIndex.get(b.id) ?? 0;
     this.mixIndex.set(b.id, i + 1);
@@ -297,7 +317,8 @@ export class ScriptedBot implements Controller {
   private heroOrders(obs: Observation, mine: ObsUnit[], enemies: ObsUnit[], home: Vec, used: Set<number>): Command[] {
     const out: Command[] = [];
     if (obs.heroPick) {
-      out.push({ type: 'pickHero', hero: this.style.hero, note: `規則：${this.style.name}風格固定選${unitDef(obs, this.style.hero).name}` });
+      const hero = planIds(obs, this.style).hero;
+      if (hero) out.push({ type: 'pickHero', hero, note: `規則：${this.style.name}風格固定選${unitDef(obs, hero).name}` });
       return out;
     }
     const h = obs.hero;
@@ -346,9 +367,9 @@ export class ScriptedBot implements Controller {
     return out;
   }
 
-  private findBuildSpot(obs: Observation, hq: ObsBuilding, to: Vec): Vec | null {
+  private findBuildSpot(obs: Observation, type: BuildingType, hq: ObsBuilding, to: Vec): Vec | null {
     const home = center(hq);
-    const spot = findSpot(obs, "barracks", home, obs.content.buildRadius, toward(home, to, 5));
+    const spot = findSpot(obs, type, home, obs.content.buildRadius, toward(home, to, 5));
     return spot ? { x: spot.tx, y: spot.ty } : null;
   }
 
