@@ -41,8 +41,8 @@ export class GameLink {
   over: { winner: number | null } | null = null;
   lastObs: Obs | null = null;
   groups = new Map<string, number[]>();
-  /** Events not yet shown to the commander. */
-  events: { text: string; major: boolean }[] = [];
+  /** Events not yet shown to the commander. `human` = a message from the player: wait_for_event returns at once. */
+  events: { text: string; major: boolean; human?: boolean }[] = [];
 
   constructor(
     /** A ws:// URL (Node: the `ws` package) or a connector, e.g. an in-memory link to a Room in the same page. */
@@ -53,6 +53,11 @@ export class GameLink {
     readonly detachment?: string | number,
   ) {
     this.connector = typeof target === 'string' ? wsConnector(target, WebSocket as never) : target;
+  }
+
+  /** A message from the human player, shown in the next situation; wakes wait_for_event. */
+  notify(text: string): void {
+    this.events.push({ text, major: true, human: true });
   }
 
   /** Connect (once) and wait for the seat to be assigned. */
@@ -598,7 +603,7 @@ export function createMcpServer(link: GameLink): McpServer {
     'wait_for_event',
     {
       description:
-        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
+        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, a message from your human, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
       inputSchema: { max_seconds: z.number().min(1).max(30).optional().describe('Game seconds to wait at most (default 10, max 30)') },
     },
     guard(async (a: { max_seconds?: number }) => {
@@ -613,7 +618,9 @@ export function createMcpServer(link: GameLink): McpServer {
       const start = link.tick;
       const limit = Math.round((a.max_seconds ?? 10) * TICK_RATE);
       const from = link.events.length;
+      // A message from the player that arrived while deciding: return right away.
       for (;;) {
+        if (link.events.some((e) => e.human)) break;
         await link.waitTicks(TICK_RATE);
         if (link.over) break;
         if (link.windowOpen) break;

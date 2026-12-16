@@ -11,7 +11,7 @@ import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } f
 
 export interface LogEntry {
   at: number;
-  kind: 'say' | 'think' | 'tool' | 'result' | 'error' | 'info' | 'turn';
+  kind: 'say' | 'think' | 'tool' | 'result' | 'error' | 'info' | 'turn' | 'human';
   text: string;
 }
 export type CommanderStatus = 'starting' | 'thinking' | 'acting' | 'waiting' | 'over' | 'stopped' | 'error';
@@ -21,7 +21,16 @@ const MAX_CALLS_PER_TURN = 16;
 /** Tools the browser commander leaves out: one LLM commands the whole side. */
 const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 'disband_detachment']);
 
-const BROWSER_NOTE = `You play in real time with decision windows: the game pauses while you think. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event to end your turn. Keep turns short — at most a handful of tool calls.`;
+const WINDOW_NOTE = `You play with decision windows: the game pauses while you think. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event to end your turn. Keep turns short — at most a handful of tool calls.`;
+const REALTIME_NOTE = `The game runs in real time and does not wait for you: while you think, the battle goes on. Between your orders units act on their stance (they defend themselves, hold or chase as set). Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event — it returns when something important happens. Keep turns short.`;
+const SUB_NOTE = `You command one detachment for a human player, who plays the rest of the side at the same time (their hero and other units are not yours). Your mission — the human's guideline for this detachment — is in the situation report; they may change it or send you messages during the game. Follow them; if something makes that impossible, say why in a report.`;
+
+export interface CommanderOptions {
+  /** Join as the sub-agent of this detachment (delegated by the human). */
+  detachment?: number;
+  /** Strategy written before the match by the human; goes into the system prompt. */
+  doctrine?: string;
+}
 
 export class Commander {
   status: CommanderStatus = 'starting';
@@ -32,6 +41,8 @@ export class Commander {
   private client: Client | null = null;
   private link: GameLink;
   private reports: string[] = [];
+  /** Messages from the human this match (kept for the next turns: a fresh turn would forget them). */
+  private told: string[] = [];
   private silentTurns = 0;
 
   constructor(
@@ -39,8 +50,25 @@ export class Commander {
     connector: Connector,
     seat: number,
     private onUpdate: () => void,
+    private opts: CommanderOptions = {},
   ) {
-    this.link = new GameLink(connector, seat, `llm:${cfg.model || cfg.provider}`);
+    this.link = new GameLink(connector, seat, `llm:${cfg.model || cfg.provider}`, opts.detachment);
+  }
+
+  /** The player rewrote this detachment's guideline (the mission in the game state); point it out at once. */
+  missionChanged(text: string): void {
+    if (this.stopped) return;
+    this.note('human', `準則已更新：${text || '（空白）'}`);
+    this.link.notify(`your human commander changed your mission to: "${text.slice(0, 600)}"`);
+  }
+
+  /** Say something to the LLM during the game: it sees it at once (real time) or in its next window. */
+  tell(text: string): void {
+    const t = text.trim();
+    if (!t || this.stopped) return;
+    this.told.push(t);
+    this.note('human', `你：${t}`);
+    this.link.notify(`message from your human commander: "${t.slice(0, 600)}"`);
   }
 
   get seat(): number {
@@ -101,7 +129,10 @@ export class Commander {
       const rules = (await this.call('get_rules')).text;
       const lang = this.cfg.language?.trim();
       const langNote = lang ? `\n\nWrite the "why" of your orders and your reports in ${lang}; the people watching read them in that language. Tool names and arguments stay as they are.` : '';
-      const system = `${INSTRUCTIONS}\n\n${BROWSER_NOTE}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
+      const doctrine = this.opts.doctrine?.trim();
+      const docNote = doctrine ? `\n\n# Strategy from your human commander (written before the match)\n${doctrine.slice(0, 4000)}\nFollow it unless the situation clearly makes it impossible; if you deviate, say why in a report.` : '';
+      const subNote = this.opts.detachment !== undefined ? `\n\n${SUB_NOTE}` : '';
+      const system = `${INSTRUCTIONS}\n\n${this.link.windowMode ? WINDOW_NOTE : REALTIME_NOTE}${subNote}${docNote}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
       this.note('info', `已連上對局，${tools.length} 個工具可用`);
       let msgs: Msg[] = [{ role: 'user', text: `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\nGive your first orders, then call wait_for_event.` }];
       this.turns = 1;
@@ -157,7 +188,11 @@ export class Commander {
           callsThisTurn = 0;
           this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
           const recent = this.reports.slice(-3).map((r) => `- ${r}`).join('\n');
-          msgs = [{ role: 'user', text: `New decision window.\n${next}${recent ? `\n\nYour recent reports (your own earlier read of the game):\n${recent}` : ''}\n\nGive your orders, then call wait_for_event.` }];
+          const told = this.told.slice(-3).map((r) => `- ${r}`).join('\n');
+          msgs = [{
+            role: 'user',
+            text: `${this.link.windowMode ? 'New decision window.' : 'New turn.'}\n${next}${told ? `\n\nWhat your human commander told you this game (latest last):\n${told}` : ''}${recent ? `\n\nYour recent reports (your own earlier read of the game):\n${recent}` : ''}\n\nGive your orders, then call wait_for_event.`,
+          }];
         }
       }
       if (this.link.over) this.set('over');

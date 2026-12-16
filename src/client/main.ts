@@ -27,6 +27,20 @@ import { Renderer, renderMinimap, type Ghost } from './render';
 import { MapEditor } from '../editor/map-editor';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
+import { AgentPanel, type PanelSection } from './agent-panel';
+import { runAgent, type AgentRun } from '../agents/run-agent';
+import { DetachmentBot } from '../bots/command';
+import { MODES } from '../sim/config';
+import type { SeatConfig } from '../gateway/protocol';
+
+/** A detachment the player delegated, and the AI running it (an LLM, or a scripted sub-agent). */
+interface Delegate {
+  detId: number;
+  name: string;
+  guideline: string;
+  commander?: Commander;
+  bot?: AgentRun;
+}
 import { DEFAULTS, listModels, LlmError, type LlmConfig, type Provider } from '../llm/providers';
 import { memoryConnector, type Connector } from '../net/channel';
 import { Room } from '../server/room';
@@ -270,10 +284,12 @@ class App {
       onWelcome: () => {
         this.pid = this.remote!.seat;
         this.seed = this.remote!.seed;
+        this.lobbyShown = '';
+        // A single-player game handed to an in-page room for delegation goes on where it was.
+        if (this.coop?.ownRoom) return;
         this.selection.clear();
         this.needCenter = true;
         overlay.classList.remove('show');
-        this.lobbyShown = '';
         this.toast(this.llm ? (this.remote!.spectator ? `觀戰：${this.llm.vs === 'llm' ? 'LLM 對 LLM' : '腳本 bot 對 LLM'}` : `LLM 對戰開始，你是 ${PLAYER_NAMES[this.pid]}`) : `已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
       },
       onClose: () => { if (!this.llm) this.toast('與伺服器的連線中斷，請重新整理頁面'); },
@@ -284,8 +300,9 @@ class App {
   llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm' } | null = null;
 
   /** Red is always an LLM; blue is you, a scripted bot, or a second LLM (`blue`). */
-  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig): void {
+  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig, doctrine: { red?: string; blue?: string } = {}): void {
     this.leaveLlmMatch(false);
+    this.leaveCoop();
     const style = this.opponent === 'rush' ? 'rush' : 'balanced';
     const room = new Room({
       seats: [vs === 'human' ? { kind: 'human' } : vs === 'bot' ? { kind: 'bot', style } : { kind: 'agent' }, { kind: 'agent' }],
@@ -297,8 +314,8 @@ class App {
       windowTimeoutMs: 10 * 60 * 1000,
     });
     const update = () => this.renderLlmPanel();
-    const commanders = [new Commander(cfg, memoryConnector(room, '本機對局'), 1, update)];
-    if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update));
+    const commanders = [new Commander(cfg, memoryConnector(room, '本機對局'), 1, update, { doctrine: doctrine.red })];
+    if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update, { doctrine: doctrine.blue }));
     this.llm = { room, commanders, vs };
     this.goRemote(memoryConnector(room, '本機對局'), vs === 'human' ? 'human' : 'spectator');
     for (const c of commanders) void c.run();
@@ -308,36 +325,192 @@ class App {
   leaveLlmMatch(restart = true): void {
     if (!this.llm) return;
     const { room, commanders } = this.llm;
+    this.leaveCoop();
     this.llm = null;
     for (const c of commanders) c.stop();
     room.stop();
     this.remote?.close();
     this.remote = null;
-    llmPanel.hidden = true;
+    this.agentPanel.hide();
     if (restart) this.start(this.seed, this.customContent, this.customMap);
   }
 
-  private llmLogShown = '';
+  /** The AI panel: whole-side LLMs of an LLM match, then the player's delegated detachments. */
   renderLlmPanel(): void {
+    const sections: PanelSection[] = [];
     const l = this.llm;
-    if (!l) { llmPanel.hidden = true; return; }
-    llmPanel.hidden = false;
-    const st: Record<string, string> = { starting: '連線中', thinking: '思考中…', acting: '下令中', waiting: '回合結束，遊戲進行中', over: '對局結束', stopped: '已停止', error: '發生錯誤' };
-    const per = l.commanders.length > 1 ? 14 : 40;
-    const body = l.commanders.map((c) => `<div class="llm-side">
-      <div class="head"><b style="color:${playerColor(c.seat)}">${PLAYER_NAMES[c.seat]} LLM</b> <span class="dim">${esc(c.model)}</span> <span class="llm-st llm-${c.status}">${st[c.status] ?? c.status}</span></div>
-      <div class="dim">第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}${c.tokens.cacheReported ? `（快取 ${c.tokens.cached.toLocaleString()}）` : ''}／輸出 ${c.tokens.output.toLocaleString()}${l.vs === 'human' ? '・這是對手的思考，測試用' : ''}</div>
-      <div class="llm-log">${c.log.slice(-per).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('')}</div></div>`).join('');
-    const key = body;
-    if (key === this.llmLogShown) return;
-    this.llmLogShown = key;
-    llmPanel.innerHTML = `<div class="head"><b>LLM 對戰</b><span class="grow"></span><button data-action="llmLeave">結束 LLM 對戰</button></div>${body}`;
-    llmPanel.querySelectorAll('.llm-log').forEach((x) => (x.scrollTop = x.scrollHeight));
+    if (l)
+      for (const c of l.commanders)
+        sections.push({ key: `seat:${c.seat}`, title: `${PLAYER_NAMES[c.seat]} LLM`, color: playerColor(c.seat), subtitle: c.model, commander: c, canTell: true, canRecall: false, note: l.vs === 'human' ? '這是對手的思考，測試用' : undefined });
+    for (const d of this.coop?.delegates ?? []) {
+      const det = this.obs.detachments.find((x) => x.id === d.detId);
+      sections.push({
+        key: `det:${d.detId}`, title: `分隊 ${d.name}`, color: playerColor(this.pid),
+        subtitle: d.commander ? d.commander.model : '腳本 bot（讀不懂準則）', commander: d.commander,
+        scriptStatus: () => `${this.obs.detachments.find((x) => x.id === d.detId)?.unitIds.length ?? 0} 個單位・已下 ${d.bot?.stats.sent ?? 0} 個指令`,
+        guideline: det?.mission ?? d.guideline, canTell: !!d.commander, canRecall: true,
+      });
+    }
+    if (!sections.length) return this.agentPanel.hide();
+    this.agentPanel.show(l ? 'LLM 對戰' : 'AI 分隊', l ? '結束 LLM 對戰' : '全部收回', sections);
   }
 
-  openLlmDialog(): void {
+  // ---- delegation (M4f): units handed to an AI detachment with a guideline, in real time ----
+  /** Delegated detachments and the room they run in: the LLM match's, or one that took over this single-player game. */
+  coop: { room: Room; ownRoom: boolean; delegates: Delegate[] } | null = null;
+  /** LLM settings from the "LLM 對戰" dialog this session (API key included even when not remembered). */
+  llmCfg: LlmConfig | null = null;
+  private pendingDelegate: number[] = [];
+  private panelAt = 0;
+  readonly agentPanel = new AgentPanel(llmPanel, {
+    tell: (key, text) => this.panelAgent(key)?.tell(text),
+    guideline: (key, text) => this.setGuideline(Number(key.slice(4)), text),
+    recall: (key) => this.recall(Number(key.slice(4))),
+    close: () => (this.llm ? this.leaveLlmMatch() : this.recallAll()),
+  });
+
+  private panelAgent(key: string): Commander | undefined {
+    if (key.startsWith('seat:')) return this.llm?.commanders.find((c) => c.seat === Number(key.slice(5)));
+    return this.coop?.delegates.find((d) => d.detId === Number(key.slice(4)))?.commander;
+  }
+
+  /** Delegation works on your own side in a game running in this page (not online, not a replay, not watching). */
+  canDelegate(): boolean {
+    if (this.playback || this.spectate) return false;
+    if (this.remote) return !this.remote.spectator && (!!this.coop || this.llm?.vs === 'human');
+    return true;
+  }
+
+  /** Stop every delegated AI and, if the room was ours, hand control back to the plain single-player loop. */
+  leaveCoop(): void {
+    const c = this.coop;
+    if (!c) return;
+    this.coop = null;
+    for (const d of c.delegates) { d.commander?.stop(); d.bot?.stop(); }
+    if (c.ownRoom) {
+      c.room.stop();
+      this.remote?.close();
+      this.remote = null;
+    }
+    this.renderLlmPanel();
+  }
+
+  /** The single-player game continues in a Room in this page, so agents can join it through the gateway. */
+  private handOverToRoom(): Room {
+    const seats: SeatConfig[] = this.state.players.map((p) => (p.id === this.pid ? { kind: 'human' } : { kind: 'bot', style: this.opponent === 'rush' ? 'rush' : 'balanced' }));
+    const room = new Room({ seats, resume: { state: this.state, log: this.log }, map: this.customMap, debug: true });
+    room.paused = this.paused;
+    room.speed = this.speed;
+    this.goRemote(memoryConnector(room, '本機對局'), 'human');
+    return room;
+  }
+
+  openDelegateDialog(): void {
+    const ids = this.pendingDelegate.length && overlay.classList.contains('show') ? this.pendingDelegate : this.selectedUnits().map((u) => u.id);
+    if (!ids.length) return this.toast('先選取要委派的單位');
+    if ((this.coop?.delegates.length ?? 0) >= MODES[this.obs.mode]!.maxAgentsPerSide) return this.toast(`最多 ${MODES[this.obs.mode]!.maxAgentsPerSide} 個 AI 分隊`);
+    this.pendingDelegate = ids;
+    const cfg = this.llmCfg ?? cfgFromSaved();
+    let n = (this.coop?.delegates.length ?? 0) + 1;
+    while (this.obs.detachments.some((d) => d.name === `分隊${n}`)) n++;
+    overlayCard.innerHTML = `<h3>委派給 AI</h3>
+      <p class="dim">把選取的 ${ids.length} 個單位交給一個 AI 分隊。遊戲不暫停：AI 照自己的速度下令，兩次下令之間單位依姿態自主行動。你的英雄和其他單位照常由你操作；準則、喊話、收回都在右側面板。</p>
+      <table class="llm-form">
+        <tr><td>分隊名稱</td><td><input id="dgName" value="分隊${n}" maxlength="24" size="16"></td></tr>
+        <tr><td>準則</td><td><textarea id="dgGuide" rows="4" cols="46" maxlength="600" placeholder="例如：守住 C 點，不要追過河；血少就退回據點。之後可以隨時修改。"></textarea></td></tr>
+        <tr><td>執行者</td><td>
+          <label><input type="radio" name="dgKind" value="llm" ${cfg ? 'checked' : 'disabled'}> LLM${cfg ? `（${esc(cfg.model)}）` : '（還沒設定）'}</label> <button data-action="llmSetup">LLM 設定…</button><br>
+          <label><input type="radio" name="dgKind" value="bot" ${cfg ? '' : 'checked'}> 腳本 bot：讀不懂準則，固定先佔附近據點再進攻；不用 LLM</label></td></tr>
+      </table>
+      <p><button data-action="delegateGo">委派</button> <button data-action="closeOverlay">取消</button></p>`;
+    overlay.classList.add('show');
+    (overlayCard.querySelector('#dgGuide') as HTMLTextAreaElement).focus();
+  }
+
+  private delegateGo(): void {
+    const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
+    const name = q<HTMLInputElement>('dgName').value.trim();
+    const guide = q<HTMLTextAreaElement>('dgGuide').value.trim();
+    const kind = (overlayCard.querySelector('input[name=dgKind]:checked') as HTMLInputElement | null)?.value as 'llm' | 'bot' | undefined;
+    if (!name) return this.toast('請填分隊名稱');
+    if (this.obs.detachments.some((d) => d.name === name)) return this.toast('已經有同名的分隊');
+    if (!kind) return this.toast('請選執行者');
+    const cfg = kind === 'llm' ? (this.llmCfg ?? cfgFromSaved()) : null;
+    if (kind === 'llm' && !cfg) return this.toast('先按「LLM 設定…」填好端點');
+    const ids = this.pendingDelegate;
+    this.pendingDelegate = [];
+    overlay.classList.remove('show');
+    void this.startDelegate(ids, name, guide, cfg);
+  }
+
+  private async startDelegate(ids: number[], name: string, guideline: string, cfg: LlmConfig | null): Promise<void> {
+    if (!this.coop) {
+      const room = this.llm?.vs === 'human' ? this.llm.room : this.handOverToRoom();
+      this.coop = { room, ownRoom: !this.llm, delegates: [] };
+    }
+    const coop = this.coop;
+    const until = async <T>(get: () => T | undefined | false, ms = 5000): Promise<T | undefined> => {
+      for (const t0 = Date.now(); Date.now() - t0 < ms; await new Promise((r) => setTimeout(r, 30))) {
+        const v = get();
+        if (v) return v;
+      }
+      return undefined;
+    };
+    if (!(await until(() => this.remote?.welcomeSeen() && this.remote.obs))) return this.toast('委派失敗：連不上頁面內的對局');
+    // Each detachment gets an even share of the side's agent order budget (your own orders are not affected).
+    const share = Math.floor(100 / (this.obs.detachments.length + 1));
+    for (const d of this.obs.detachments) this.send({ type: 'updateDetachment', detachmentId: d.id, share });
+    this.send({ type: 'createDetachment', name, unitIds: ids, share, mission: guideline });
+    const det = await until(() => this.obs.detachments.find((d) => d.name === name));
+    if (!det || this.coop !== coop) return this.toast('委派失敗：分隊沒有建立起來');
+    const conn = memoryConnector(coop.room, '本機對局');
+    const d: Delegate = { detId: det.id, name, guideline };
+    if (cfg) {
+      d.commander = new Commander(cfg, conn, this.pid, () => this.renderLlmPanel(), { detachment: det.id });
+      void d.commander.run();
+    } else {
+      const units = this.obs.units.filter((u) => ids.includes(u.id));
+      const y = units.reduce((a, u) => a + u.y, 0) / Math.max(1, units.length);
+      d.bot = runAgent(conn, new DetachmentBot(y < this.obs.map.height / 2 ? 'north' : 'south'), this.pid, det.id);
+      d.bot.done.catch((e: Error) => this.toast(`分隊「${name}」的腳本 bot 停止：${e.message}`));
+    }
+    coop.delegates.push(d);
+    this.renderLlmPanel();
+    this.toast(`已把 ${ids.length} 個單位委派給「${name}」${cfg ? '' : '（腳本 bot）'}`);
+  }
+
+  setGuideline(detId: number, text: string): void {
+    const d = this.coop?.delegates.find((x) => x.detId === detId);
+    if (!d) return;
+    d.guideline = text;
+    this.send({ type: 'updateDetachment', detachmentId: detId, mission: text });
+    d.commander?.missionChanged(text);
+    if (!d.commander) this.toast('已更新準則（腳本 bot 讀不懂準則，只有 LLM 會照著做）');
+  }
+
+  /** Stop a detachment's AI and give its units back. */
+  recall(detId: number): void {
+    const c = this.coop;
+    const i = c?.delegates.findIndex((x) => x.detId === detId) ?? -1;
+    if (!c || i < 0) return;
+    const [d] = c.delegates.splice(i, 1);
+    d!.commander?.stop();
+    d!.bot?.stop();
+    this.send({ type: 'disbandDetachment', detachmentId: detId });
+    const rest = this.obs.detachments.filter((x) => x.id !== detId);
+    for (const x of rest) this.send({ type: 'updateDetachment', detachmentId: x.id, share: Math.floor(100 / rest.length) });
+    this.renderLlmPanel();
+    this.toast(`已收回「${d!.name}」，單位回到你手上`);
+  }
+
+  recallAll(): void {
+    for (const d of [...(this.coop?.delegates ?? [])]) this.recall(d.detId);
+  }
+
+  /** setup = opened from the delegate dialog: only the endpoint matters, "儲存" returns there. */
+  openLlmDialog(setup = false): void {
     const saved = loadLlmSettings();
-    overlayCard.innerHTML = `<h3>LLM 對戰</h3>
+    overlayCard.innerHTML = `<h3>${setup ? 'LLM 設定' : 'LLM 對戰'}</h3>
       <p class="dim">LLM 透過和 Claude Desktop 一樣的工具、預算與決策窗口下場（紅軍是 LLM；藍軍可以是你、腳本 bot 或另一個 LLM）。請求從這個瀏覽器直接送出，API key 只存在這台電腦。<br>
       claude.ai 的 artifact 禁止連外，要在下載的單檔 HTML 或 <code>npm run dev</code> 裡用。</p>
       <table class="llm-form">
@@ -351,11 +524,18 @@ class App {
         <tr id="llmThinkRow"><td>思考</td><td><select id="llmThink"><option value="">端點預設</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select> <span class="dim">關閉送 enable_thinking=false（Qwen3 等）；低／中／高送 reasoning_effort。有沒有生效看面板有無灰色思考。</span></td></tr>
         <tr><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
         <tr><td>回報語言</td><td><input id="llmLang" size="16" placeholder="留空＝不指定"> <span class="dim">指令理由與戰況回報用的語言，例如 繁體中文、English、日本語。只是要求，模型不一定照做。</span></td></tr>
-        <tr><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
+        <tr class="llm-match"><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
+        <tr class="llm-match"><td>紅軍戰略</td><td><textarea id="llmDocRed" rows="3" cols="46" maxlength="4000" placeholder="選填：開戰前寫好的打法，例如「先拿近的兩個點，錢超過 500 就加蓋兵營，第 5 分鐘前不要主動進攻」"></textarea></td></tr>
+        <tr class="llm-match" id="llmDocBlueRow"><td>藍軍戰略</td><td><textarea id="llmDocBlue" rows="3" cols="46" maxlength="4000" placeholder="選填：藍軍是 LLM 時給它的打法"></textarea></td></tr>
       </table>
+      <p class="dim llm-match">對戰中可以在右側面板對任一方喊話，它下一輪就會看到。</p>
       <p class="dim">本機 LLM 要允許跨網域請求，例如 Ollama 啟動前設定 <code>OLLAMA_ORIGINS=*</code>；LM Studio 在伺服器設定裡開啟 CORS。地圖用目前這張${this.customMap?.file ? `（${esc(this.customMap.file.name)}）` : ''}。</p>
-      <p><button data-action="llmGo">開始</button> <button data-action="closeOverlay">取消</button></p>`;
+      <p>${setup ? '' : '<button data-action="llmGo">開始</button> '}<button data-action="llmSave" title="存好設定，之後委派分隊給 LLM 時使用">${setup ? '儲存並返回' : '只儲存設定'}</button> <button data-action="${setup ? 'delegate' : 'closeOverlay'}">${setup ? '返回' : '取消'}</button></p>`;
     overlay.classList.add('show');
+    if (setup) overlayCard.querySelectorAll<HTMLElement>('.llm-match, .llm-form tr:has(input[name=llmVs]), #llmBlueRow').forEach((e) => (e.hidden = true));
+    const docs = loadLlmSettings().doctrine;
+    (overlayCard.querySelector('#llmDocRed') as HTMLTextAreaElement).value = docs?.red ?? '';
+    (overlayCard.querySelector('#llmDocBlue') as HTMLTextAreaElement).value = docs?.blue ?? '';
     const $$ = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const prov = $$<HTMLSelectElement>('llmProv');
     const fill = (p: Provider, keep: boolean) => {
@@ -373,7 +553,12 @@ class App {
       $$<HTMLInputElement>('llmBlueModel').value = s?.blueModel ?? '';
     };
     const blueRow = $$<HTMLElement>('llmBlueRow');
-    const showBlue = () => (blueRow.hidden = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value !== 'llm');
+    const showBlue = () => {
+      if (setup) return;
+      const isLlm = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value === 'llm';
+      blueRow.hidden = !isLlm;
+      $$<HTMLElement>('llmDocBlueRow').hidden = !isLlm;
+    };
     overlayCard.querySelectorAll<HTMLInputElement>('input[name=llmVs]').forEach((r) => (r.onchange = showBlue));
     showBlue();
     prov.value = saved.last ?? 'anthropic';
@@ -397,14 +582,15 @@ class App {
     }
   }
 
-  private llmGo(): void {
+  /** Read and save the LLM dialog; null (with a message) when something is missing. */
+  private readLlmDialog(): { cfg: LlmConfig; win: number; vs: 'human' | 'bot' | 'llm'; blueModel: string; doctrine: { red: string; blue: string } } | null {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const provider = q<HTMLSelectElement>('llmProv').value as Provider;
     let extra: Record<string, unknown> | undefined;
     const extraText = q<HTMLInputElement>('llmExtra').value.trim();
     if (extraText) {
-      try { extra = JSON.parse(extraText); } catch { return this.toast('額外參數不是有效的 JSON'); }
-      if (!extra || typeof extra !== 'object' || Array.isArray(extra)) return this.toast('額外參數要是 JSON 物件 {…}');
+      try { extra = JSON.parse(extraText); } catch { this.toast('額外參數不是有效的 JSON'); return null; }
+      if (!extra || typeof extra !== 'object' || Array.isArray(extra)) { this.toast('額外參數要是 JSON 物件 {…}'); return null; }
     }
     const cfg: LlmConfig = {
       provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), model: q<HTMLInputElement>('llmModel').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim(),
@@ -412,14 +598,22 @@ class App {
       thinking: provider === 'openai' ? ((q<HTMLSelectElement>('llmThink').value || undefined) as LlmConfig['thinking']) : undefined,
       language: q<HTMLInputElement>('llmLang').value.trim(),
     };
-    if (!cfg.baseUrl || !cfg.model) return this.toast('請填網址和模型');
-    if (provider === 'anthropic' && !cfg.apiKey) return this.toast('Anthropic API 需要 API key');
+    if (!cfg.baseUrl || !cfg.model) { this.toast('請填網址和模型'); return null; }
+    if (provider === 'anthropic' && !cfg.apiKey) { this.toast('Anthropic API 需要 API key'); return null; }
     const win = Math.max(5, Math.min(60, Number(q<HTMLInputElement>('llmWin').value) || 15));
     const vs = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value as 'human' | 'bot' | 'llm';
     const blueModel = q<HTMLInputElement>('llmBlueModel').value.trim();
-    saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked, { extra: extraText, blueModel });
+    const doctrine = { red: q<HTMLTextAreaElement>('llmDocRed').value.trim(), blue: q<HTMLTextAreaElement>('llmDocBlue').value.trim() };
+    saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked, { extra: extraText, blueModel, doctrine });
+    this.llmCfg = cfg;
+    return { cfg, win, vs, blueModel, doctrine };
+  }
+
+  private llmGo(): void {
+    const r = this.readLlmDialog();
+    if (!r) return;
     overlay.classList.remove('show');
-    this.startLlmMatch(cfg, vs, win, blueModel ? { ...cfg, model: blueModel } : undefined);
+    this.startLlmMatch(r.cfg, r.vs, r.win, r.blueModel ? { ...r.cfg, model: r.blueModel } : undefined, { red: r.doctrine.red, blue: r.vs === 'llm' ? r.doctrine.blue : undefined });
   }
 
   /** The only data the client draws from. Debug "reveal all" is the single marked exception. */
@@ -547,6 +741,10 @@ class App {
     });
     renderMinimap(minimap, this.obs, this.camera, this.revealAll);
     this.updateHud();
+    if ((this.llm || this.coop) && now - this.panelAt > 250) {
+      this.panelAt = now;
+      this.renderLlmPanel();
+    }
     const over = this.remote ? !!this.remote.over : this.state.over;
     if (over && !overlay.classList.contains('show')) this.showGameOver();
     requestAnimationFrame(this.frame);
@@ -1038,7 +1236,9 @@ class App {
       if (!st) return '?';
       return st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : '人類';
     };
-    return `<span class="dim" title="伺服器權威模式">線上：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
+    if (this.coop?.ownRoom) return `<span class="dim" title="委派後，這場單機遊戲改在頁面內的房間裡跑，AI 分隊和你一起透過閘道下令">單機・AI 分隊 ${this.coop.delegates.length} 個</span>`;
+    const where = this.llm ? '本機' : '線上';
+    return `<span class="dim" title="${this.llm ? '頁面內的房間：和伺服器同一套規則與閘道' : '伺服器權威模式'}">${where}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
   }
 
   showLobby(): void {
@@ -1237,6 +1437,12 @@ class App {
     if (sel.length) {
       parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
       parts.push(`<button data-action="stop">停止 <small>(S)</small></button>`);
+      if (this.canDelegate()) {
+        parts.push(`<button data-action="delegate" title="把選取的單位交給一個 AI 分隊（LLM 或腳本 bot），寫準則讓它照著打；遊戲不暫停">委派給 AI…</button>`);
+        for (const d of this.coop?.delegates ?? [])
+          if (sel.some((u) => u.detachment !== d.detId)) parts.push(`<button data-action="assignDet" data-v="${d.detId}" title="把選取的單位加進這個分隊">加入「${esc(d.name)}」</button>`);
+        if (sel.some((u) => u.detachment)) parts.push(`<button data-action="assignDet" data-v="" title="選取的單位離開分隊，回到你手上">移出分隊</button>`);
+      }
       const cur = new Set(sel.map((u) => u.stance ?? 'defensive'));
       for (const [k, v] of Object.entries(STANCE_TEXT))
         parts.push(`<button data-action="stance" data-v="${k}" title="${v.tip}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${v.name}</button>`);
@@ -1303,6 +1509,28 @@ class App {
       case 'llmGo':
         this.llmGo();
         break;
+      case 'llmSave':
+        if (this.readLlmDialog()) {
+          if (this.pendingDelegate.length) this.openDelegateDialog();
+          else { overlay.classList.remove('show'); this.toast('已儲存 LLM 設定'); }
+        }
+        break;
+      case 'llmSetup':
+        this.openLlmDialog(true);
+        break;
+      case 'delegate':
+        this.openDelegateDialog();
+        break;
+      case 'delegateGo':
+        this.delegateGo();
+        break;
+      case 'assignDet': {
+        const ids = this.selectedUnits().map((u) => u.id);
+        const det = el.dataset.v === '' ? null : Number(el.dataset.v);
+        if (ids.length) this.send({ type: 'assignUnits', unitIds: ids, detachmentId: det });
+        this.toast(det === null ? `${ids.length} 個單位回到你手上` : `${ids.length} 個單位加入「${this.obs.detachments.find((d) => d.id === det)?.name ?? '?'}」`);
+        break;
+      }
       case 'llmModels':
         void this.llmModels();
         break;
@@ -1316,12 +1544,18 @@ class App {
         this.openContentEditor();
         break;
       case 'newMap':
-        if (this.remote) this.remote.control('restart');
+        if (this.coop?.ownRoom) {
+          this.leaveCoop();
+          this.start((Math.random() * 1e9) | 0, this.customContent);
+        } else if (this.remote) this.remote.control('restart');
         else this.start((Math.random() * 1e9) | 0, this.customContent);
         overlay.classList.remove('show');
         break;
       case 'restart':
-        if (this.remote) this.remote.control('restart', this.seed);
+        if (this.coop?.ownRoom) {
+          this.leaveCoop();
+          this.start(this.seed, this.customContent, this.customMap);
+        } else if (this.remote) this.remote.control('restart', this.seed);
         else this.start(this.seed, this.customContent, this.customMap);
         overlay.classList.remove('show');
         break;
@@ -1358,6 +1592,7 @@ class App {
       case 'closeOverlay':
         overlay.classList.remove('show');
         this.helpShown = false;
+        this.pendingDelegate = [];
         break;
       case 'help':
       case 'closeHelp':
@@ -1487,15 +1722,34 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string; thinking?: string; language?: string }>> & { last?: Provider };
+type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string; thinking?: string; language?: string }>> & {
+  last?: Provider;
+  /** Strategies written for LLM matches, kept between visits. */
+  doctrine?: { red?: string; blue?: string };
+};
+/** The last saved LLM settings as a config, if complete (the API key only if it was remembered). */
+function cfgFromSaved(): LlmConfig | null {
+  const s = loadLlmSettings();
+  const p = s.last;
+  const c = p ? s[p] : undefined;
+  if (!p || !c?.baseUrl || !c.model || (p === 'anthropic' && !c.apiKey)) return null;
+  let extra: Record<string, unknown> | undefined;
+  try { extra = c.extra ? (JSON.parse(c.extra) as Record<string, unknown>) : undefined; } catch { extra = undefined; }
+  return {
+    provider: p, baseUrl: c.baseUrl, model: c.model, apiKey: c.apiKey ?? '', maxTokens: c.maxTokens, timeoutMs: (c.timeoutSec ?? 300) * 1000,
+    retries: 2, extra, thinking: (c.thinking || undefined) as LlmConfig['thinking'], language: c.language ?? '繁體中文',
+  };
+}
+
 function loadLlmSettings(): LlmSaved {
   try { return JSON.parse(localStorage.getItem('pw-llm') ?? '{}') as LlmSaved; } catch { return {}; }
 }
-function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean, more: { extra: string; blueModel: string }): void {
+function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean, more: { extra: string; blueModel: string; doctrine?: { red: string; blue: string } }): void {
   try {
     const s = loadLlmSettings();
     s[p] = { baseUrl: c.baseUrl, model: c.model, maxTokens: c.maxTokens, timeoutSec: Math.round((c.timeoutMs ?? 300_000) / 1000), extra: more.extra, blueModel: more.blueModel, thinking: c.thinking, language: c.language ?? '', ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
     s.last = p;
+    if (more.doctrine) s.doctrine = more.doctrine;
     localStorage.setItem('pw-llm', JSON.stringify(s));
   } catch { /* no storage */ }
 }
