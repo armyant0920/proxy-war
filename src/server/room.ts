@@ -238,7 +238,7 @@ export class Room {
           this.maybeStart();
           return;
         } else if (msg.action === 'export') {
-          conn.send({ t: 'replay', data: makeReplay(this.state, this.log, { pid: c.seat, notes: this.gateway.notesFor('all', 0).entries }) });
+          conn.send({ t: 'replay', data: this.exportReplay(c.seat) });
           return;
         }
         this.broadcastObservations();
@@ -257,6 +257,11 @@ export class Room {
     this.started = true;
     for (const [k, v] of this.clients) if (v.seat >= 0) k.send({ t: 'start', tick: this.state.tick });
     this.schedule();
+  }
+
+  /** The whole game so far, with every side's decision log. */
+  exportReplay(pid?: number) {
+    return makeReplay(this.state, this.log, { pid, notes: this.gateway.notesFor('all', 0).entries });
   }
 
   // ---- simulation loop ----
