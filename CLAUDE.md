@@ -28,6 +28,12 @@
 - `npm run dev` — 本地開發（瀏覽器開 Vite 給的網址）
 - `npm test` — 單元測試
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
+- `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
+
+## 除錯回報
+
+- 使用者回報對局問題時，請他用遊戲上方「重播…」複製重播 JSON 貼給你；存成檔案後用 `npm run replay -- 檔案.json [tick]` 在 Node 重建同一局、列出所有單位狀態。只給種子時，用同種子與相同 bot 組合無頭重現。
+- 先重現、找到根因，再修；修正要附上在修正前會失敗的回歸測試。
 
 ## 試玩版 artifact
 

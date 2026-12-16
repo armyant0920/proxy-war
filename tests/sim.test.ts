@@ -54,29 +54,69 @@ describe('pathfinding', () => {
 });
 
 describe('capture points', () => {
-  it('captures a neutral point, then an enemy drains it to neutral and takes it', () => {
+  it('requires an explicit capture order: standing or passing by does nothing', () => {
     const s = testGame();
     const cp = s.points[0]!;
-    const a = addUnit(s, 0, 'rifleman', cp.x, cp.y);
-    run(s, CAPTURE.max + 5);
+    addUnit(s, 0, 'rifleman', cp.x, cp.y);
+    run(s, 50);
+    expect(cp.progress).toBe(0);
+    const walker = addUnit(s, 0, 'rifleman', cp.x - 6, cp.y);
+    cmd(s, 0, { type: 'move', unitIds: [walker.id], x: cp.x + 6, y: cp.y });
+    run(s, 20 * 6);
+    expect(cp.progress).toBe(0);
+  });
+
+  it('captures with a capture order, units then go idle; an enemy drains it to neutral and takes it', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const a = addUnit(s, 0, 'rifleman', cp.x - 4, cp.y);
+    expect(cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id }).ok).toBe(true);
+    run(s, CAPTURE.max + 60, () => cp.owner === 0);
     expect(cp.owner).toBe(0);
+    run(s, 1);
+    expect(a.order.type).toBe('idle');
+    expect(cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id })).toEqual({ ok: false, reason: 'ALREADY_OWNED' });
     a.hp = 0;
-    addUnit(s, 1, 'assault', cp.x, cp.y);
-    run(s, CAPTURE.max + 2);
+    const b = addUnit(s, 1, 'assault', cp.x, cp.y);
+    cmd(s, 1, { type: 'capture', unitIds: [b.id], pointId: cp.id });
+    run(s, CAPTURE.max + 20, () => cp.owner === null);
     expect(cp.owner).toBeNull();
-    run(s, CAPTURE.max + 2);
+    run(s, CAPTURE.max + 20, () => cp.owner === 1);
     expect(cp.owner).toBe(1);
   });
 
-  it('freezes while contested', () => {
+  it('more capturers capture faster, up to the cap', () => {
     const s = testGame();
     const cp = s.points[0]!;
-    // Far apart from each other so they do not fight (out of sight), but both in radius.
-    addUnit(s, 0, 'rifleman', cp.x - 2, cp.y);
-    addUnit(s, 1, 'rifleman', cp.x + 2, cp.y);
+    const ids = [0, 1, 2, 3].map((i) => addUnit(s, 0, 'rifleman', cp.x - 0.5 + (i % 2), cp.y - 0.5 + Math.floor(i / 2)).id);
+    cmd(s, 0, { type: 'capture', unitIds: ids, pointId: cp.id });
+    run(s, 40);
+    expect(cp.progress).toBeGreaterThan(40 * 2);
+    expect(cp.progress).toBeLessThanOrEqual(41 * CAPTURE.maxRatePerTick); // command tick + 40
+  });
+
+  it('freezes while any enemy unit is inside the circle', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const a = addUnit(s, 0, 'rifleman', cp.x - 1, cp.y);
+    const e = addUnit(s, 1, 'rifleman', cp.x + 2, cp.y);
     s.units.forEach((u) => (u.cooldown = 1e9));
-    run(s, 50);
+    a.hp = e.hp = 1e9;
+    cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id });
+    run(s, 60);
     expect(cp.progress).toBe(0);
+  });
+
+  it('capturers fight back instead of standing idle under attack', () => {
+    const s = testGame();
+    const cp = s.points[0]!;
+    const a = addUnit(s, 0, 'rifleman', cp.x, cp.y);
+    a.hp = 1e9;
+    cmd(s, 0, { type: 'capture', unitIds: [a.id], pointId: cp.id });
+    const e = addUnit(s, 1, 'rifleman', cp.x + 4.5, cp.y);
+    run(s, 20 * 3);
+    expect(e.hp).toBeLessThan(UNITS.rifleman.hp);
+    expect(a.order.type).toBe('capture');
   });
 
   it('owned points add income', () => {
@@ -289,5 +329,72 @@ describe('determinism', () => {
 
   it('different seeds give different games', () => {
     expect(scriptedRun(11).at(-1)).not.toEqual(scriptedRun(12).at(-1));
+  });
+});
+
+describe('regressions', () => {
+  it('a unit straddling a new building edge is pushed clear and can still move', () => {
+    const s = testGame();
+    s.players[0]!.resources = 10000;
+    const u = addUnit(s, 0, 'heavy', 6.95, 12.5); // body overlaps tile x=7
+    cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: 7, ty: 12 });
+    cmd(s, 0, { type: 'move', unitIds: [u.id], x: 5.5, y: 3.5 });
+    run(s, 20 * 15, () => u.order.type === 'idle');
+    expect(Math.abs(u.x - 5.5) + Math.abs(u.y - 3.5)).toBeLessThan(1);
+  });
+
+  it('units produced next to a crowded building all walk away (seed 384307412 stall)', () => {
+    const s = testGame();
+    s.players[0]!.resources = 10000;
+    const hq = s.buildings.find((b) => b.owner === 0)!;
+    // Barracks hugging the HQ, leaving a one-tile corridor, like the bots build.
+    cmd(s, 0, { type: 'build', buildingType: 'barracks', tx: hq.tx + hq.w + 1, ty: hq.ty });
+    for (let i = 0; i < 5; i++) cmd(s, 0, { type: 'produce', buildingId: hq.id, unitType: 'rifleman' });
+    run(s, UNITS.rifleman.buildTime * 5 + 5);
+    const ids = s.units.filter((u) => u.owner === 0).map((u) => u.id);
+    expect(ids).toHaveLength(5);
+    cmd(s, 0, { type: 'move', unitIds: ids, x: 20, y: 3 });
+    run(s, 20 * 20);
+    for (const u of s.units) expect(Math.abs(u.x - 20) + Math.abs(u.y - 3)).toBeLessThan(4);
+  });
+});
+
+describe('movement robustness', () => {
+  it.each([744993943, 384307412, 7, 11])('opening units all fit and can leave the HQ (seed %i)', (seed) => {
+    const s = createGame({ seed });
+    const pid0 = s.units.filter((u) => u.owner === 0);
+    const start = pid0.map((u) => ({ x: u.x, y: u.y }));
+    step(s, [{ player: 0, command: { type: 'move', unitIds: pid0.map((u) => u.id), x: s.map.width / 2, y: s.map.height / 2 } }]);
+    for (let i = 0; i < 20 * 5; i++) step(s);
+    pid0.forEach((u, i) => expect(Math.abs(u.x - start[i]!.x) + Math.abs(u.y - start[i]!.y)).toBeGreaterThan(3));
+  });
+
+  it('a unit does not clip a rock corner on a diagonal (seed 744993943 bottom-left stall)', () => {
+    // Rock at (19,30); the unit stands just below-right of its corner and heads down-left.
+    const s = testGame([[19, 10]]);
+    const u = addUnit(s, 1, 'rifleman', 20.34, 11.16);
+    cmd(s, 1, { type: 'move', unitIds: [u.id], x: 16.5, y: 13.5 });
+    run(s, 20 * 5, () => u.order.type === 'idle');
+    expect(u.order.type).toBe('idle');
+    expect(Math.abs(u.x - 16.5) + Math.abs(u.y - 13.5)).toBeLessThan(1);
+  });
+
+  it('a move goal too tight for the body still ends (no endless "moving")', () => {
+    const s = testGame([[11, 5]]);
+    const u = addUnit(s, 0, 'heavy', 14.5, 5.5);
+    cmd(s, 0, { type: 'move', unitIds: [u.id], x: 12.05, y: 5.5 });
+    run(s, 20 * 6, () => u.order.type === 'idle');
+    expect(u.order.type).toBe('idle');
+  });
+});
+
+describe('path start', () => {
+  it('a unit pushed off its tile center next to a diagonal squeeze still gets out', () => {
+    // Rocks at (11,8) and (13,7): from tile (12,7) the way down passes their corners.
+    const s = testGame([[11, 8], [13, 7], [11, 7]]);
+    const u = addUnit(s, 0, 'rifleman', 12.19, 7.71);
+    cmd(s, 0, { type: 'move', unitIds: [u.id], x: 16.5, y: 9.5 });
+    run(s, 20 * 6, () => u.order.type === 'idle');
+    expect(Math.abs(u.x - 16.5) + Math.abs(u.y - 9.5)).toBeLessThan(1);
   });
 });

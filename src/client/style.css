@@ -36,3 +36,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 #debugbanner { position: absolute; top: 8px; left: 8px; color: #ff8c7a; font-weight: bold; pointer-events: none; text-shadow: 0 0 3px #000; }
 #stats, #controls { display: flex; align-items: center; gap: 14px; }
 #controls { gap: 6px; }
+#replaybar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: none; align-items: center; gap: 6px; background: rgba(23,27,20,0.95); border: 1px solid #7cc265; border-radius: 6px; padding: 6px 10px; white-space: nowrap; }
+#replaybar.show { display: flex; }
+#replaybar .tag { color: #8dff7a; font-weight: bold; margin-right: 4px; }
+#replaybar input[type=range] { width: 260px; }
+#replaybar #rbTime { font-variant-numeric: tabular-nums; min-width: 90px; }

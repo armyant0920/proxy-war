@@ -16,6 +16,7 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   BLOCKED: '位置被擋住',
   UNEXPLORED: '不能蓋在未探索區域',
   OUT_OF_RANGE: '必須蓋在主堡或己方據點附近',
+  ALREADY_OWNED: '這個據點已經是你的',
 };
 
 export function orderText(o: Order | undefined, hasTarget: boolean): string {
@@ -30,6 +31,8 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
       return '攻擊移動';
     case 'attack':
       return '攻擊目標';
+    case 'capture':
+      return '佔領據點';
   }
 }
 
@@ -38,7 +41,7 @@ export const HELP_HTML = `
 <table>
 <tr><td>左鍵點選／拖曳框選</td><td>選取己方單位或建築（Shift 加選）</td></tr>
 <tr><td>雙擊單位</td><td>選取畫面中同類型單位</td></tr>
-<tr><td>右鍵</td><td>移動；點敵人＝攻擊；選建築時＝設集結點</td></tr>
+<tr><td>右鍵</td><td>移動；點敵人＝攻擊；點據點中心＝佔領；選建築時＝設集結點</td></tr>
 <tr><td>A ＋ 左鍵</td><td>攻擊移動（沿路遇敵會交戰）</td></tr>
 <tr><td>S</td><td>停止</td></tr>
 <tr><td>B</td><td>建造兵營（左鍵放置，右鍵／Esc 取消）</td></tr>
@@ -50,7 +53,8 @@ export const HELP_HTML = `
 <tr><td>P</td><td>暫停／繼續</td></tr>
 <tr><td>小地圖</td><td>左鍵移動鏡頭，右鍵下移動指令；按 A 後左鍵＝攻擊移動</td></tr>
 </table>
-<p>勝利條件：摧毀敵方主堡。佔領據點（站在圈內）可增加收入。</p>
+<p>勝利條件：摧毀敵方主堡。用右鍵點據點中心下達佔領指令，單位會進圈停下佔領（圈內有敵人時進度凍結）；佔領後收入增加。</p>
 <p>移動指令會無視敵人直接走過去；要邊走邊打請用攻擊移動。</p>
-<p class="dim">目前敵方沒有 AI（M1b 才加入）。可用上方「切換操控方」操作對手來測試。</p>
+<p class="dim">「匯出／重播…」：複製這一局（回報問題用），或貼上之前的對局從頭觀看；看完可接手繼續玩。</p>
+<p class="dim">上方「對手」切換敵方 bot 風格（穩健／速攻／無 AI）；「觀戰」讓我方也交給 bot。「切換操控方」可改操作另一方。</p>
 `;

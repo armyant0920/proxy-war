@@ -23,7 +23,9 @@ export type Order =
   | { type: 'idle' }
   | { type: 'move'; x: number; y: number }
   | { type: 'attackMove'; x: number; y: number }
-  | { type: 'attack'; targetId: EntityId };
+  | { type: 'attack'; targetId: EntityId }
+  /** Go to a spot inside the point's circle and capture it; fights back if enemies come close. */
+  | { type: 'capture'; pointId: EntityId; x: number; y: number };
 
 export interface Unit {
   id: EntityId;
@@ -41,7 +43,10 @@ export interface Unit {
   /** Where the current path leads; used to decide when to re-path. */
   pathGoal: Vec | null;
   repathCooldown: number;
+  /** Ticks without getting closer to the end of the current path. */
   stuckTicks: number;
+  /** Closest distance reached to the end of the current path. */
+  bestDist: number;
 }
 
 export interface Building {

@@ -1,4 +1,4 @@
-import { BUILD_RADIUS, BUILDINGS, ECONOMY, UNITS, type BuildingType, type UnitType } from './config';
+import { BUILD_RADIUS, BUILDINGS, CAPTURE, ECONOMY, UNITS, type BuildingType, type UnitType } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
@@ -15,6 +15,7 @@ export type Command =
   | { type: 'attackMove'; unitIds: EntityId[]; x: number; y: number }
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
   | { type: 'stop'; unitIds: EntityId[] }
+  | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
   | { type: 'cancelProduce'; buildingId: EntityId }
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
@@ -35,7 +36,8 @@ export type RejectReason =
   | 'NOT_BUILDABLE'
   | 'BLOCKED'
   | 'UNEXPLORED'
-  | 'OUT_OF_RANGE';
+  | 'OUT_OF_RANGE'
+  | 'ALREADY_OWNED';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
 
@@ -56,15 +58,26 @@ function clampY(state: GameState, y: number): number {
 }
 
 /** Spread a group around a target so units do not fight over one spot. */
-function formation(state: GameState, units: Unit[], x: number, y: number): { x: number; y: number }[] {
+function formation(
+  state: GameState,
+  units: Unit[],
+  x: number,
+  y: number,
+  maxRadius = Infinity,
+): { x: number; y: number }[] {
   const n = units.length;
   const cols = Math.ceil(Math.sqrt(n));
   const spacing = 0.9;
   return units.map((_, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
-    const ox = (col - (cols - 1) / 2) * spacing;
-    const oy = (row - (Math.ceil(n / cols) - 1) / 2) * spacing;
+    let ox = (col - (cols - 1) / 2) * spacing;
+    let oy = (row - (Math.ceil(n / cols) - 1) / 2) * spacing;
+    const d = Math.sqrt(ox * ox + oy * oy);
+    if (d > maxRadius) {
+      ox = (ox / d) * maxRadius;
+      oy = (oy / d) * maxRadius;
+    }
     const p = nearestWalkable(state, clampX(state, x + ox), clampY(state, y + oy));
     return p ?? { x, y };
   });
@@ -105,6 +118,21 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
         u.targetId = target.id;
         resetMotion(u);
       }
+      return { ok: true };
+    }
+    case 'capture': {
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      const cp = state.points.find((p) => p.id === cmd.pointId);
+      if (!cp) return reject('TARGET_INVALID');
+      if (cp.owner === pid && cp.progressOwner === pid && cp.progress >= CAPTURE.max) return reject('ALREADY_OWNED');
+      const spots = formation(state, units, cp.x, cp.y, CAPTURE.radius - 0.6);
+      units.forEach((u, i) => {
+        const s = spots[i]!;
+        u.order = { type: 'capture', pointId: cp.id, x: s.x, y: s.y };
+        u.targetId = null;
+        resetMotion(u);
+      });
       return { ok: true };
     }
     case 'stop': {

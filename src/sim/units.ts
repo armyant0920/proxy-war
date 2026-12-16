@@ -1,7 +1,7 @@
 import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE, UNITS } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
-import { bodyFits } from './map';
+import { canOccupy, nearestFreeSpot, pointWalkable } from './map';
 import { dist, edgeDistance } from './geometry';
 import { findPath } from './pathfinding';
 import type { Building, GameState, Unit, Vec } from './types';
@@ -14,6 +14,7 @@ export function resetMotion(u: Unit): void {
   u.pathGoal = null;
   u.repathCooldown = 0;
   u.stuckTicks = 0;
+  u.bestDist = Infinity;
 }
 
 function visibleTo(state: GameState, e: Unit | Building, pid: number): boolean {
@@ -64,6 +65,7 @@ function aimPoint(u: Unit, target: Unit | Building): Vec {
 function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
   const def = UNITS[u.type];
   const step = def.speed / TICK_RATE;
+  const r = def.radius * 0.9;
   const needPath = !u.path || !u.pathGoal || dist(u.pathGoal.x, u.pathGoal.y, goal.x, goal.y) > 1;
   if (needPath && u.repathCooldown === 0) {
     u.path = findPath(state, u, goal, def.radius);
@@ -71,6 +73,7 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
     u.pathGoal = { x: goal.x, y: goal.y };
     u.repathCooldown = REPATH_COOLDOWN;
     u.stuckTicks = 0;
+    u.bestDist = Infinity;
     if (!u.path) return true;
   }
   if (!u.path) return false;
@@ -81,25 +84,32 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
     return true;
   }
   const d = dist(u.x, u.y, wp.x, wp.y);
-  let nx: number;
-  let ny: number;
-  if (d <= step) {
-    nx = wp.x;
-    ny = wp.y;
-  } else {
-    nx = u.x + ((wp.x - u.x) / d) * step;
-    ny = u.y + ((wp.y - u.y) / d) * step;
+  let nx = d <= step ? wp.x : u.x + ((wp.x - u.x) / d) * step;
+  let ny = d <= step ? wp.y : u.y + ((wp.y - u.y) / d) * step;
+  let reached = d <= step;
+  if (!canOccupy(state, u.x, u.y, nx, ny, r)) {
+    // Slide along the obstacle on one axis if possible, and re-path soon.
+    reached = false;
+    if (canOccupy(state, u.x, u.y, nx, u.y, r)) ny = u.y;
+    else if (canOccupy(state, u.x, u.y, u.x, ny, r)) nx = u.x;
+    else {
+      nx = u.x;
+      ny = u.y;
+    }
+    // Re-path around it, keeping the progress counters so a goal the body
+    // cannot reach still ends in "arrived" instead of trying forever.
+    if (u.repathCooldown === 0) {
+      const p = findPath(state, u, goal, def.radius);
+      if (p) {
+        u.path = p;
+        u.pathIndex = 0;
+      }
+      u.repathCooldown = REPATH_COOLDOWN;
+    }
   }
-  if (!bodyFits(state, nx, ny, def.radius * 0.9)) {
-    // Something new blocks the way (e.g. a building). Re-path soon.
-    u.pathGoal = null;
-    u.stuckTicks++;
-    return u.stuckTicks > 40;
-  }
-  const moved = dist(u.x, u.y, nx, ny);
   u.x = nx;
   u.y = ny;
-  if (d <= step) {
+  if (reached) {
     u.pathIndex++;
     if (u.pathIndex >= u.path.length) {
       u.path = null;
@@ -107,14 +117,25 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
       return true;
     }
   }
-  // Stuck detection (crowding near the goal).
-  if (moved < step * 0.25) u.stuckTicks++;
-  else u.stuckTicks = 0;
+  // Progress check against the end of the path: crowds and corners must not
+  // leave a unit "moving" forever.
   const last = u.path[u.path.length - 1]!;
-  if (u.stuckTicks > 20 && dist(u.x, u.y, last.x, last.y) < 2) return true;
-  if (u.stuckTicks > 60) {
-    u.pathGoal = null;
+  const left = dist(u.x, u.y, last.x, last.y);
+  if (left < u.bestDist - 0.05) {
+    u.bestDist = left;
     u.stuckTicks = 0;
+  } else {
+    u.stuckTicks++;
+  }
+  if (u.stuckTicks > 20 && left < 2) {
+    u.path = null;
+    u.pathGoal = null;
+    return true; // close enough: the spot is crowded
+  }
+  if (u.stuckTicks > 60) {
+    u.pathGoal = null; // re-path from here
+    u.stuckTicks = 0;
+    u.bestDist = Infinity;
   }
   return false;
 }
@@ -124,19 +145,30 @@ export function updateUnits(state: GameState): void {
   for (const u of state.units) {
     if (u.hp <= 0) continue;
     const def = UNITS[u.type];
+    // Safety net: a unit whose center ended up on a blocked tile can never move; put it on the nearest free spot.
+    if (!pointWalkable(state, u.x, u.y)) {
+      const p = nearestFreeSpot(state, u.x, u.y);
+      if (p) {
+        u.x = p.x;
+        u.y = p.y;
+        u.path = null;
+        u.pathGoal = null;
+      }
+    }
     if (u.cooldown > 0) u.cooldown--;
     if (u.repathCooldown > 0) u.repathCooldown--;
 
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && !visibleTo(state, target, u.owner)) target = undefined;
-    if (target && u.order.type === 'idle' && edgeDistance(u, target) > idleAcquireRadius(u) + 3) target = undefined;
+    const holding = u.order.type === 'idle' || u.order.type === 'capture';
+    if (target && holding && edgeDistance(u, target) > idleAcquireRadius(u) + 3) target = undefined;
     if (!target) {
       if (u.targetId !== null) resetMotion(u);
       u.targetId = null;
       if (u.order.type === 'attack') u.order = { type: 'idle' };
     }
-    if (!target && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
-      target = acquire(state, u, u.order.type === 'idle' ? idleAcquireRadius(u) : def.sight);
+    if (!target && (holding || u.order.type === 'attackMove')) {
+      target = acquire(state, u, holding ? idleAcquireRadius(u) : def.sight);
       if (target) {
         u.targetId = target.id;
         resetMotion(u);
@@ -171,6 +203,11 @@ export function updateUnits(state: GameState): void {
       if (moveToward(state, u, u.order)) {
         u.order = { type: 'idle' };
         resetMotion(u);
+      }
+    } else if (u.order.type === 'capture') {
+      // Walk to the assigned spot, then stay; capture progress is handled in updateCapture.
+      if (u.path || dist(u.x, u.y, u.order.x, u.order.y) > 0.3) {
+        if (moveToward(state, u, u.order)) resetMotion(u);
       }
     }
   }
@@ -208,11 +245,11 @@ export function separateUnits(state: GameState): void {
       const ay = a.y - ny * push * aHold;
       const bx = b.x + nx * push * bHold;
       const by = b.y + ny * push * bHold;
-      if (bodyFits(state, ax, ay, ra * 0.9)) {
+      if (canOccupy(state, a.x, a.y, ax, ay, ra * 0.9)) {
         a.x = ax;
         a.y = ay;
       }
-      if (bodyFits(state, bx, by, UNITS[b.type].radius * 0.9)) {
+      if (canOccupy(state, b.x, b.y, bx, by, UNITS[b.type].radius * 0.9)) {
         b.x = bx;
         b.y = by;
       }

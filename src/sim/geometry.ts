@@ -1,5 +1,5 @@
 import { BUILDINGS, UNITS } from './config';
-import { bodyFits } from './map';
+import { tileWalkable } from './map';
 import type { Building, GameState, Unit, Vec } from './types';
 
 export function dist(ax: number, ay: number, bx: number, by: number): number {
@@ -26,13 +26,52 @@ export function edgeDistance(u: Unit, target: Unit | Building): number {
   return dist(u.x, u.y, target.x, target.y) - ur - UNITS[target.type].radius;
 }
 
-/** Can a body of radius r travel in a straight line from a to b? */
+/**
+ * Can a square body of half-size r travel in a straight line from a to b
+ * without touching a blocked tile? Exact swept test (segment vs each blocked
+ * tile grown by r), consistent with bodyFits: touching counts as blocked.
+ */
 export function lineWalkable(state: GameState, ax: number, ay: number, bx: number, by: number, r: number): boolean {
-  const d = dist(ax, ay, bx, by);
-  const steps = Math.max(1, Math.ceil(d / 0.25));
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    if (!bodyFits(state, ax + (bx - ax) * t, ay + (by - ay) * t, r)) return false;
+  const x0 = Math.floor(Math.min(ax, bx) - r);
+  const x1 = Math.floor(Math.max(ax, bx) + r);
+  const y0 = Math.floor(Math.min(ay, by) - r);
+  const y1 = Math.floor(Math.max(ay, by) + r);
+  for (let ty = y0; ty <= y1; ty++)
+    for (let tx = x0; tx <= x1; tx++) {
+      if (tileWalkable(state, tx, ty)) continue;
+      if (segmentHitsBox(ax, ay, bx, by, tx - r, ty - r, tx + 1 + r, ty + 1 + r)) return false;
+    }
+  return true;
+}
+
+/** Slab test: does segment a→b intersect the closed box [minX,maxX]×[minY,maxY]? */
+function segmentHitsBox(
+  ax: number, ay: number, bx: number, by: number,
+  minX: number, minY: number, maxX: number, maxY: number,
+): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (Math.abs(dx) < 1e-12) {
+    if (ax < minX || ax > maxX) return false;
+  } else {
+    let ta = (minX - ax) / dx;
+    let tb = (maxX - ax) / dx;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  if (Math.abs(dy) < 1e-12) {
+    if (ay < minY || ay > maxY) return false;
+  } else {
+    let ta = (minY - ay) / dy;
+    let tb = (maxY - ay) / dy;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
   }
   return true;
 }
