@@ -38,7 +38,7 @@ function tower(state: GameState, b: Building, atk: { damage: number; range: numb
   }
   b.targetId = target ? target.id : null;
   if (!target || b.cooldown > 0) return;
-  target.hp -= atk.damage;
+  target.hp -= atk.damage * (UNITS[target.type].fromTowers ?? 1);
   target.lastCombat = state.tick;
   b.cooldown = atk.cooldown;
   const c = buildingCenter(b);
