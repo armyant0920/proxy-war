@@ -33,6 +33,13 @@ export interface RoomOptions {
    */
   window?: number;
   windowTimeoutMs?: number;
+  /**
+   * Continue a game already in progress (a single-player game handed over to
+   * an in-page room when the player first delegates units): its state and the
+   * commands so far, so the replay still covers the whole game. Seed, content
+   * and map come from the state.
+   */
+  resume?: { state: GameState; log: LoggedCommand[] };
 }
 
 interface Client {
@@ -82,21 +89,22 @@ export class Room {
 
   constructor(opts: RoomOptions) {
     this.seats = opts.seats;
-    this.content = opts.content;
+    this.content = opts.content ?? opts.resume?.state.content;
     this.map = opts.map;
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
     this.autoStart = !!opts.autoStart;
     this.windowTicks = Math.round((opts.window ?? 0) * TICK_RATE);
     this.windowTimeoutMs = opts.windowTimeoutMs ?? 60_000;
-    this.newGame(opts.seed ?? ((Math.random() * 1e9) | 0));
+    if (opts.resume) this.newGame(opts.resume.state.seed, opts.resume);
+    else this.newGame(opts.seed ?? ((Math.random() * 1e9) | 0));
   }
 
-  private newGame(seed: number): void {
-    this.state = createGame({ seed, content: this.content, map: this.map });
+  private newGame(seed: number, resume?: RoomOptions['resume']): void {
+    this.state = resume ? resume.state : createGame({ seed, content: this.content, map: this.map });
     this.gateway = new Gateway(this.state, this.seats.map(gatewayKind));
     this.bots = this.seats.map((s) => (s.kind === 'bot' ? new ScriptedBot(STYLES[s.style] ?? STYLES.balanced) : null));
-    this.log = [];
+    this.log = resume ? [...resume.log] : [];
     this.pendingMeta = [];
     this.paused = false;
     this.closeWindow();
