@@ -252,20 +252,21 @@ class App {
         this.needCenter = true;
         overlay.classList.remove('show');
         this.lobbyShown = '';
-        this.toast(this.llm ? (this.remote!.spectator ? '觀戰：腳本 bot 對 LLM' : `LLM 對戰開始，你是 ${PLAYER_NAMES[this.pid]}`) : `已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
+        this.toast(this.llm ? (this.remote!.spectator ? `觀戰：${this.llm.vs === 'llm' ? 'LLM 對 LLM' : '腳本 bot 對 LLM'}` : `LLM 對戰開始，你是 ${PLAYER_NAMES[this.pid]}`) : `已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
       },
       onClose: () => { if (!this.llm) this.toast('與伺服器的連線中斷，請重新整理頁面'); },
     }, role);
   }
 
   // ---- LLM match in this page: a Room runs here, the LLM plays through the same MCP tools and Gateway ----
-  llm: { room: Room; commander: Commander; cfg: LlmConfig; vs: 'human' | 'bot' } | null = null;
+  llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm' } | null = null;
 
-  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot', windowSec: number): void {
+  /** Red is always an LLM; blue is you, a scripted bot, or a second LLM (`blue`). */
+  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig): void {
     this.leaveLlmMatch(false);
     const style = this.opponent === 'rush' ? 'rush' : 'balanced';
     const room = new Room({
-      seats: [vs === 'human' ? { kind: 'human' } : { kind: 'bot', style }, { kind: 'agent' }],
+      seats: [vs === 'human' ? { kind: 'human' } : vs === 'bot' ? { kind: 'bot', style } : { kind: 'agent' }, { kind: 'agent' }],
       seed: this.seed,
       content: this.state.content,
       map: this.customMap,
@@ -273,18 +274,20 @@ class App {
       window: windowSec,
       windowTimeoutMs: 10 * 60 * 1000,
     });
-    const commander = new Commander(cfg, memoryConnector(room, '本機對局'), 1, () => this.renderLlmPanel());
-    this.llm = { room, commander, cfg, vs };
-    this.goRemote(memoryConnector(room, '本機對局'), vs === 'bot' ? 'spectator' : 'human');
-    void commander.run();
+    const update = () => this.renderLlmPanel();
+    const commanders = [new Commander(cfg, memoryConnector(room, '本機對局'), 1, update)];
+    if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update));
+    this.llm = { room, commanders, vs };
+    this.goRemote(memoryConnector(room, '本機對局'), vs === 'human' ? 'human' : 'spectator');
+    for (const c of commanders) void c.run();
     this.renderLlmPanel();
   }
 
   leaveLlmMatch(restart = true): void {
     if (!this.llm) return;
-    const { room, commander } = this.llm;
+    const { room, commanders } = this.llm;
     this.llm = null;
-    commander.stop();
+    for (const c of commanders) c.stop();
     room.stop();
     this.remote?.close();
     this.remote = null;
@@ -297,19 +300,17 @@ class App {
     const l = this.llm;
     if (!l) { llmPanel.hidden = true; return; }
     llmPanel.hidden = false;
-    const c = l.commander;
     const st: Record<string, string> = { starting: '連線中', thinking: '思考中…', acting: '下令中', waiting: '回合結束，遊戲進行中', over: '對局結束', stopped: '已停止', error: '發生錯誤' };
-    const head = `<div class="head"><b>LLM（${PLAYER_NAMES[1]}）</b> <span class="dim">${esc(l.cfg.model)}</span>
-      <span class="llm-st llm-${c.status}">${st[c.status] ?? c.status}</span>
-      <span class="grow"></span><button data-action="llmLeave">結束 LLM 對戰</button></div>
-      <div class="dim">第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}／輸出 ${c.tokens.output.toLocaleString()}${l.vs === 'human' ? '・這是對手的思考，測試用' : ''}</div>`;
-    const rows = c.log.slice(-40).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('');
-    const key = head + rows;
+    const per = l.commanders.length > 1 ? 14 : 40;
+    const body = l.commanders.map((c) => `<div class="llm-side">
+      <div class="head"><b style="color:${playerColor(c.seat)}">${PLAYER_NAMES[c.seat]} LLM</b> <span class="dim">${esc(c.model)}</span> <span class="llm-st llm-${c.status}">${st[c.status] ?? c.status}</span></div>
+      <div class="dim">第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}／輸出 ${c.tokens.output.toLocaleString()}${l.vs === 'human' ? '・這是對手的思考，測試用' : ''}</div>
+      <div class="llm-log">${c.log.slice(-per).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('')}</div></div>`).join('');
+    const key = body;
     if (key === this.llmLogShown) return;
     this.llmLogShown = key;
-    llmPanel.innerHTML = head + `<div class="llm-log">${rows}</div>`;
-    const log = llmPanel.querySelector('.llm-log');
-    if (log) log.scrollTop = log.scrollHeight;
+    llmPanel.innerHTML = `<div class="head"><b>LLM 對戰</b><span class="grow"></span><button data-action="llmLeave">結束 LLM 對戰</button></div>${body}`;
+    llmPanel.querySelectorAll('.llm-log').forEach((x) => (x.scrollTop = x.scrollHeight));
   }
 
   openLlmDialog(): void {
@@ -322,7 +323,10 @@ class App {
         <tr><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
         <tr><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"></td></tr>
         <tr><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
-        <tr><td>對手</td><td><label><input type="radio" name="llmVs" value="human" checked> 你親自對 LLM</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot 對 LLM（你觀戰）</label></td></tr>
+        <tr><td>藍軍</td><td><label><input type="radio" name="llmVs" value="human" checked> 你自己</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot</label> <label><input type="radio" name="llmVs" value="llm"> 另一個 LLM（同一個端點）</label><span class="dim">　紅軍一律是 LLM</span></td></tr>
+        <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" placeholder="留空 = 和紅軍同一個模型"></td></tr>
+        <tr><td>最大輸出</td><td><input id="llmMax" type="number" min="512" max="65536" step="512" style="width:6em"> token（思考型模型要給多一點）　逾時 <input id="llmTimeout" type="number" min="30" max="1800" style="width:5em"> 秒</td></tr>
+        <tr><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
         <tr><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
       </table>
       <p class="dim">本機 LLM 要允許跨網域請求，例如 Ollama 啟動前設定 <code>OLLAMA_ORIGINS=*</code>；LM Studio 在伺服器設定裡開啟 CORS。地圖用目前這張${this.customMap?.file ? `（${esc(this.customMap.file.name)}）` : ''}。</p>
@@ -336,7 +340,15 @@ class App {
       $$<HTMLInputElement>('llmModel').value = keep && s?.model ? s.model : DEFAULTS[p].model;
       $$<HTMLInputElement>('llmKey').value = s?.apiKey ?? '';
       $$<HTMLInputElement>('llmRemember').checked = !!s?.apiKey;
+      $$<HTMLInputElement>('llmMax').value = String(s?.maxTokens ?? (p === 'anthropic' ? 4096 : 8192));
+      $$<HTMLInputElement>('llmTimeout').value = String(s?.timeoutSec ?? 300);
+      $$<HTMLInputElement>('llmExtra').value = s?.extra ?? '';
+      $$<HTMLInputElement>('llmBlueModel').value = s?.blueModel ?? '';
     };
+    const blueRow = $$<HTMLElement>('llmBlueRow');
+    const showBlue = () => (blueRow.hidden = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value !== 'llm');
+    overlayCard.querySelectorAll<HTMLInputElement>('input[name=llmVs]').forEach((r) => (r.onchange = showBlue));
+    showBlue();
     prov.value = saved.last ?? 'anthropic';
     fill(prov.value as Provider, true);
     prov.onchange = () => fill(prov.value as Provider, true);
@@ -345,14 +357,24 @@ class App {
   private llmGo(): void {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const provider = q<HTMLSelectElement>('llmProv').value as Provider;
-    const cfg: LlmConfig = { provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), model: q<HTMLInputElement>('llmModel').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim() };
+    let extra: Record<string, unknown> | undefined;
+    const extraText = q<HTMLInputElement>('llmExtra').value.trim();
+    if (extraText) {
+      try { extra = JSON.parse(extraText); } catch { return this.toast('額外參數不是有效的 JSON'); }
+      if (!extra || typeof extra !== 'object' || Array.isArray(extra)) return this.toast('額外參數要是 JSON 物件 {…}');
+    }
+    const cfg: LlmConfig = {
+      provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), model: q<HTMLInputElement>('llmModel').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim(),
+      maxTokens: Math.max(512, Number(q<HTMLInputElement>('llmMax').value) || 8192), timeoutMs: Math.max(30, Number(q<HTMLInputElement>('llmTimeout').value) || 300) * 1000, retries: 2, extra,
+    };
     if (!cfg.baseUrl || !cfg.model) return this.toast('請填網址和模型');
     if (provider === 'anthropic' && !cfg.apiKey) return this.toast('Anthropic API 需要 API key');
     const win = Math.max(5, Math.min(60, Number(q<HTMLInputElement>('llmWin').value) || 15));
-    const vs = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value as 'human' | 'bot';
-    saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked);
+    const vs = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value as 'human' | 'bot' | 'llm';
+    const blueModel = q<HTMLInputElement>('llmBlueModel').value.trim();
+    saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked, { extra: extraText, blueModel });
     overlay.classList.remove('show');
-    this.startLlmMatch(cfg, vs, win);
+    this.startLlmMatch(cfg, vs, win, blueModel ? { ...cfg, model: blueModel } : undefined);
   }
 
   /** The only data the client draws from. Debug "reveal all" is the single marked exception. */
@@ -1412,14 +1434,14 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string }>> & { last?: Provider };
+type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string }>> & { last?: Provider };
 function loadLlmSettings(): LlmSaved {
   try { return JSON.parse(localStorage.getItem('pw-llm') ?? '{}') as LlmSaved; } catch { return {}; }
 }
-function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean): void {
+function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean, more: { extra: string; blueModel: string }): void {
   try {
     const s = loadLlmSettings();
-    s[p] = { baseUrl: c.baseUrl, model: c.model, ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
+    s[p] = { baseUrl: c.baseUrl, model: c.model, maxTokens: c.maxTokens, timeoutSec: Math.round((c.timeoutMs ?? 300_000) / 1000), extra: more.extra, blueModel: more.blueModel, ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
     s.last = p;
     localStorage.setItem('pw-llm', JSON.stringify(s));
   } catch { /* no storage */ }

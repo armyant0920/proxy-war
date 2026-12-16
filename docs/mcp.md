@@ -106,7 +106,7 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 
 - 頁面裡直接跑一個和伺服器相同的對局（`Room`），LLM 透過**同一套 MCP 工具**（記憶體內的 MCP 用戶端）下令，所以預算、決策窗口、思考紀錄都和 Claude 桌面版一樣。
 - 支援 Anthropic API，以及 OpenAI 相容的端點（Ollama、LM Studio、vLLM、OpenAI…）。請求從瀏覽器直接送出，API key 只存在這台電腦（勾選才記住）。
-- 對手：你親自對 LLM，或腳本 bot 對 LLM（你觀戰）。決策窗口預設每 15 秒遊戲時間暫停一次。
+- 紅軍一律是 LLM；藍軍可以是你、腳本 bot，或另一個 LLM（同一個端點，可換模型；你觀戰）。決策窗口預設每 15 秒遊戲時間暫停一次。
 - 每個決策窗口會重開一段短對話（帶上最新戰況與 LLM 自己最近 3 則回報），上下文不會越來越長；一輪最多 16 個工具呼叫，超過就替它結束回合。不給分隊工具，一個 LLM 指揮整個陣營。
 - 右上角面板顯示 LLM 每一輪的計畫、工具呼叫、錯誤與 token 用量。
 
@@ -114,4 +114,11 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 
 - claude.ai 的 artifact 禁止連外，要用下載的單檔 HTML（`npm run build:single`）或 `npm run dev`。
 - 本機 LLM 要允許跨網域請求：Ollama 啟動前設 `OLLAMA_ORIGINS=*`；LM Studio 在伺服器設定開 CORS。用檔案直接打開的頁面，來源是 `null`。
-- 模型要支援工具呼叫（function calling）。
+- 模型要支援工具呼叫（function calling）。端點沒開工具呼叫解析時（例如 vLLM 沒加 `--enable-auto-tool-choice`），Qwen 會把呼叫寫成文字裡的 `<tool_call>{…}</tool_call>`，這裡也會解析；連續兩輪都沒有工具呼叫時面板會提醒。
+
+思考型模型（Qwen3、DeepSeek-R1…）：
+
+- `<think>…</think>` 與 `reasoning_content` 會顯示在面板（灰色斜體），不會送回給模型。
+- 思考會吃掉輸出額度，「最大輸出」預設 8192 token；被截斷時面板會提醒。
+- 「額外參數」會原樣併進請求，例如關掉 Qwen 的思考：`{"chat_template_kwargs":{"enable_thinking":false}}`，或 `{"reasoning_effort":"low"}`（看端點支援哪一種）。
+- 逾時預設 300 秒，網路錯誤、429、5xx 會重試兩次。決策窗口模式下遊戲會等 LLM，慢只是慢，不會輸在反應時間。

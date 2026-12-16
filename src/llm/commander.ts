@@ -10,7 +10,7 @@ import { chat, LlmError, type LlmConfig, type Msg, type ToolSpec } from './provi
 
 export interface LogEntry {
   at: number;
-  kind: 'say' | 'tool' | 'result' | 'error' | 'info';
+  kind: 'say' | 'think' | 'tool' | 'result' | 'error' | 'info';
   text: string;
 }
 export type CommanderStatus = 'starting' | 'thinking' | 'acting' | 'waiting' | 'over' | 'stopped' | 'error';
@@ -31,6 +31,7 @@ export class Commander {
   private client: Client | null = null;
   private link: GameLink;
   private reports: string[] = [];
+  private silentTurns = 0;
 
   constructor(
     private cfg: LlmConfig,
@@ -39,6 +40,13 @@ export class Commander {
     private onUpdate: () => void,
   ) {
     this.link = new GameLink(connector, seat, `llm:${cfg.model || cfg.provider}`);
+  }
+
+  get seat(): number {
+    return this.link.wantSeat ?? -1;
+  }
+  get model(): string {
+    return this.cfg.model;
   }
 
   stop(): void {
@@ -88,13 +96,18 @@ export class Commander {
         this.set('thinking');
         const reply = await chat(this.cfg, system, msgs, tools, this.abort.signal);
         if (reply.usage) { this.tokens.input += reply.usage.input; this.tokens.output += reply.usage.output; }
+        if (reply.thinking) this.note('think', reply.thinking.length > 600 ? `${reply.thinking.slice(0, 600)}…` : reply.thinking);
         if (reply.text) this.note('say', reply.text);
+        if (reply.stop === 'length' || reply.stop === 'max_tokens')
+          this.note('error', '回應被截斷（用完最大輸出 token）：思考型模型請調高「最大輸出」，或在額外參數裡降低思考強度。');
         msgs.push({ role: 'assistant', text: reply.text, calls: reply.calls });
         let next: string | null = null;
         if (!reply.calls.length) {
           // The model ended its turn without saying so; end it for it.
+          if (++this.silentTurns === 2) this.note('error', '模型連續兩輪沒有呼叫任何工具：端點可能沒開工具呼叫（vLLM 要 --enable-auto-tool-choice 和對應的 --tool-call-parser），或模型不支援。');
           next = (await this.call('wait_for_event')).text;
         } else {
+          this.silentTurns = 0;
           this.set('acting');
           const results: Extract<Msg, { role: 'tool' }>['results'] = [];
           for (const c of reply.calls) {

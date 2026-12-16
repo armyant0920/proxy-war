@@ -90,3 +90,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 #llmpanel .llm-error.llm-st { color: #ff8c7a; }
 .llm-form td { padding: 4px 8px 4px 0; }
 .llm-form input, .llm-form select { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
+#llmpanel .llm-side { display: flex; flex-direction: column; min-height: 0; margin-top: 8px; border-top: 1px solid #2c3326; padding-top: 6px; }
+#llmpanel .llm-think { color: #8f957f; font-style: italic; white-space: pre-wrap; }
+#llmpanel .llm-log { max-height: 220px; }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Commander } from '../src/llm/commander';
-import { chat, type LlmConfig, type Msg } from '../src/llm/providers';
+import { chat, splitThinking, toolCallsInText, type LlmConfig, type Msg } from '../src/llm/providers';
 import { memoryConnector } from '../src/net/channel';
 import { Room } from '../src/server/room';
 import type { ServerMessage } from '../src/gateway/protocol';
@@ -52,6 +52,28 @@ describe('LLM providers', () => {
     expect(c.body.messages[2].tool_calls[0].function).toEqual({ name: 'capture', arguments: '{"point":"A"}' });
     expect(c.body.messages[3]).toEqual({ role: 'tool', tool_call_id: 't1', content: 'ok' });
     expect(r.calls).toEqual([{ id: 'x', name: 'capture', args: { point: 'C' } }]);
+  });
+
+  it('Qwen-style replies: thinking split off, tool calls recovered from the text, extra params and max tokens sent', async () => {
+    expect(splitThinking('<think>hmm</think>Go.')).toEqual({ text: 'Go.', thinking: 'hmm' });
+    expect(toolCallsInText('x<tool_call>{"name":"capture","arguments":{"point":"A"}}</tool_call>').calls[0]).toMatchObject({ name: 'capture', args: { point: 'A' } });
+    expect(toolCallsInText('<tool_call>not json</tool_call>').calls).toEqual([]);
+    const calls = fakeFetch(() => ({ choices: [{ finish_reason: 'stop', message: { content: '<think>plan it</think>Taking B.<tool_call>{"name":"capture","arguments":"{\\"point\\":\\"B\\"}"}</tool_call>' } }] }));
+    const cfg: LlmConfig = { provider: 'openai', baseUrl: 'http://x/v1', model: 'qwen', apiKey: 'k', maxTokens: 16000, extra: { chat_template_kwargs: { enable_thinking: false } } };
+    const r = await chat(cfg, 's', [{ role: 'user', text: 'go' }], tools);
+    expect(calls[0]!.body.max_tokens).toBe(16000);
+    expect(calls[0]!.body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(calls[0]!.headers.authorization).toBe('Bearer k');
+    expect(r.text).toBe('Taking B.');
+    expect(r.thinking).toBe('plan it');
+    expect(r.calls).toMatchObject([{ name: 'capture', args: { point: 'B' } }]);
+  });
+
+  it('retries server errors, then gives up with the last error', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => { n++; return new Response('busy', { status: 503 }); }));
+    await expect(chat({ provider: 'openai', baseUrl: 'http://x/v1', model: 'm', apiKey: '', retries: 1 }, 's', [], [])).rejects.toThrow('503');
+    expect(n).toBe(2);
   });
 
   it('reports HTTP errors with a hint', async () => {
