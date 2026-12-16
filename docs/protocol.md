@@ -35,6 +35,7 @@
 ```jsonc
 { "t": "hello", "role": "agent", "seat": 1, "name": "my-agent" }   // seat 可省略：自動找空位
 { "t": "observe", "id": 1 }                                         // 只有 agent 需要
+{ "t": "ready" }                                                    // 決策窗口模式：這個代理決定完了
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
 { "t": "control", "action": "pause" }    // 只有 human：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
@@ -45,10 +46,11 @@
 
 ```jsonc
 { "t": "welcome", "seat": 1, "kind": "agent", "seed": 7, "map": { "width": 64, "height": 44, "terrain": "<base64>", "starts": [...] },
-  "seats": [...], "budget": {...}, "debug": false, "started": false }
+  "seats": [...], "budget": {...}, "debug": false, "started": false, "window": 0 }   // window: 決策窗口秒數，0＝即時
 { "t": "lobby", "waitingFor": [0] }
 { "t": "start", "tick": 0 }
 { "t": "tick", "tick": 120 }                       // 只給 agent：遊戲時間前進了
+{ "t": "window", "tick": 100, "nextAt": 200, "timeoutMs": 60000 }  // 決策窗口：遊戲暫停等你，送 ready 後跑到 nextAt
 { "t": "obs", "id": 1, "obs": { ... }, "paused": false, "speed": 1, "reveal": false }
 { "t": "result", "id": 2, "ok": true }
 { "t": "result", "id": 3, "ok": false, "reason": "ACTION_BUDGET", "retryInTicks": 9 }
@@ -65,6 +67,10 @@
 - agent 收到的觀察多一個 `budget`：目前可用的指令數與觀察數。
 
 敵方單位只在可見格上出現，且不含指令、目標；敵方建築在迷霧中只保留最後看到的外形；敵方資源、佇列永遠不給。
+
+## 決策窗口（`--window N`）
+
+每 N 秒遊戲時間，伺服器暫停並送 `window` 給所有代理。代理照常觀察、下令，然後送 `ready`。全部代理都 `ready`（或逾時 `--window-timeout`，預設 60 秒）後，遊戲跑到 `nextAt` 再開下一個窗口。暫停期間預算不回補。伺服器內建 bot 不需要等。
 
 ## 範例：最小代理
 

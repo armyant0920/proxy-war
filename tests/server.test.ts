@@ -109,4 +109,45 @@ describe('authoritative server', () => {
     expect(await d.next((m) => m.t === 'error')).toMatchObject({ reason: 'NO_SEAT' });
     d.ws.close();
   }, 30_000);
+
+  it('decision windows: the game waits for every agent, then runs one window', async () => {
+    const srv = await startServer({ port: 0, seats: [{ kind: 'agent' }, { kind: 'bot', style: 'balanced' }], seed: 7, tickMs: 0, window: 1, autoStart: true });
+    closeServer = srv.close;
+    const c = client(`ws://localhost:${srv.port}/ws`);
+    await c.open();
+    c.send({ t: 'hello', role: 'agent' });
+    const w0 = await c.next((m) => m.t === 'window');
+    expect(w0).toMatchObject({ t: 'window', tick: 0, nextAt: 20 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(srv.room.state.tick).toBe(0); // thinking costs no game time
+    c.send({ t: 'ready' });
+    const w1 = await c.next((m) => m.t === 'window' && m.tick > 0);
+    expect(w1).toMatchObject({ tick: 20, nextAt: 40 });
+    expect(srv.room.state.tick).toBe(20);
+  }, 30_000);
+
+  it('decision windows time out if an agent never answers', async () => {
+    const srv = await startServer({
+      port: 0, seats: [{ kind: 'agent' }, { kind: 'bot', style: 'balanced' }], seed: 7, tickMs: 0, window: 1, windowTimeoutMs: 150, autoStart: true,
+    });
+    closeServer = srv.close;
+    const c = client(`ws://localhost:${srv.port}/ws`);
+    await c.open();
+    c.send({ t: 'hello', role: 'agent' });
+    await c.next((m) => m.t === 'window' && m.tick >= 40);
+    expect(srv.room.state.tick).toBeGreaterThanOrEqual(40);
+  }, 30_000);
+
+  it('two scripted agents finish a match in decision-window mode', async () => {
+    const srv = await startServer({ port: 0, seats: [{ kind: 'agent' }, { kind: 'agent' }], seed: 3, tickMs: 0, window: 2 });
+    closeServer = srv.close;
+    const url = `ws://localhost:${srv.port}/ws`;
+    const [a, b] = await Promise.all([
+      runWsAgent(url, new ScriptedBot(STYLES.balanced), 0),
+      runWsAgent(url, new ScriptedBot(STYLES.rush), 1),
+    ]);
+    expect(a.winner).not.toBeNull();
+    expect(a.winner).toBe(b.winner);
+  }, 90_000);
 });
+

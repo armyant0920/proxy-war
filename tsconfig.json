@@ -23,6 +23,9 @@
   "exclude": [
     "src/server/main.ts",
     "src/agents",
-    "tests/server.test.ts"
+    "src/mcp/bridge.ts",
+    "src/mcp/main.ts",
+    "tests/server.test.ts",
+    "tests/mcp.test.ts"
   ]
 }

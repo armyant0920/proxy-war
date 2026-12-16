@@ -1,0 +1,79 @@
+# 用 MCP 讓 AI 指揮（M3）
+
+MCP 橋接程式讓任何支援 MCP 的客戶端（Claude 桌面版、支援 MCP 的本地模型客戶端）擔任一方的指揮官。橋接程式以「代理」身分連上遊戲伺服器，所以每次觀察、每個指令都經過伺服器的閘道並扣預算，和其他代理完全一樣。
+
+```
+Claude 桌面版 ──stdio(MCP)──► proxy-war-mcp.mjs ──WebSocket──► 遊戲伺服器 ◄── 瀏覽器（你，或另一個代理）
+```
+
+## 一次性準備
+
+```bash
+git clone https://github.com/armyant0920/proxy-war.git
+cd proxy-war
+git checkout m3-mcp
+npm install
+npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules）
+```
+
+## 設定 Claude 桌面版
+
+設定 → 開發者 → 編輯設定（`claude_desktop_config.json`），加入：
+
+```json
+{
+  "mcpServers": {
+    "proxy-war": {
+      "command": "node",
+      "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1"]
+    }
+  }
+}
+```
+
+- 路徑換成你的實際路徑（Windows 用 `\\`）。macOS／Linux 例如 `/Users/you/proxy-war/dist-mcp/proxy-war-mcp.mjs`。
+- 需要 Node 20 以上，且 `node` 在 PATH 中；不行的話把 `command` 換成 node 的完整路徑。
+- 存檔後完全重新啟動 Claude 桌面版，工具列表應出現 `proxy-war` 的 12 個工具。
+- 橋接程式在第一次呼叫工具時才連線，所以 Claude 啟動時伺服器沒開也沒關係。
+
+## 開一局
+
+**你（瀏覽器）vs Claude：**
+
+```bash
+npm run server -- --p0 human --p1 agent
+```
+
+瀏覽器開 `http://localhost:8787`，會停在「等待玩家加入」。在 Claude 桌面版對話裡說，例如：
+
+> 你是 proxy-war 的紅軍指揮官。先看規則和戰況，然後開始作戰，一直打到分出勝負。
+
+Claude 一開始呼叫工具，遊戲就開始。
+
+**Claude vs 內建 bot（看 Claude 自己打）：**
+
+```bash
+npm run server -- --p0 bot:balanced --p1 agent --window 5
+```
+
+瀏覽器沒有人類座位可接，可以改用 `--p0 human --p1 agent` 自己當對手，或之後的觀戰模式。
+
+## 即時制 vs 決策窗口
+
+- **即時制（預設）**：遊戲照常跑，Claude 想得慢就是慢。每次工具呼叫要幾秒，實際上大約只能每隔 5～15 秒下一輪指令。
+- **決策窗口**（`--window 5`）：每 5 秒遊戲時間暫停一次，等 Claude 呼叫 `wait_for_event`（表示「這回合結束」）才繼續；最多等 60 秒（`--window-timeout`）。思考時間不花遊戲時間，比的是決策品質。
+
+## 工具
+
+| 工具 | 用途 | 預算 |
+|---|---|---|
+| `get_rules` | 規則、單位數值、預算說明 | 免費 |
+| `get_map` | ASCII 地圖（岩石、迷霧、建築、據點字母、座標尺） | 1 次觀察 |
+| `get_situation` | 戰況：資源、預算、據點、我方分組（含 id）、建築與佇列、可見敵軍、上次之後的事件 | 1 次觀察 |
+| `move` / `attack_move` / `attack` / `capture` / `stop` | 下令；單位可用 id、分組代號（`G1`）或 `"all"` | 1 個指令 |
+| `produce` | 生產（可一次排多個，每個 1 個指令） | 每個 1 個指令 |
+| `build` | 蓋兵營（左上角座標） | 1 個指令 |
+| `set_rally` | 設集結點 | 1 個指令 |
+| `wait_for_event` | 讓時間前進，直到有重要事件（被攻擊、陣亡、發現敵人、據點易手、結束）或逾時；窗口模式下＝結束回合 | 等待時約每秒 1 次觀察 |
+
+給 AI 的文字一律英文（較省 token，小型本地模型也比較能照著做）。
