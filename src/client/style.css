@@ -57,7 +57,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 #mapeditor[hidden] { display: none; }
 #mapeditor .me-top { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
 #mapeditor .me-top .grow { flex: 1; }
-#mapeditor input { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
+#mapeditor input, #mapeditor select { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
 #mapeditor .me-play { background: #3e5a30; border-color: #7cc265; }
 #mapeditor .me-body { flex: 1; display: flex; min-height: 0; }
 #mapeditor .me-tools { width: 150px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #171b14; border-right: 1px solid #2c3326; }

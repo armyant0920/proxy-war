@@ -2,6 +2,11 @@ import { generateMap, MAP_H, MAP_W } from '../sim/map';
 import type { Content, GameMap, Vec } from '../sim/index';
 import { formatMap, mapFromSource, mapRulesFor, mapToSource, validateMap, type MapError, type MapSource } from '../maps/format';
 import { Camera, PLAYER_COLORS } from '../client/view';
+import twinRidges from '../../maps/twin-ridges.json';
+import seed1 from '../../maps/seed-1.json';
+
+/** Example maps shipped with the game (maps/*.json). */
+const EXAMPLES: MapSource[] = [twinRidges as MapSource, seed1 as MapSource];
 
 // Map editor: paint rock/ground, place capture points, move HQs, mirror
 // edits for point symmetry, live validation, undo, import/export, play.
@@ -357,8 +362,9 @@ export class MapEditor {
       <p><label>寬 <input id="meW" type="number" min="15" max="255" value="${this.W}"></label>
       <label>高 <input id="meH" type="number" min="15" max="255" value="${this.H}"></label></p>
       <p><label><input type="radio" name="meStart" value="seed" checked> 從種子產生 <input id="meSeed" type="number" value="1"></label><br>
-      <label><input type="radio" name="meStart" value="blank"> 空白地圖</label></p>
-      <p class="dim">對稱地圖需要奇數寬高。目前的地圖可以用「復原」找回來。</p>
+      <label><input type="radio" name="meStart" value="blank"> 空白地圖</label><br>
+      <label><input type="radio" name="meStart" value="example"> 範例地圖 <select id="meEx">${EXAMPLES.map((m, i) => `<option value="${i}">${esc(m.name)}</option>`).join('')}</select></label></p>
+      <p class="dim">寬高只用在種子與空白地圖；對稱地圖需要奇數寬高。目前的地圖可以用「復原」找回來。</p>
       <p><button data-me="doNew">建立</button> <button data-me="dlgClose">取消</button></p>`);
   }
   private doNew(): void {
@@ -366,7 +372,8 @@ export class MapEditor {
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 15 || h < 15 || w > 255 || h > 255) { this.toast('寬高要是 15～255 的整數'); return; }
     const kind = (this.root.querySelector('input[name=meStart]:checked') as HTMLInputElement).value;
     const seed = Number((this.root.querySelector('#meSeed') as HTMLInputElement).value) | 0;
-    this.load(kind === 'seed' ? this.fromSeed(seed, w, h) : this.blank(w, h), true);
+    const ex = EXAMPLES[Number((this.root.querySelector('#meEx') as HTMLSelectElement).value)]!;
+    this.load(kind === 'example' ? ex : kind === 'seed' ? this.fromSeed(seed, w, h) : this.blank(w, h), true);
     this.fit();
     this.dialog(null);
   }
