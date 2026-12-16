@@ -226,7 +226,8 @@ export function validateContent(src: unknown): ContentError[] {
 }
 
 /** Stable short hash of a source (FNV-1a over canonical JSON). */
-export function hashSource(src: ContentSource): string {
+/** FNV-1a over canonical JSON (sorted keys, $schema ignored): same data → same hash, whatever the formatting. */
+export function hashSource(src: ContentSource | object): string {
   const canon = (v: unknown): string =>
     Array.isArray(v) ? `[${v.map(canon).join(',')}]` : isObj(v) ? `{${Object.keys(v).sort().filter((k) => k !== '$schema').map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v);
   let h = 0x811c9dc5;

@@ -18,11 +18,14 @@ import {
   type ObsPoint,
   type UnitType,
   type Content,
+  type GameMap,
   type HeroId,
   type Stance,
 } from '../sim/index';
 import { applyCommand } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
+import { MapEditor } from '../editor/map-editor';
+import type { MapSource } from '../maps/format';
 import { LocalAgents, type LocalSide } from '../bots/local';
 import { STYLES } from '../bots/scripted';
 import {
@@ -33,6 +36,7 @@ import {
   makeReplay,
   parseReplay,
   replayContent,
+  replayMap,
   replayCompatible,
   type LoggedCommand,
   type ReplayFile,
@@ -138,9 +142,32 @@ class App {
   lastGroupKey = { t: 0, n: -1 };
   helpShown = false;
 
-  start(seed: number, content?: Content): void {
+  /** A map loaded from a map file (editor or import); undefined = generate from the seed. */
+  customMap: GameMap | undefined = undefined;
+  private editor: MapEditor | null = null;
+  private pausedBeforeEditor = false;
+
+  openEditor(): void {
+    this.editor ??= new MapEditor(
+      () => this.state.content,
+      (map) => {
+        this.start((Math.random() * 1e9) | 0, undefined, map);
+        this.paused = false;
+        this.toast(`試玩地圖：${map.file?.name ?? ''}`);
+      },
+      () => { this.paused = this.pausedBeforeEditor; },
+      (msg) => this.toast(msg),
+    );
+    this.pausedBeforeEditor = this.paused;
+    this.paused = true;
+    const src = this.customMap?.file?.source as MapSource | undefined;
+    this.editor.open(src);
+  }
+
+  start(seed: number, content?: Content, map?: GameMap): void {
     this.seed = seed;
-    this.state = createGame({ seed, content });
+    this.customMap = map;
+    this.state = createGame({ seed, content, map });
     this.pid = 0;
     this.selection.clear();
     this.groups.clear();
@@ -731,7 +758,7 @@ class App {
       this.toast(`這個重播是 ${file.build ?? '舊'} 版錄的，規則已經改了（目前 ${BUILD}），無法正確重現`);
       return;
     }
-    this.start(file.seed, replayContent(file));
+    { const c = replayContent(file); this.start(file.seed, c, replayMap(file, c)); }
     this.playback = { file, cursor: new ReplayCursor(file) };
     this.notes = file.notes ?? [];
     this.pid = file.pid ?? 0;
@@ -756,7 +783,7 @@ class App {
       const { pid, speed } = this;
       const cam = { x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom };
       const file = pb.file;
-      this.start(file.seed, replayContent(file));
+      { const c = replayContent(file); this.start(file.seed, c, replayMap(file, c)); }
       this.playback = { file, cursor: new ReplayCursor(file) };
       this.notes = file.notes ?? [];
       Object.assign(this, { pid, speed });
@@ -921,6 +948,7 @@ class App {
       <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
+      ${this.remote ? '' : '<button data-action="mapEditor" title="畫地形、放據點、對稱編輯，做好直接試玩">地圖編輯器</button>'}
       <button data-action="help">說明 (H)</button>`;
     if (stats !== this.hudParts.stats) {
       this.hudParts.stats = stats;
@@ -1090,6 +1118,9 @@ class App {
         this.centerOnHq();
         this.toast(`現在操控：${PLAYER_NAMES[this.pid]}`);
         break;
+      case 'mapEditor':
+        this.openEditor();
+        break;
       case 'newMap':
         if (this.remote) this.remote.control('restart');
         else this.start((Math.random() * 1e9) | 0);
@@ -1097,7 +1128,7 @@ class App {
         break;
       case 'restart':
         if (this.remote) this.remote.control('restart', this.seed);
-        else this.start(this.seed);
+        else this.start(this.seed, undefined, this.customMap);
         overlay.classList.remove('show');
         break;
       case 'notes':
@@ -1127,7 +1158,7 @@ class App {
         this.takeOver();
         break;
       case 'exitPlayback':
-        this.start(this.seed);
+        this.start(this.seed, undefined, this.customMap);
         this.toast('已離開重播');
         break;
       case 'closeOverlay':

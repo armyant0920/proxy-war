@@ -4,11 +4,12 @@
 
 所有 AI 都只能透過固定上限的觀察與行動介面作戰，再強的算力也不能換成暴力操作，只能換成更好的策略。
 
-> 開發代號，正式名稱待定。目前進度：內容資料化（v0.12）與向量畫面（v0.12.1）完成；正式美術等世界觀再定，下一步規劃編輯器。
+> 開發代號，正式名稱待定。目前進度：地圖檔與地圖編輯器（v0.14，M6a）待驗收；下一步內容資料編輯器（M6b）。
 
-## 目前功能（v0.13.0）
+## 目前功能（v0.14.0 / M6a）
 
 - 向量風格畫面：單位照碰撞半徑畫、依能力決定外形；開火、受擊、陣亡、爆炸特效；柔和的迷霧邊緣
+- 地圖檔與地圖編輯器：畫地形、放據點、對稱編輯、即時驗證（連通、鏡像、據點圈）、匯入匯出、一鍵試玩；`npm run map:validate`；伺服器 `--map`；重播帶自訂地圖（`docs/maps.md`）
 - 種子產生的點對稱地圖（95×63、9 個據點），岩石地形
 - 三種單位：步槍兵（遠程）、突擊兵（近戰）、重裝兵（重型遠程）
 - 主堡、兵營；生產佇列、集結點、建造
@@ -31,18 +32,26 @@
 
 ## 開發
 
-```bash
-npm install
-npm run dev          # 本地開發
-npm test             # 單元測試
-npm run check        # typecheck + test + build
-npm run build:single # 單檔試玩版 dist-single/index.html
-npm run replay -- replay.json  # 從重播檔重建對局
-npm run content:validate       # 檢查內容包
-npm run server -- --p0 human --p1 bot:balanced   # 權威伺服器，瀏覽器開 http://localhost:8787
-npm run agent -- --seat 1 --style rush            # 用 WebSocket 接上一個代理
-npm run build:mcp                                 # 打包 MCP 橋接 dist-mcp/proxy-war-mcp.mjs
-```
+需要 **Node.js 20 或更新版**（建議 22 LTS）。Node 16 裝不起來：Vite、Vitest、esbuild 都要求 18 以上。
+
+只想玩、不想裝環境：直接用瀏覽器打開單檔版 `dist-single/index.html`（`npm run build:single` 產生），不需要伺服器。
+
+| 指令 | 用途 |
+|---|---|
+| `npm install` | 安裝依賴（需要連得到 npm registry） |
+| `npm run dev` | 本地開發，瀏覽器開 Vite 顯示的網址 |
+| `npm test` | 單元測試 |
+| `npm run check` | 型別檢查＋測試＋建置 |
+| `npm run build:single` | 單檔試玩版 `dist-single/index.html` |
+| `npm run replay -- replay.json` | 從重播檔重建對局 |
+| `npm run content:validate` | 檢查內容包 |
+| `npm run map:validate` | 檢查 `maps/` 下的地圖 |
+| `npm run map:new -- --seed 5 --out maps/x.json` | 從種子產生一張地圖當起點 |
+| `npm run server -- --p0 human --p1 bot:balanced` | 權威伺服器，瀏覽器開 http://localhost:8787 |
+| `npm run agent -- --seat 1 --style rush` | 用 WebSocket 接上一個代理 |
+| `npm run build:mcp` | 打包 MCP 橋接 `dist-mcp/proxy-war-mcp.mjs` |
+
+指令後面不要加註解：Windows 的命令提示字元不認 `#`，會把註解當成參數傳給程式。
 
 ## 文件
 

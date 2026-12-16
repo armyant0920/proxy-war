@@ -17,6 +17,8 @@ export interface GameMap {
   starts: Vec[];
   /** Capture point centers. */
   points: Vec[];
+  /** Set for maps loaded from a map file (src/maps); generated maps have none. */
+  file?: { id: string; name: string; hash: string; source: unknown };
 }
 
 export type Order =
