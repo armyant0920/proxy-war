@@ -13,6 +13,12 @@ export interface LlmConfig {
   maxTokens?: number;
   /** Extra fields merged into the request body, e.g. {"reasoning_effort":"low"} or {"chat_template_kwargs":{"enable_thinking":false}}. */
   extra?: Record<string, unknown>;
+  /**
+   * Thinking switch for OpenAI-compatible endpoints (undefined = whatever the endpoint does).
+   * off → chat_template_kwargs.enable_thinking=false (Qwen3, DeepSeek… on vLLM/SGLang);
+   * low/medium/high → reasoning_effort. `extra` is applied after and wins.
+   */
+  thinking?: 'off' | 'low' | 'medium' | 'high';
   /** Per-request timeout (ms) and retries on network errors / 5xx / 429. */
   timeoutMs?: number;
   retries?: number;
@@ -38,7 +44,8 @@ export interface Reply {
   /** Why the reply ended, when the endpoint says (e.g. "length" = ran out of output tokens). */
   stop?: string;
   calls: ToolCall[];
-  usage?: { input: number; output: number };
+  /** cached = input tokens the endpoint served from its prefix cache, when it reports them. */
+  usage?: { input: number; output: number; cached?: number };
 }
 
 export const DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
@@ -62,6 +69,12 @@ function statusHint(status: number, msg: string): string | undefined {
   if (status === 429) return '請求太頻繁或額度不足。';
   if (status === 400) return '端點不接受這個請求，請看上面的訊息；常見原因是不支援工具呼叫、額外參數有誤或模型名稱不對。';
   return undefined;
+}
+
+function thinkingParams(t: LlmConfig['thinking']): Record<string, unknown> {
+  if (t === 'off') return { chat_template_kwargs: { enable_thinking: false } };
+  if (t) return { reasoning_effort: t };
+  return {};
 }
 
 /** Model ids the endpoint offers (GET /models). */
@@ -170,7 +183,8 @@ async function anthropic(cfg: LlmConfig, system: string, msgs: Msg[], tools: Too
     cfg,
     `${cfg.baseUrl.replace(/\/$/, '')}/v1/messages`,
     { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    { model: cfg.model, max_tokens: cfg.maxTokens ?? 4096, system, messages, tools: tools.map((t) => ({ name: t.name, description: t.description ?? '', input_schema: cleanSchema(t.inputSchema) })), ...cfg.extra },
+    // The system prompt (with the tools before it) is the same all match: mark it for the prompt cache.
+    { model: cfg.model, max_tokens: cfg.maxTokens ?? 4096, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages, tools: tools.map((t) => ({ name: t.name, description: t.description ?? '', input_schema: cleanSchema(t.inputSchema) })), ...cfg.extra },
     signal,
   );
   const blocks: any[] = Array.isArray(j.content) ? j.content : [];
@@ -179,7 +193,10 @@ async function anthropic(cfg: LlmConfig, system: string, msgs: Msg[], tools: Too
     thinking: blocks.filter((b) => b.type === 'thinking').map((b) => b.thinking).join('\n').trim() || undefined,
     stop: j.stop_reason,
     calls: blocks.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, args: b.input ?? {} })),
-    usage: j.usage ? { input: j.usage.input_tokens ?? 0, output: j.usage.output_tokens ?? 0 } : undefined,
+    // Anthropic counts cached and newly cached input separately from input_tokens.
+    usage: j.usage
+      ? { input: (j.usage.input_tokens ?? 0) + (j.usage.cache_read_input_tokens ?? 0) + (j.usage.cache_creation_input_tokens ?? 0), output: j.usage.output_tokens ?? 0, cached: j.usage.cache_read_input_tokens }
+      : undefined,
   };
 }
 
@@ -195,7 +212,7 @@ async function openai(cfg: LlmConfig, system: string, msgs: Msg[], tools: ToolSp
     cfg,
     `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`,
     cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {},
-    { model: cfg.model, max_tokens: cfg.maxTokens ?? 8192, messages, tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description ?? '', parameters: cleanSchema(t.inputSchema) } })), ...cfg.extra },
+    { model: cfg.model, max_tokens: cfg.maxTokens ?? 8192, messages, tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description ?? '', parameters: cleanSchema(t.inputSchema) } })), ...thinkingParams(cfg.thinking), ...cfg.extra },
     signal,
   );
   const choice = j.choices?.[0] ?? {};
@@ -214,6 +231,6 @@ async function openai(cfg: LlmConfig, system: string, msgs: Msg[], tools: ToolSp
     thinking: thinking || undefined,
     stop: choice.finish_reason,
     calls: calls.length ? calls : inText.calls,
-    usage: j.usage ? { input: j.usage.prompt_tokens ?? 0, output: j.usage.completion_tokens ?? 0 } : undefined,
+    usage: j.usage ? { input: j.usage.prompt_tokens ?? 0, output: j.usage.completion_tokens ?? 0, cached: j.usage.prompt_tokens_details?.cached_tokens } : undefined,
   };
 }

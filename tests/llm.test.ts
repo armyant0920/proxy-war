@@ -34,7 +34,7 @@ describe('LLM providers', () => {
     expect(c.url).toBe('https://api.anthropic.com/v1/messages');
     expect(c.headers['x-api-key']).toBe('k');
     expect(c.headers['anthropic-dangerous-direct-browser-access']).toBe('true');
-    expect(c.body.system).toBe('sys');
+    expect(c.body.system).toEqual([{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }]);
     expect(c.body.messages[1].content[1]).toEqual({ type: 'tool_use', id: 't1', name: 'capture', input: { point: 'A' } });
     expect(c.body.messages[2]).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] });
     expect(c.body.tools[0].input_schema.$schema).toBeUndefined();
@@ -67,6 +67,21 @@ describe('LLM providers', () => {
     expect(r.text).toBe('Taking B.');
     expect(r.thinking).toBe('plan it');
     expect(r.calls).toMatchObject([{ name: 'capture', args: { point: 'B' } }]);
+  });
+
+  it('thinking switch maps to endpoint parameters; extra wins; cached input tokens are reported', async () => {
+    const calls = fakeFetch(() => ({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 7000, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 6500 } } }));
+    const base: LlmConfig = { provider: 'openai', baseUrl: 'http://x/v1', model: 'qwen', apiKey: '' };
+    const r = await chat({ ...base, thinking: 'off' }, 's', [{ role: 'user', text: 'go' }], tools);
+    expect(calls[0]!.body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    expect(calls[0]!.body.reasoning_effort).toBeUndefined();
+    expect(r.usage).toEqual({ input: 7000, output: 10, cached: 6500 });
+    await chat({ ...base, thinking: 'low' }, 's', [{ role: 'user', text: 'go' }], tools);
+    expect(calls[1]!.body.reasoning_effort).toBe('low');
+    await chat({ ...base }, 's', [{ role: 'user', text: 'go' }], tools);
+    expect('reasoning_effort' in calls[2]!.body || 'chat_template_kwargs' in calls[2]!.body).toBe(false);
+    await chat({ ...base, thinking: 'off', extra: { chat_template_kwargs: { enable_thinking: true } } }, 's', [{ role: 'user', text: 'go' }], tools);
+    expect(calls[3]!.body.chat_template_kwargs).toEqual({ enable_thinking: true });
   });
 
   it('retries server errors, then gives up with the last error', async () => {

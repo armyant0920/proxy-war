@@ -304,7 +304,7 @@ class App {
     const per = l.commanders.length > 1 ? 14 : 40;
     const body = l.commanders.map((c) => `<div class="llm-side">
       <div class="head"><b style="color:${playerColor(c.seat)}">${PLAYER_NAMES[c.seat]} LLM</b> <span class="dim">${esc(c.model)}</span> <span class="llm-st llm-${c.status}">${st[c.status] ?? c.status}</span></div>
-      <div class="dim">第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}／輸出 ${c.tokens.output.toLocaleString()}${l.vs === 'human' ? '・這是對手的思考，測試用' : ''}</div>
+      <div class="dim">第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}${c.tokens.cacheReported ? `（快取 ${c.tokens.cached.toLocaleString()}）` : ''}／輸出 ${c.tokens.output.toLocaleString()}${l.vs === 'human' ? '・這是對手的思考，測試用' : ''}</div>
       <div class="llm-log">${c.log.slice(-per).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('')}</div></div>`).join('');
     const key = body;
     if (key === this.llmLogShown) return;
@@ -326,6 +326,7 @@ class App {
         <tr><td>藍軍</td><td><label><input type="radio" name="llmVs" value="human" checked> 你自己</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot</label> <label><input type="radio" name="llmVs" value="llm"> 另一個 LLM（同一個端點）</label><span class="dim">　紅軍一律是 LLM</span></td></tr>
         <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" list="llmModelList" placeholder="留空 = 和紅軍同一個模型"></td></tr>
         <tr><td>最大輸出</td><td><input id="llmMax" type="number" min="512" max="65536" step="512" style="width:6em"> token（思考型模型要給多一點）　逾時 <input id="llmTimeout" type="number" min="30" max="1800" style="width:5em"> 秒</td></tr>
+        <tr id="llmThinkRow"><td>思考</td><td><select id="llmThink"><option value="">端點預設</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select> <span class="dim">關閉送 enable_thinking=false（Qwen3 等）；低／中／高送 reasoning_effort。有沒有生效看面板有無灰色思考。</span></td></tr>
         <tr><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
         <tr><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
       </table>
@@ -343,6 +344,8 @@ class App {
       $$<HTMLInputElement>('llmMax').value = String(s?.maxTokens ?? (p === 'anthropic' ? 4096 : 8192));
       $$<HTMLInputElement>('llmTimeout').value = String(s?.timeoutSec ?? 300);
       $$<HTMLInputElement>('llmExtra').value = s?.extra ?? '';
+      $$<HTMLSelectElement>('llmThink').value = s?.thinking ?? '';
+      $$<HTMLElement>('llmThinkRow').hidden = p !== 'openai';
       $$<HTMLInputElement>('llmBlueModel').value = s?.blueModel ?? '';
     };
     const blueRow = $$<HTMLElement>('llmBlueRow');
@@ -382,6 +385,7 @@ class App {
     const cfg: LlmConfig = {
       provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), model: q<HTMLInputElement>('llmModel').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim(),
       maxTokens: Math.max(512, Number(q<HTMLInputElement>('llmMax').value) || 8192), timeoutMs: Math.max(30, Number(q<HTMLInputElement>('llmTimeout').value) || 300) * 1000, retries: 2, extra,
+      thinking: provider === 'openai' ? ((q<HTMLSelectElement>('llmThink').value || undefined) as LlmConfig['thinking']) : undefined,
     };
     if (!cfg.baseUrl || !cfg.model) return this.toast('請填網址和模型');
     if (provider === 'anthropic' && !cfg.apiKey) return this.toast('Anthropic API 需要 API key');
@@ -1453,14 +1457,14 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string }>> & { last?: Provider };
+type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string; thinking?: string }>> & { last?: Provider };
 function loadLlmSettings(): LlmSaved {
   try { return JSON.parse(localStorage.getItem('pw-llm') ?? '{}') as LlmSaved; } catch { return {}; }
 }
 function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean, more: { extra: string; blueModel: string }): void {
   try {
     const s = loadLlmSettings();
-    s[p] = { baseUrl: c.baseUrl, model: c.model, maxTokens: c.maxTokens, timeoutSec: Math.round((c.timeoutMs ?? 300_000) / 1000), extra: more.extra, blueModel: more.blueModel, ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
+    s[p] = { baseUrl: c.baseUrl, model: c.model, maxTokens: c.maxTokens, timeoutSec: Math.round((c.timeoutMs ?? 300_000) / 1000), extra: more.extra, blueModel: more.blueModel, thinking: c.thinking, ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
     s.last = p;
     localStorage.setItem('pw-llm', JSON.stringify(s));
   } catch { /* no storage */ }

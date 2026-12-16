@@ -25,7 +25,7 @@ const BROWSER_NOTE = `You play in real time with decision windows: the game paus
 export class Commander {
   status: CommanderStatus = 'starting';
   log: LogEntry[] = [];
-  tokens = { input: 0, output: 0 };
+  tokens = { input: 0, output: 0, cached: 0, cacheReported: false };
   turns = 0;
   private abort = new AbortController();
   private client: Client | null = null;
@@ -105,7 +105,11 @@ export class Commander {
       while (!this.stopped && !this.link.over) {
         this.set('thinking');
         const reply = await chat(this.cfg, system, msgs, tools, this.abort.signal);
-        if (reply.usage) { this.tokens.input += reply.usage.input; this.tokens.output += reply.usage.output; }
+        if (reply.usage) {
+          this.tokens.input += reply.usage.input;
+          this.tokens.output += reply.usage.output;
+          if (typeof reply.usage.cached === 'number') { this.tokens.cached += reply.usage.cached; this.tokens.cacheReported = true; }
+        }
         if (reply.thinking) this.note('think', reply.thinking.length > 600 ? `${reply.thinking.slice(0, 600)}…` : reply.thinking);
         if (reply.text) this.note('say', reply.text);
         if (reply.stop === 'length' || reply.stop === 'max_tokens')
