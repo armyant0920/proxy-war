@@ -5,7 +5,7 @@ import type { BuildingDef, HeroDef, SkillDef, TalentDef, UnitDef } from '../src/
 
 const C = DEFAULT_CONTENT;
 export const UNITS = C.units as Record<'rifleman' | 'assault' | 'heavy' | 'commander' | 'vanguard', UnitDef>;
-export const BUILDINGS = C.buildings as Record<'hq' | 'barracks' | 'collector' | 'tower' | 'medic', BuildingDef>;
+export const BUILDINGS = C.buildings as Record<'hq' | 'barracks' | 'collector' | 'tower', BuildingDef>;
 export const SKILLS = C.skills as Record<'rally' | 'artillery' | 'charge' | 'guard', SkillDef>;
 export const TALENTS = C.talents as Record<string, TalentDef> & { guard_thorns: TalentDef };
 export const HEROES = C.heroes as Record<'commander' | 'vanguard', HeroDef>;

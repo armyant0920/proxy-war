@@ -32,7 +32,7 @@ export interface BotStyle {
   /** Game seconds before building a barracks; Infinity = never. */
   barracksAt: number;
   /** The defence it adds to a point once the collector is up. */
-  defense: 'tower' | 'medic';
+  defense: BuildingType;
   /** Hero it picks, and which talent option it always takes (0 or 1). */
   hero: HeroId;
   talent: number;
@@ -57,7 +57,7 @@ export const STYLES: Record<string, BotStyle> = {
     captureTargets: 1,
     mix: ['assault', 'rifleman'],
     barracksAt: Infinity,
-    defense: 'medic',
+    defense: 'tower',
     hero: 'vanguard',
     talent: 1,
   },
@@ -69,7 +69,7 @@ const FLOAT_LIMIT = 500;
 const OPPORTUNISTIC_RANGE = 4;
 /** The hero walks home below this share of hp. */
 const HERO_RETREAT_HP = 0.3;
-/** Idle units below this share of hp walk to a medic station of ours, if there is one. */
+/** Idle units below this share of hp walk back to an owned point to heal. */
 const RETREAT_HP = 0.5;
 const RETREAT_MAX_DIST = 30;
 /** A point we cannot capture: an outpost stands on it and it is not ours. */
@@ -228,24 +228,26 @@ export class ScriptedBot implements Controller {
       active++;
     }
 
-    // 4c. Wounded idle units walk back to our nearest medic station and stay there until healed.
-    const medics = myBuildings.filter((b) => b.type === 'medic' && b.complete);
+    // 4c. Wounded idle units walk back to our nearest owned point (its zone heals them) and rest there.
     const resting = new Set<number>();
-    if (medics.length) {
+    const ph = obs.content.pointHeal;
+    const havens = ph && ph.perSecond > 0 ? obs.points.filter((p) => p.owner === me) : [];
+    if (havens.length) {
+      const zr = obs.content.zoneRadius;
       const goTo = new Map<number, number[]>();
       for (const u of mine) {
         if (!isIdle(u) || used.has(u.id) || u.hp >= u.maxHp * RETREAT_HP) continue;
-        const m = [...medics].sort((a, b) => d(center(a), u) - d(center(b), u) || a.id - b.id)[0]!;
-        const dm = d(center(m), u);
-        if (dm > RETREAT_MAX_DIST) continue;
+        const p = [...havens].sort((a, b) => d(a, u) - d(b, u) || a.id - b.id)[0]!;
+        const dp = d(p, u);
+        if (dp > RETREAT_MAX_DIST) continue;
         used.add(u.id); // resting or on the way: not part of the army
         resting.add(u.id);
-        if (dm > 3) goTo.set(m.id, [...(goTo.get(m.id) ?? []), u.id]);
+        if (dp > zr - 1.5) goTo.set(p.id, [...(goTo.get(p.id) ?? []), u.id]);
       }
       for (const [id, ids] of goTo) {
-        const m = medics.find((b) => b.id === id)!;
-        const c = center(m);
-        cmds.push({ type: 'move', unitIds: ids, x: c.x + 2, y: c.y, note: `規則：閒置且血量低於 ${RETREAT_HP * 100}% 的單位回醫療站休整` });
+        const p = havens.find((x) => x.id === id)!;
+        const c = toward(p, home, 2);
+        cmds.push({ type: 'move', unitIds: ids, x: c.x, y: c.y, note: `規則：閒置且血量低於 ${RETREAT_HP * 100}% 的單位回己方據點休整（據點範圍內會回血）` });
       }
     }
 
