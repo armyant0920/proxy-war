@@ -124,6 +124,21 @@ function bodyPath(ctx: CanvasRenderingContext2D, shape: Look['shape'], r: number
   }
 }
 
+/** Whether a cached canvas came back empty: its first pixel is transparent. */
+function blank(c: HTMLCanvasElement): boolean {
+  try {
+    return (c.getContext('2d')?.getImageData(0, 0, 1, 1).data[3] ?? 0) === 0;
+  } catch {
+    return true;
+  }
+}
+
+/** Whether a 2D canvas lost its pixels (Chrome 99+ reports it; elsewhere false). */
+function isLost(c: HTMLCanvasElement): boolean {
+  const g = c.getContext('2d') as (CanvasRenderingContext2D & { isContextLost?: () => boolean }) | null;
+  return !g || g.isContextLost?.() === true;
+}
+
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
   private terrainCanvas: HTMLCanvasElement | null = null;
@@ -141,6 +156,13 @@ export class Renderer {
 
   constructor(readonly canvas: HTMLCanvasElement, readonly camera: Camera) {
     this.ctx = canvas.getContext('2d')!;
+    // Browsers may drop a canvas's pixels while the tab is in the background (memory
+    // pressure, GPU reset). The terrain is painted once and cached, so it would come
+    // back blank (a dark map). The ground is painted opaque, so a transparent
+    // pixel means the pixels are gone: repaint then (only then: a repaint costs a frame).
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.terrainCanvas && blank(this.terrainCanvas)) this.terrainCanvas = null;
+    });
   }
 
   resize(): void {
@@ -225,10 +247,11 @@ export class Renderer {
 
   // ---------- terrain ----------
   private ensureTerrain(obs: Observation): HTMLCanvasElement {
-    if (this.terrainCanvas && this.terrainRef === obs.map.terrain) return this.terrainCanvas;
+    if (this.terrainCanvas && this.terrainRef === obs.map.terrain && !isLost(this.terrainCanvas)) return this.terrainCanvas;
     const S = 24;
     const { width, height, terrain } = obs.map;
     const c = document.createElement('canvas');
+    c.addEventListener('contextlost', () => { if (this.terrainCanvas === c) this.terrainCanvas = null; });
     c.width = width * S;
     c.height = height * S;
     const g = c.getContext('2d')!;

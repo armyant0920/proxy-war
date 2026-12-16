@@ -353,7 +353,7 @@ export function createMcpServer(link: GameLink): McpServer {
 
   orderTool(
     'move',
-    'Move units to a point, ignoring enemies on the way (reposition, retreat). Costs one order however many units.',
+    'Move units to a point, ignoring enemies on the way (reposition, retreat). Moving units do not fight and do not capture: to fight on the way use attack_move, to take a point use capture. Costs one order however many units.',
     { units: unitsSchema, x: z.number(), y: z.number() },
     (a) => {
       const ids = resolveUnits(a.units as (number | string)[]);
