@@ -4,15 +4,22 @@ import {
   TICK_RATE,
   VISIBLE,
   UNEXPLORED,
+  type BuildingDef,
   type BuildingType,
   type Observation,
   type ObsUnit,
   type ShotEvent,
+  type UnitDef,
 } from '../sim/index';
 import { Camera, playerColor, SELECT_COLOR } from './view';
 
+// Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
+// game state, only observations. A unit's body is drawn exactly at its
+// collision radius; barrels, rings and bars are drawn outside it, so what
+// you see touching really is touching.
+
 export interface Effect {
-  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast';
+  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke';
   r?: number;
   x1: number;
   y1: number;
@@ -21,6 +28,12 @@ export interface Effect {
   owner: number;
   born: number;
   life: number;
+  /** debris: velocity (tiles/s) and spin seed; wreck: body radius + look. */
+  vx?: number;
+  vy?: number;
+  seed?: number;
+  look?: Look;
+  angle?: number;
 }
 
 export interface Ghost {
@@ -44,8 +57,72 @@ export interface RenderInput {
   detLabels: Map<number, string>;
 }
 
-/** One-character labels for the default buildings; other content uses the first character of the name. */
-const BUILDING_GLYPH: Record<string, string> = { hq: '主', barracks: '兵', collector: '採', tower: '塔', medic: '醫' };
+/** How a unit looks, worked out from what it can do (not from its id), so new content draws sensibly. */
+export interface Look {
+  shape: 'circle' | 'chevron' | 'hex' | 'shield';
+  gun: number; // barrel length beyond the body, tiles (0 = none)
+  gunW: number;
+  blade: boolean;
+  hero: boolean;
+  pack: boolean;
+}
+export function lookOf(def: UnitDef): Look {
+  const melee = def.range <= 1;
+  const heavy = def.pop >= 2;
+  return {
+    shape: def.hero ? (melee ? 'shield' : 'circle') : melee ? 'chevron' : heavy ? 'hex' : 'circle',
+    gun: melee ? 0 : Math.min(0.75, 0.28 + def.range * 0.06),
+    gunW: heavy ? 0.16 : 0.08,
+    blade: melee,
+    hero: !!def.hero,
+    pack: heavy && !def.hero,
+  };
+}
+
+const C = {
+  bg: '#14120e', ground: '#cbbb91', ground2: '#c0ae84', ground3: '#d6c8a0', speck: '#b0a078', tuft: '#9a9a5e',
+  rock: '#857b69', rockTop: '#a39985', rockDark: '#5f574b', ink: '#1c1a17', gold: '#ffc83d', heal: '#4fe08a',
+  plinth: '#6f6656', slab: '#9a917e', fog: [18, 20, 28] as const,
+};
+
+function shade(hex: string, k: number): string {
+  // k < 0 darkens towards black, k > 0 lightens towards white
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  if (k < 0) { r *= 1 + k; g *= 1 + k; b *= 1 + k; } else { r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k; }
+  return `rgb(${r | 0},${g | 0},${b | 0})`;
+}
+const teamCache = new Map<number | null, { main: string; dark: string; light: string }>();
+function team(pid: number | null) {
+  let t = teamCache.get(pid);
+  if (!t) { const m = playerColor(pid); t = { main: m, dark: shade(m, -0.45), light: shade(m, 0.55) }; teamCache.set(pid, t); }
+  return t;
+}
+
+/** Small deterministic hash rng for decoration (same look every reload). */
+function rng(seed: number): () => number {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function poly(ctx: CanvasRenderingContext2D, pts: [number, number][]): void {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+}
+function bodyPath(ctx: CanvasRenderingContext2D, shape: Look['shape'], r: number): void {
+  switch (shape) {
+    case 'circle': ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); break;
+    case 'chevron': poly(ctx, [[r, 0], [-r * 0.7, r * 0.72], [-r * 0.3, 0], [-r * 0.7, -r * 0.72]]); break;
+    case 'hex': poly(ctx, [0, 1, 2, 3, 4, 5].map((i) => [Math.cos(i * 1.0472) * r, Math.sin(i * 1.0472) * r])); break;
+    case 'shield': poly(ctx, [[r, 0], [r * 0.3, r * 0.95], [-r * 0.8, r * 0.6], [-r * 0.8, -r * 0.6], [r * 0.3, -r * 0.95]]); break;
+  }
+}
 
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
@@ -53,6 +130,13 @@ export class Renderer {
   private terrainRef: Uint8Array | null = null;
   private fogCanvas = document.createElement('canvas');
   effects: Effect[] = [];
+  /** Facing per unit (radians), last shot/hit times (ms) — all derived on the client from observations. */
+  private face = new Map<number, number>();
+  private fired = new Map<number, { at: number; x: number; y: number }>();
+  private hit = new Map<number, number>();
+  private decals: { x: number; y: number; r: number }[] = [];
+  /** Average render time (ms), for the debug panel and the performance check. */
+  frameMs = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly camera: Camera) {
     this.ctx = canvas.getContext('2d')!;
@@ -68,20 +152,59 @@ export class Renderer {
     this.camera.viewH = h;
   }
 
-  addShots(events: ShotEvent[], obs: Observation, now: number): void {
+  /** Clear everything tied to the previous game (new game, replay start). */
+  reset(): void {
+    this.effects = [];
+    this.face.clear(); this.fired.clear(); this.hit.clear();
+    this.decals = [];
+  }
+
+  /** Call once per new observation: shots, hits, deaths seen this tick. */
+  addShots(events: ShotEvent[], obs: Observation, now: number, prev: Observation | null = null): void {
     for (const e of events) {
       if (e.blast) {
-        this.effects.push({ kind: 'blast', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 500, r: e.blast });
+        this.effects.push({ kind: 'blast', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 700, r: e.blast });
+        this.effects.push({ kind: 'shock', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 450, r: e.blast * 1.8 });
+        for (let i = 0; i < 14; i++) this.debris(e.x1, e.y1, now, 2.2, i);
+        this.decals.push({ x: e.x1, y: e.y1, r: e.blast });
         continue;
       }
       const shooter = obs.units.find((u) => u.id === e.shooterId) ?? obs.buildings.find((b) => b.id === e.shooterId);
-      this.effects.push({
-        kind: e.melee ? 'melee' : 'shot',
-        x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2,
-        owner: shooter?.owner ?? 0,
-        born: now,
-        life: e.melee ? 220 : 140,
-      });
+      this.effects.push({ kind: e.melee ? 'melee' : 'shot', x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, owner: shooter?.owner ?? 0, born: now, life: e.melee ? 240 : 130, angle: Math.atan2(e.y2 - e.y1, e.x2 - e.x1) });
+      this.fired.set(e.shooterId, { at: now, x: e.x2, y: e.y2 });
+      this.hit.set(e.targetId, now);
+    }
+    if (prev) this.deaths(prev, obs, now);
+    if (this.decals.length > 60) this.decals.splice(0, this.decals.length - 60);
+  }
+
+  private debris(x: number, y: number, now: number, power: number, i: number): void {
+    const r = rng(Math.floor(now) * 31 + i * 7919 + Math.floor(x * 97 + y * 13));
+    const a = r() * Math.PI * 2, v = (0.8 + r() * 1.6) * power;
+    this.effects.push({ kind: 'debris', x1: x, y1: y, x2: x, y2: y, owner: 0, born: now, life: 700 + r() * 400, vx: Math.cos(a) * v, vy: Math.sin(a) * v, seed: r() });
+  }
+
+  /** Something that was visible last tick and is gone now while its spot is still in view has died. */
+  private deaths(prev: Observation, obs: Observation, now: number): void {
+    const w = obs.map.width;
+    const inView = (x: number, y: number) => obs.vision[Math.floor(y) * w + Math.floor(x)] === VISIBLE;
+    const live = new Set(obs.units.map((u) => u.id));
+    for (const u of prev.units) {
+      if (live.has(u.id) || !inView(u.x, u.y)) continue;
+      const def = unitDef(obs, u.type);
+      this.effects.push({ kind: 'wreck', x1: u.x, y1: u.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: 1600, r: def.radius, look: lookOf(def), angle: this.face.get(u.id) ?? 0 });
+      for (let i = 0; i < 5; i++) this.debris(u.x, u.y, now, 0.9, i);
+      this.face.delete(u.id); this.fired.delete(u.id); this.hit.delete(u.id);
+    }
+    const standing = new Set(obs.buildings.map((b) => b.id));
+    for (const b of prev.buildings) {
+      if (standing.has(b.id) || !b.visible) continue;
+      const cx = b.tx + b.w / 2, cy = b.ty + b.h / 2;
+      if (!inView(cx, cy)) continue;
+      this.effects.push({ kind: 'boom', x1: cx, y1: cy, x2: cx, y2: cy, owner: b.owner, born: now, life: 1100, r: Math.max(b.w, b.h) * 0.8 });
+      for (let i = 0; i < 16; i++) this.debris(cx, cy, now, 2.6, i);
+      for (let i = 0; i < 5; i++) this.effects.push({ kind: 'smoke', x1: cx + (i - 2) * 0.4, y1: cy + ((i * 7) % 3 - 1) * 0.4, x2: 0, y2: 0, owner: 0, born: now + i * 60, life: 2200, r: 0.5 + (i % 3) * 0.2 });
+      this.decals.push({ x: cx, y: cy, r: Math.max(b.w, b.h) * 0.7 });
     }
   }
 
@@ -89,331 +212,544 @@ export class Renderer {
     this.effects.push({ kind, x1: x, y1: y, x2: x, y2: y, owner: 0, born: now, life: 450 });
   }
 
+  // ---------- terrain ----------
   private ensureTerrain(obs: Observation): HTMLCanvasElement {
     if (this.terrainCanvas && this.terrainRef === obs.map.terrain) return this.terrainCanvas;
-    const S = 8;
-    const c = document.createElement('canvas');
-    c.width = obs.map.width * S;
-    c.height = obs.map.height * S;
-    const g = c.getContext('2d')!;
+    const S = 24;
     const { width, height, terrain } = obs.map;
-    for (let y = 0; y < height; y++)
-      for (let x = 0; x < width; x++) {
-        const rock = terrain[y * width + x] === 1;
-        if (rock) {
-          g.fillStyle = '#5d564f';
-          g.fillRect(x * S, y * S, S, S);
-          g.fillStyle = '#6e665d';
-          g.fillRect(x * S, y * S, S, 2);
-        } else {
-          g.fillStyle = (x + y) % 2 === 0 ? '#2c3527' : '#2f3829';
-          g.fillRect(x * S, y * S, S, S);
+    const c = document.createElement('canvas');
+    c.width = width * S;
+    c.height = height * S;
+    const g = c.getContext('2d')!;
+    let seed = width * 131 + height;
+    for (let i = 0; i < terrain.length; i += 7) seed = (seed * 31 + terrain[i]! + i) | 0;
+    const r = rng(seed);
+    g.fillStyle = C.ground;
+    g.fillRect(0, 0, c.width, c.height);
+    // soft large patches, then specks and tufts for scale
+    g.globalAlpha = 0.35;
+    for (let i = 0; i < (width * height) / 40; i++) {
+      g.fillStyle = r() < 0.5 ? C.ground2 : C.ground3;
+      g.beginPath();
+      g.ellipse(r() * c.width, r() * c.height, (1.5 + r() * 4) * S, (1 + r() * 3) * S, r() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    const rock = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && terrain[y * width + x] === 1;
+    for (let i = 0; i < width * height * 0.6; i++) {
+      const x = r() * width, y = r() * height;
+      if (rock(Math.floor(x), Math.floor(y))) continue;
+      g.fillStyle = r() < 0.7 ? C.speck : C.tuft;
+      g.fillRect(x * S, y * S, S * 0.12, S * 0.07);
+    }
+    // rocks: blur the rock tiles into a smooth field, threshold it, then shade
+    // (lit top rim, darker south face, cast shadow) — no tile corners or bumps
+    const Q = 4, fw = width * Q, fh = height * Q;
+    let field = new Float32Array(fw * fh);
+    for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) field[y * fw + x] = rock(Math.floor(x / Q), Math.floor(y / Q)) ? 1 : 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const n = new Float32Array(fw * fh);
+      for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+        let sum = 0, cnt = 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < fw && yy < fh) { sum += field[yy * fw + xx]!; cnt++; }
         }
+        n[y * fw + x] = sum / cnt;
       }
+      field = n;
+    }
+    const at = (px: number, py: number) => {
+      const fx = (px / S) * Q - 0.5, fy = (py / S) * Q - 0.5;
+      const x0 = Math.max(0, Math.min(fw - 2, Math.floor(fx))), y0 = Math.max(0, Math.min(fh - 2, Math.floor(fy)));
+      const ax = Math.max(0, Math.min(1, fx - x0)), ay = Math.max(0, Math.min(1, fy - y0));
+      const i = y0 * fw + x0;
+      return (field[i]! * (1 - ax) + field[i + 1]! * ax) * (1 - ay) + (field[i + fw]! * (1 - ax) + field[i + fw + 1]! * ax) * ay;
+    };
+    const img = g.getImageData(0, 0, c.width, c.height);
+    const d = img.data;
+    const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const body = hex(C.rock), top = hex(C.rockTop), dark = hex(C.rockDark);
+    const TH = 0.45, rim = S * 0.22, face = S * 0.3;
+    for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) {
+      const v = at(px, py), k = (py * c.width + px) * 4;
+      if (v >= TH) {
+        let col = body;
+        if (at(px, py + face) < TH) col = dark; // south face
+        else if (at(px, py - rim) < TH || at(px - rim, py) < TH) col = top; // lit rim
+        const n = ((px * 73856093) ^ (py * 19349663)) & 15;
+        const j = (n - 7) * 1.2;
+        d[k] = col[0]! + j; d[k + 1] = col[1]! + j; d[k + 2] = col[2]! + j;
+      } else if (at(px - S * 0.3, py - S * 0.4) >= TH) {
+        d[k] = d[k]! * 0.78; d[k + 1] = d[k + 1]! * 0.76; d[k + 2] = d[k + 2]! * 0.72; // cast shadow
+      }
+    }
+    g.putImageData(img, 0, 0);
+    // loose stones around the rocks
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (rock(x, y) || !(rock(x + 1, y) || rock(x - 1, y) || rock(x, y + 1) || rock(x, y - 1)) || r() > 0.25) continue;
+      const sx = (x + 0.2 + r() * 0.6) * S, sy = (y + 0.2 + r() * 0.6) * S, rr = (0.1 + r() * 0.12) * S;
+      g.fillStyle = C.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
+      g.fillStyle = C.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
+    }
     this.terrainCanvas = c;
     this.terrainRef = obs.map.terrain;
+    this.decals = [];
     return c;
   }
 
   private updateFog(obs: Observation, revealAll: boolean): void {
+    // Fog is drawn at 2 px per tile and softened, so its edge follows the
+    // sight circles instead of a tile staircase. Purely visual: anything
+    // outside vision is not in the observation in the first place.
     const { width, height } = obs.map;
-    if (this.fogCanvas.width !== width) this.fogCanvas.width = width;
-    if (this.fogCanvas.height !== height) this.fogCanvas.height = height;
+    const W2 = width * 2, H2 = height * 2;
+    if (this.fogCanvas.width !== W2) this.fogCanvas.width = W2;
+    if (this.fogCanvas.height !== H2) this.fogCanvas.height = H2;
+    let a = new Float32Array(W2 * H2);
+    for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
+      const v = obs.vision[(y >> 1) * width + (x >> 1)];
+      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : 120;
+    }
+    if (!revealAll) {
+      const b = new Float32Array(W2 * H2);
+      for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < W2 && yy < H2) { sum += a[yy * W2 + xx]!; n++; }
+        }
+        b[y * W2 + x] = sum / n;
+      }
+      a = b;
+    }
     const g = this.fogCanvas.getContext('2d')!;
-    const img = g.createImageData(width, height);
-    for (let i = 0; i < width * height; i++) {
-      const v = obs.vision[i];
-      const a = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 255 : 150;
-      img.data[i * 4 + 3] = a;
+    const img = g.createImageData(W2, H2);
+    for (let i = 0; i < W2 * H2; i++) {
+      img.data[i * 4] = C.fog[0]; img.data[i * 4 + 1] = C.fog[1]; img.data[i * 4 + 2] = C.fog[2];
+      img.data[i * 4 + 3] = a[i]!;
     }
     g.putImageData(img, 0, 0);
   }
 
   render(r: RenderInput): void {
+    const t0 = performance.now();
     const { ctx, camera: cam } = this;
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#11140f';
+    ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, cam.viewW, cam.viewH);
     const z = cam.zoom;
     const obs = r.obs;
+    const now = r.now;
 
-    // Terrain.
-    const t = this.ensureTerrain(obs);
-    ctx.imageSmoothingEnabled = false;
+    const terr = this.ensureTerrain(obs);
+    ctx.imageSmoothingEnabled = true;
     const o = cam.toScreen(0, 0);
-    ctx.drawImage(t, o.x, o.y, obs.map.width * z, obs.map.height * z);
+    ctx.drawImage(terr, o.x, o.y, obs.map.width * z, obs.map.height * z);
 
-    // Capture points.
-    for (const p of obs.points) {
-      const s = cam.toScreen(p.x, p.y);
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = playerColor(p.owner);
-      ctx.globalAlpha = 0.6;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, obs.content.capture.radius * z, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-      ctx.fillStyle = playerColor(p.owner);
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, 0.45 * z, 0, Math.PI * 2);
-      ctx.fill();
-      if (p.progress > 0 && p.progress < 1 && p.progressOwner !== null) {
-        ctx.strokeStyle = playerColor(p.progressOwner);
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, 0.75 * z, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.progress);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#11140f';
-      ctx.font = `bold ${Math.max(9, 0.5 * z)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('據', s.x, s.y + 0.5);
+    // scorch marks
+    for (const d of this.decals) {
+      const s = cam.toScreen(d.x, d.y);
+      const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, d.r * z);
+      g.addColorStop(0, 'rgba(35,28,20,0.6)'); g.addColorStop(0.7, 'rgba(35,28,20,0.3)'); g.addColorStop(1, 'rgba(35,28,20,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, d.r * z, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Build ghost radius hints.
+    this.drawPoints(r, now);
+
     if (r.ghost) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(141,255,122,0.35)';
+      ctx.strokeStyle = 'rgba(40,120,30,0.6)';
       ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 1.5;
       for (const a of r.ghost.anchors) {
         const s = cam.toScreen(a.x, a.y);
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, a.r * z, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(s.x, s.y, a.r * z, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Buildings.
-    for (const b of obs.buildings) {
-      const s = cam.toScreen(b.tx, b.ty);
-      const w = b.w * z;
-      const h = b.h * z;
-      const col = playerColor(b.owner);
-      ctx.save();
-      ctx.globalAlpha = b.visible ? (b.complete === false ? 0.55 : 1) : 0.45;
-      ctx.fillStyle = '#1d2219';
-      ctx.fillRect(s.x + 1, s.y + 1, w - 2, h - 2);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = r.selection.has(b.id) ? 3 : 2;
-      if (r.selection.has(b.id)) ctx.strokeStyle = SELECT_COLOR;
-      ctx.strokeRect(s.x + 2, s.y + 2, w - 4, h - 4);
-      ctx.fillStyle = col;
-      ctx.font = `bold ${Math.max(10, 0.9 * z)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(BUILDING_GLYPH[b.type] ?? buildingDef(obs, b.type).name.slice(0, 1), s.x + w / 2, s.y + h / 2 + 1);
-      ctx.restore();
-      // Tower range / heal radius when selected (measured from the building's edge).
-      const reachR = buildingDef(obs, b.type).attack?.range ?? buildingDef(obs, b.type).heal?.radius;
-      if (reachR !== undefined && r.selection.has(b.id) && b.visible) {
-        ctx.save();
-        ctx.strokeStyle = buildingDef(obs, b.type).attack ? 'rgba(255,120,90,0.55)' : 'rgba(141,255,122,0.5)';
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.arc(s.x + w / 2, s.y + h / 2, (reachR + b.w / 2) * z, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (b.visible && b.hp !== undefined) {
-        bar(ctx, s.x + 2, s.y - 6, w - 4, 4, b.hp / b.maxHp, col);
-        if (b.complete === false && b.buildProgress !== undefined) {
-          bar(ctx, s.x + 2, s.y + h + 2, w - 4, 4, b.buildProgress, '#d8d8d8');
-        } else if (b.queue && b.queue.length && b.produceProgress !== undefined) {
-          bar(ctx, s.x + 2, s.y + h + 2, w - 4, 4, b.produceProgress, '#f0c040');
-        }
-      }
-      if (r.selection.has(b.id) && b.rally) {
-        const c = cam.toScreen(b.tx + b.w / 2, b.ty + b.h / 2);
-        const rp = cam.toScreen(b.rally.x, b.rally.y);
-        ctx.save();
-        ctx.strokeStyle = 'rgba(141,255,122,0.7)';
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(c.x, c.y);
-        ctx.lineTo(rp.x, rp.y);
-        ctx.stroke();
-        ctx.restore();
-        flag(ctx, rp.x, rp.y, SELECT_COLOR);
-      }
-    }
+    for (const b of obs.buildings) this.drawBuilding(r, b, now);
 
-    // Units (interpolated).
+    // Units (interpolated), back to front.
     const prevPos = new Map<number, ObsUnit>();
     if (r.prev) for (const u of r.prev.units) prevPos.set(u.id, u);
-    for (const u of obs.units) {
+    const placed = obs.units.map((u) => {
       const p = prevPos.get(u.id);
-      const x = p ? p.x + (u.x - p.x) * r.alpha : u.x;
-      const y = p ? p.y + (u.y - p.y) * r.alpha : u.y;
-      const s = cam.toScreen(x, y);
-      const def = unitDef(obs, u.type);
-      const rad = def.radius * z;
-      const col = playerColor(u.owner);
-      if (r.selection.has(u.id)) {
-        ctx.strokeStyle = SELECT_COLOR;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(s.x, s.y + rad * 0.3, rad + 4, (rad + 4) * 0.75, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = col;
-      ctx.strokeStyle = '#0b0d0a';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      if (u.type === 'rifleman') {
-        ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
-      } else if (u.type === 'assault') {
-        const dx = p ? u.x - p.x : 0;
-        const dy = p ? u.y - p.y : 0;
-        const len = Math.hypot(dx, dy);
-        const ang = len > 1e-4 ? Math.atan2(dy, dx) : u.owner === 0 ? 0 : Math.PI;
-        for (let k = 0; k < 3; k++) {
-          const a = ang + (k * Math.PI * 2) / 3;
-          const rr = k === 0 ? rad * 1.35 : rad;
-          const px = s.x + Math.cos(a) * rr;
-          const py = s.y + Math.sin(a) * rr;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-      } else if (def.hero) {
-        // Heroes: a star, so they stand out from the squads.
-        for (let k = 0; k < 10; k++) {
-          const a = -Math.PI / 2 + (k * Math.PI) / 5;
-          const rr = k % 2 === 0 ? rad * 1.5 : rad * 0.7;
-          const px = s.x + Math.cos(a) * rr;
-          const py = s.y + Math.sin(a) * rr;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-      } else {
-        ctx.rect(s.x - rad, s.y - rad, rad * 2, rad * 2);
-      }
-      ctx.fill();
-      ctx.stroke();
-      if (u.buffs?.length) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255,214,90,0.8)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, rad * 1.7, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (u.heroLevel && z >= 10) {
-        ctx.font = `bold ${Math.max(9, 0.45 * z)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#0b0d0a';
-        ctx.fillText(String(u.heroLevel), s.x, s.y + 1);
-      }
-      if (u.hp < u.maxHp || r.selection.has(u.id)) {
-        bar(ctx, s.x - rad - 2, s.y - rad - 6, rad * 2 + 4, 3, u.hp / u.maxHp, col);
-      }
-      const det = u.detachment ? r.detLabels.get(u.detachment) : undefined;
-      if (det && z >= 12) {
-        ctx.font = `bold ${Math.max(9, 0.42 * z)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#0b0d0a';
-        ctx.strokeText(det, s.x, s.y - rad - 7);
-        ctx.fillStyle = '#f4f1c9';
-        ctx.fillText(det, s.x, s.y - rad - 7);
-      }
-    }
+      return { u, p, x: p ? p.x + (u.x - p.x) * r.alpha : u.x, y: p ? p.y + (u.y - p.y) * r.alpha : u.y };
+    }).sort((a, b) => a.y - b.y || a.u.id - b.u.id);
+    for (const it of placed) this.drawUnit(r, it.u, it.p, it.x, it.y, now);
 
-    // Strikes on their way down: a warning circle that fills as it lands.
+    // Strikes on their way down.
     for (const st of obs.strikes ?? []) {
       const c = cam.toScreen(st.x, st.y);
       const total = 1.5 * TICK_RATE;
       const k = Math.max(0, Math.min(1, 1 - st.landsIn / total));
       ctx.save();
-      ctx.strokeStyle = '#ff5a4e';
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, st.radius * z, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(255,90,78,${0.12 + 0.25 * k})`;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, st.radius * z * k, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = '#ff3b2f';
+      ctx.lineWidth = Math.max(1.5, z * 0.08);
+      ctx.setLineDash([z * 0.3, z * 0.2]);
+      ctx.lineDashOffset = now / 30;
+      ctx.beginPath(); ctx.arc(c.x, c.y, st.radius * z, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255,59,47,0.18)';
+      ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.arc(c.x, c.y, st.radius * z, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.closePath(); ctx.fill();
+      const q = z * 0.45;
+      ctx.beginPath(); ctx.moveTo(c.x - q, c.y); ctx.lineTo(c.x + q, c.y); ctx.moveTo(c.x, c.y - q); ctx.lineTo(c.x, c.y + q); ctx.stroke();
       ctx.restore();
     }
 
-    // Effects.
-    this.effects = this.effects.filter((e) => r.now - e.born < e.life);
-    for (const e of this.effects) {
-      const k = 1 - (r.now - e.born) / e.life;
-      const a = cam.toScreen(e.x1, e.y1);
-      const b = cam.toScreen(e.x2, e.y2);
-      ctx.save();
-      ctx.globalAlpha = k;
-      if (e.kind === 'shot') {
-        ctx.strokeStyle = e.owner === 0 ? '#bfe0ff' : '#ffd2c8';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      } else if (e.kind === 'blast') {
-        ctx.fillStyle = '#ffb347';
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, (e.r ?? 1) * z * (1.2 - 0.4 * k), 0, Math.PI * 2);
-        ctx.fill();
-      } else if (e.kind === 'melee') {
-        ctx.fillStyle = '#fff1a8';
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, 0.25 * z * (1.5 - k), 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = e.kind === 'moveMark' ? SELECT_COLOR : '#ff5a4e';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, (0.2 + (1 - k) * 0.6) * z, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+    this.drawEffects(r, now);
 
-    // Fog.
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.fogCanvas, o.x, o.y, obs.map.width * z, obs.map.height * z);
 
-    // Build ghost (drawn over fog so it is always readable).
+    // Build ghost (over fog so it is always readable).
     if (r.ghost) {
       const def = buildingDef(obs, r.ghost.type);
       const s = cam.toScreen(r.ghost.tx, r.ghost.ty);
-      ctx.fillStyle = r.ghost.ok ? 'rgba(141,255,122,0.25)' : 'rgba(255,90,78,0.3)';
+      ctx.fillStyle = r.ghost.ok ? 'rgba(141,255,122,0.28)' : 'rgba(255,90,78,0.32)';
       ctx.strokeStyle = r.ghost.ok ? SELECT_COLOR : '#ff5a4e';
       ctx.lineWidth = 2;
       ctx.fillRect(s.x, s.y, def.w * z, def.h * z);
       ctx.strokeRect(s.x, s.y, def.w * z, def.h * z);
     }
 
-    // Selection box.
     if (r.box) {
       const x = Math.min(r.box.x0, r.box.x1);
       const y = Math.min(r.box.y0, r.box.y1);
       ctx.strokeStyle = SELECT_COLOR;
-      ctx.fillStyle = 'rgba(141,255,122,0.08)';
+      ctx.fillStyle = 'rgba(141,255,122,0.1)';
       ctx.lineWidth = 1;
       ctx.fillRect(x, y, Math.abs(r.box.x1 - r.box.x0), Math.abs(r.box.y1 - r.box.y0));
       ctx.strokeRect(x, y, Math.abs(r.box.x1 - r.box.x0), Math.abs(r.box.y1 - r.box.y0));
     }
+    const ms = performance.now() - t0;
+    this.frameMs = this.frameMs ? this.frameMs * 0.95 + ms * 0.05 : ms;
+  }
+
+  private drawPoints(r: RenderInput, now: number): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom, obs = r.obs;
+    for (const p of obs.points) {
+      const s = cam.toScreen(p.x, p.y);
+      const col = playerColor(p.owner);
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.3;
+      ctx.lineWidth = Math.max(1, z * 0.05);
+      ctx.setLineDash([z * 0.4, z * 0.35]);
+      ctx.lineDashOffset = -now / 60;
+      ctx.beginPath(); ctx.arc(s.x, s.y, obs.content.zoneRadius * z, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(s.x, s.y, obs.content.capture.radius * z, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.9;
+      ctx.lineWidth = Math.max(1.5, z * 0.1);
+      ctx.beginPath(); ctx.arc(s.x, s.y, obs.content.capture.radius * z, 0, Math.PI * 2); ctx.stroke();
+      const q = z * 0.42;
+      poly(ctx, [[s.x, s.y - q], [s.x + q, s.y], [s.x, s.y + q], [s.x - q, s.y]]);
+      ctx.fill();
+      if (p.progress > 0 && p.progress < 1 && p.progressOwner !== null) {
+        ctx.strokeStyle = playerColor(p.progressOwner);
+        ctx.lineWidth = Math.max(3, z * 0.16);
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, obs.content.capture.radius * z + Math.max(3, z * 0.16), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.progress);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawBuilding(r: RenderInput, b: Observation['buildings'][number], now: number): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom, obs = r.obs;
+    const def: BuildingDef = buildingDef(obs, b.type);
+    const tc = team(b.owner);
+    const s = cam.toScreen(b.tx, b.ty);
+    const w = b.w * z, h = b.h * z, ins = z * 0.12;
+    const cx = s.x + w / 2, cy = s.y + h / 2;
+    const sel = r.selection.has(b.id);
+    ctx.save();
+    ctx.globalAlpha = !b.visible ? 0.5 : b.complete === false ? 0.6 : 1;
+    ctx.fillStyle = 'rgba(40,30,15,0.3)';
+    ctx.fillRect(s.x + ins + z * 0.3, s.y + ins + z * 0.35, w - ins * 2, h - ins * 2);
+    ctx.fillStyle = C.plinth;
+    ctx.fillRect(s.x + ins, s.y + ins + z * 0.18, w - ins * 2, h - ins * 2);
+    ctx.fillStyle = C.slab;
+    ctx.fillRect(s.x + ins, s.y + ins, w - ins * 2, h - ins * 2);
+    const ix = s.x + ins * 2.2, iy = s.y + ins * 2.2, iw = w - ins * 4.4, ih = h - ins * 4.4;
+    const roof = (fill: string) => {
+      ctx.fillStyle = tc.dark; ctx.fillRect(ix, iy + z * 0.12, iw, ih);
+      ctx.fillStyle = fill; ctx.fillRect(ix, iy, iw, ih);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(ix, iy, iw, Math.max(1, z * 0.08));
+    };
+    if (b.complete === false) {
+      // scaffolding: open frame and cross braces
+      ctx.strokeStyle = tc.main; ctx.lineWidth = Math.max(1, z * 0.07);
+      ctx.strokeRect(ix, iy, iw, ih);
+      ctx.beginPath(); ctx.moveTo(ix, iy); ctx.lineTo(ix + iw, iy + ih); ctx.moveTo(ix + iw, iy); ctx.lineTo(ix, iy + ih); ctx.stroke();
+    } else if (def.main) {
+      roof(tc.main);
+      ctx.fillStyle = tc.light; ctx.fillRect(ix + iw * 0.2, iy + ih * 0.2, iw * 0.6, ih * 0.6);
+      ctx.fillStyle = tc.main;
+      const rr = Math.min(iw, ih) * 0.22;
+      poly(ctx, [0, 1, 2, 3, 4, 5].map((i) => [cx + Math.cos(i * 1.047 + 0.52) * rr, cy + Math.sin(i * 1.047 + 0.52) * rr]));
+      ctx.fill();
+      const tw = z * 0.7;
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const tx = s.x + ins + dx * (w - ins * 2 - tw), ty = s.y + ins + dy * (h - ins * 2 - tw);
+        ctx.fillStyle = tc.dark; ctx.fillRect(tx, ty + z * 0.1, tw, tw);
+        ctx.fillStyle = tc.light; ctx.fillRect(tx, ty, tw, tw);
+      }
+    } else if (def.attack) {
+      roof('#8d8576');
+      const rr = Math.min(iw, ih) * 0.4;
+      ctx.fillStyle = tc.dark; ctx.beginPath(); ctx.arc(cx, cy + z * 0.1, rr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = tc.main; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
+      const f = this.fired.get(b.id);
+      const want = f && now - f.at < 3000 ? Math.atan2(f.y - (b.ty + b.h / 2), f.x - (b.tx + b.w / 2)) : (b.owner === 0 ? 0 : Math.PI) + Math.sin(now / 1500 + b.id) * 0.6;
+      const a = this.turn(b.id, want, 0.25);
+      const recoil = f && now - f.at < 120 ? -z * 0.15 : 0;
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(a);
+      ctx.fillStyle = C.ink; ctx.fillRect(rr * 0.3 + recoil, -z * 0.13, rr * 1.35, z * 0.26);
+      ctx.fillStyle = tc.light; ctx.fillRect(-rr * 0.45, -rr * 0.45, rr * 0.9, rr * 0.9);
+      ctx.restore();
+    } else if (def.heal) {
+      roof('#eeeae0');
+      const a = Math.min(iw, ih) * 0.6, th = a * 0.33;
+      ctx.fillStyle = tc.main;
+      ctx.fillRect(cx - a / 2, cy - th / 2, a, th);
+      ctx.fillRect(cx - th / 2, cy - a / 2, th, a);
+      const pulse = ((now / 1600 + b.id * 0.37) % 1);
+      ctx.strokeStyle = C.heal; ctx.globalAlpha *= 0.5 * (1 - pulse); ctx.lineWidth = Math.max(1, z * 0.08);
+      ctx.beginPath(); ctx.arc(cx, cy, z * (1 + pulse * 3), 0, Math.PI * 2); ctx.stroke();
+    } else if (def.collector) {
+      roof('#8d8576');
+      const rr = Math.min(iw, ih) * 0.42;
+      ctx.fillStyle = tc.dark; ctx.beginPath(); ctx.arc(cx, cy + z * 0.08, rr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = tc.main; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = tc.light; ctx.lineWidth = Math.max(1.5, z * 0.12);
+      const a0 = now / 330 + b.id;
+      for (let i = 0; i < 3; i++) { const a = a0 + i * 2.094; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * rr * 0.8, cy + Math.sin(a) * rr * 0.8); ctx.stroke(); }
+      ctx.fillStyle = C.gold; ctx.beginPath(); ctx.arc(cx, cy, rr * 0.28 * (1 + 0.15 * Math.sin(now / 160)), 0, Math.PI * 2); ctx.fill();
+    } else if (def.produces.length) {
+      roof(tc.main);
+      ctx.strokeStyle = tc.dark; ctx.lineWidth = Math.max(1, z * 0.08);
+      for (let i = 1; i < 6; i++) { const xx = ix + (iw * i) / 6; ctx.beginPath(); ctx.moveTo(xx, iy); ctx.lineTo(xx, iy + ih); ctx.stroke(); }
+      ctx.fillStyle = C.ink; ctx.fillRect(cx - z * 0.35, iy + ih - z * 0.3, z * 0.7, z * 0.42);
+    } else {
+      roof(tc.main);
+      ctx.fillStyle = tc.light;
+      ctx.font = `bold ${Math.max(10, 0.8 * z)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(def.name.slice(0, 1), cx, cy + 1);
+    }
+    const hitAt = this.hit.get(b.id);
+    if (hitAt !== undefined && now - hitAt < 70) { ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(s.x + ins, s.y + ins, w - ins * 2, h - ins * 2); }
+    if (sel) { ctx.globalAlpha = 1; ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2; ctx.strokeRect(s.x + 1, s.y + 1, w - 2, h - 2); }
+    ctx.restore();
+
+    const reachR = def.attack?.range ?? def.heal?.radius;
+    if (reachR !== undefined && sel && b.visible) {
+      ctx.save();
+      ctx.strokeStyle = def.attack ? 'rgba(200,60,40,0.7)' : 'rgba(30,140,70,0.7)';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, (reachR + b.w / 2) * z, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (b.visible && b.hp !== undefined) {
+      if (b.hp < b.maxHp || sel) bar(ctx, s.x + 2, s.y - 7, w - 4, 4, b.hp / b.maxHp, tc.main);
+      if (b.complete === false && b.buildProgress !== undefined) bar(ctx, s.x + 2, s.y + h + 2, w - 4, 4, b.buildProgress, '#e8e8e8');
+      else if (b.queue && b.queue.length && b.produceProgress !== undefined) bar(ctx, s.x + 2, s.y + h + 2, w - 4, 4, b.produceProgress, C.gold);
+    }
+    if (sel && b.rally) {
+      const rp = cam.toScreen(b.rally.x, b.rally.y);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(40,120,30,0.8)';
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(rp.x, rp.y); ctx.stroke();
+      ctx.restore();
+      flag(ctx, rp.x, rp.y, SELECT_COLOR);
+    }
+  }
+
+  /** Smoothly turn the stored facing of `id` towards `want`. */
+  private turn(id: number, want: number, rate: number): number {
+    let a = this.face.get(id);
+    if (a === undefined) a = want;
+    let d = want - a;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    a += d * rate;
+    this.face.set(id, a);
+    return a;
+  }
+
+  private drawUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom, obs = r.obs;
+    const def = unitDef(obs, u.type);
+    const look = lookOf(def);
+    const tc = team(u.owner);
+    const s = cam.toScreen(x, y);
+    const rad = def.radius * z; // exactly the collision radius
+    const moving = !!p && Math.hypot(u.x - p.x, u.y - p.y) > 1e-3;
+    const f = this.fired.get(u.id);
+    const aiming = f && now - f.at < 1200;
+    const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
+    const face = this.turn(u.id, want, 0.3);
+    const sel = r.selection.has(u.id);
+
+    ctx.save();
+    // shadow
+    ctx.fillStyle = 'rgba(40,30,15,0.3)';
+    ctx.beginPath(); ctx.ellipse(s.x + z * 0.08, s.y + z * 0.12, rad * 1.05, rad * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+    if (sel) {
+      ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(s.x, s.y + rad * 0.15, rad + 4, (rad + 4) * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (u.buffs?.length) {
+      ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.55 + 0.3 * Math.sin(now / 90); ctx.lineWidth = Math.max(1, z * 0.07);
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.7, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (look.hero) {
+      ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(1.5, z * 0.07);
+      const a0 = now / 700;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.4, a0, a0 + Math.PI * 1.5); ctx.stroke();
+    }
+    const bob = moving ? Math.sin(now / 70 + u.id) * 0.05 : 0;
+    ctx.translate(s.x, s.y - bob * z * 0.3);
+    ctx.rotate(face);
+    if (look.pack) { ctx.fillStyle = tc.dark; ctx.fillRect(-rad * 1.15, -rad * 0.55, rad * 0.5, rad * 1.1); }
+    const recoil = f && now - f.at < 100 ? -rad * 0.25 : 0;
+    if (look.gun) { ctx.fillStyle = C.ink; ctx.fillRect(rad * 0.3 + recoil, (-look.gunW * z) / 2, look.gun * z + rad * 0.5, look.gunW * z); }
+    if (look.blade) {
+      const k = f ? (now - f.at) / 240 : 1;
+      const swing = k < 1 ? Math.sin(k * Math.PI) * 1.2 : 0;
+      ctx.save(); ctx.rotate(-0.6 + swing);
+      ctx.fillStyle = '#e9edf2';
+      poly(ctx, [[rad * 0.6, rad * 0.55], [rad * 1.9, rad * 0.25], [rad * 0.6, rad * 0.85]]); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = tc.dark;
+    ctx.save(); ctx.translate(0, z * 0.04); bodyPath(ctx, look.shape, rad); ctx.fill(); ctx.restore();
+    const hitAt = this.hit.get(u.id);
+    ctx.fillStyle = hitAt !== undefined && now - hitAt < 60 ? tc.light : tc.main;
+    bodyPath(ctx, look.shape, rad); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = Math.max(1, z * 0.045);
+    bodyPath(ctx, look.shape, rad); ctx.stroke();
+    ctx.fillStyle = tc.light;
+    ctx.beginPath(); ctx.arc(rad * 0.1, 0, rad * 0.42, 0, Math.PI * 2); ctx.fill();
+    if (look.hero && look.shape === 'circle') {
+      ctx.fillStyle = C.gold;
+      poly(ctx, Array.from({ length: 10 }, (_, i) => { const rr = i % 2 ? rad * 0.2 : rad * 0.48; const a = i * 0.628 - Math.PI / 2 - face; return [rad * 0.1 + Math.cos(a) * rr, Math.sin(a) * rr] as [number, number]; }));
+      ctx.fill();
+    } else if (look.hero) { ctx.fillStyle = C.gold; ctx.fillRect(rad * 0.5, -rad * 0.6, rad * 0.2, rad * 1.2); }
+    if (recoil && look.gun) {
+      const m = rad + look.gun * z;
+      ctx.fillStyle = '#fff2a8';
+      poly(ctx, [[m, 0], [m + z * 0.3, -z * 0.11], [m + z * 0.45, 0], [m + z * 0.3, z * 0.11]]); ctx.fill();
+    }
+    ctx.restore();
+
+    if (u.heroLevel) {
+      const bx = s.x + rad * 1.1, by = s.y - rad * 1.1, br = Math.max(6, z * 0.26);
+      ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.gold; ctx.font = `bold ${Math.round(br * 1.3)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(u.heroLevel), bx, by + 0.5);
+    }
+    if (u.hp < u.maxHp || sel) bar(ctx, s.x - rad - 3, s.y - rad - 8, rad * 2 + 6, 3, u.hp / u.maxHp, hpColor(u.hp / u.maxHp));
+    const det = u.detachment ? r.detLabels.get(u.detachment) : undefined;
+    if (det && z >= 12) {
+      ctx.font = `bold ${Math.max(9, 0.42 * z)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = C.ink; ctx.strokeText(det, s.x, s.y - rad - 9);
+      ctx.fillStyle = '#f4f1c9'; ctx.fillText(det, s.x, s.y - rad - 9);
+    }
+  }
+
+  private drawEffects(r: RenderInput, now: number): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    this.effects = this.effects.filter((e) => now - e.born < e.life);
+    for (const e of this.effects) {
+      const age = now - e.born;
+      if (age < 0) continue;
+      const a = age / e.life, k = 1 - a;
+      const p1 = cam.toScreen(e.x1, e.y1), p2 = cam.toScreen(e.x2, e.y2);
+      ctx.save();
+      switch (e.kind) {
+        case 'shot': {
+          const g = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
+          g.addColorStop(0, 'rgba(255,255,255,0)');
+          g.addColorStop(1, '#fff4c2');
+          ctx.strokeStyle = g; ctx.globalAlpha = k; ctx.lineWidth = Math.max(1, z * 0.07);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+          break;
+        }
+        case 'melee':
+          ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = k; ctx.lineWidth = Math.max(1.5, z * 0.1);
+          ctx.beginPath(); ctx.arc(p2.x, p2.y, z * 0.5, (e.angle ?? 0) - 2.2 + a, (e.angle ?? 0) - 0.4 + a); ctx.stroke();
+          break;
+        case 'blast': case 'boom': {
+          const R = (e.r ?? 1) * z * (0.35 + 0.65 * Math.sqrt(a));
+          ctx.globalAlpha = k;
+          ctx.fillStyle = '#5a4a3a'; ctx.beginPath(); ctx.arc(p1.x, p1.y, R, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ff8a2a'; ctx.beginPath(); ctx.arc(p1.x, p1.y, R * (0.85 - a * 0.5), 0, Math.PI * 2); ctx.fill();
+          if (a < 0.5) { ctx.fillStyle = '#ffe9a0'; ctx.beginPath(); ctx.arc(p1.x, p1.y, R * (0.5 - a), 0, Math.PI * 2); ctx.fill(); }
+          break;
+        }
+        case 'shock':
+          ctx.strokeStyle = '#fff6dc'; ctx.globalAlpha = k * 0.8; ctx.lineWidth = z * 0.15 * k + 1;
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, (e.r ?? 1) * z * a, 0, Math.PI * 2); ctx.stroke();
+          break;
+        case 'wreck': {
+          const look = e.look!, tc = team(e.owner), rad = (e.r ?? 0.3) * z, sq = Math.min(1, age / 350);
+          ctx.translate(p1.x, p1.y); ctx.rotate((e.angle ?? 0) + sq * 1.1);
+          ctx.globalAlpha = Math.min(1, k * 2) * (1 - sq * 0.4);
+          ctx.scale(1 + sq * 0.25, 1 - sq * 0.45);
+          ctx.fillStyle = sq < 1 ? tc.dark : '#4b4538';
+          bodyPath(ctx, look.shape, rad); ctx.fill();
+          break;
+        }
+        case 'debris': {
+          const sec = age / 1000;
+          const x = e.x1 + (e.vx ?? 0) * Math.min(sec, 0.5) * (1 - Math.min(sec, 0.5)), y = e.y1 + (e.vy ?? 0) * Math.min(sec, 0.5) * (1 - Math.min(sec, 0.5));
+          const zz = Math.max(0, 3 * sec - 9 * sec * sec);
+          const sp = cam.toScreen(x, y - zz * 0.4);
+          ctx.globalAlpha = Math.min(1, k * 2.5);
+          ctx.fillStyle = (e.seed ?? 0) < 0.5 ? '#3c352c' : '#7d705c';
+          const q = Math.max(1.5, z * 0.11);
+          ctx.fillRect(sp.x - q / 2, sp.y - q / 2, q, q);
+          break;
+        }
+        case 'smoke':
+          ctx.globalAlpha = 0.35 * k; ctx.fillStyle = '#6b665c';
+          ctx.beginPath(); ctx.arc(p1.x, p1.y - a * z * 0.9, (e.r ?? 0.6) * z * (0.6 + a), 0, Math.PI * 2); ctx.fill();
+          break;
+        default:
+          ctx.strokeStyle = e.kind === 'moveMark' ? SELECT_COLOR : '#ff5a4e';
+          ctx.globalAlpha = k; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, (0.2 + a * 0.6) * z, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 }
 
+function hpColor(f: number): string {
+  return f > 0.5 ? '#5ee07a' : f > 0.25 ? '#ffc83d' : '#ff5a4a';
+}
+
 function bar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, f: number, col: string): void {
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(20,18,15,0.75)';
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
   ctx.fillStyle = col;
   ctx.fillRect(x, y, w * Math.max(0, Math.min(1, f)), h);
 }
@@ -422,24 +758,12 @@ function flag(ctx: CanvasRenderingContext2D, x: number, y: number, col: string):
   ctx.strokeStyle = col;
   ctx.fillStyle = col;
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x, y - 14);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x, y - 14);
-  ctx.lineTo(x + 9, y - 10);
-  ctx.lineTo(x, y - 6);
-  ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 14); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y - 14); ctx.lineTo(x + 9, y - 10); ctx.lineTo(x, y - 6); ctx.fill();
 }
 
 /** Minimap: terrain, fog, points, buildings, units and the camera frame. */
-export function renderMinimap(
-  canvas: HTMLCanvasElement,
-  obs: Observation,
-  cam: Camera,
-  revealAll: boolean,
-): void {
+export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: Camera, revealAll: boolean): void {
   const g = canvas.getContext('2d')!;
   const { width, height, terrain } = obs.map;
   const sx = canvas.width / width;
@@ -451,10 +775,10 @@ export function renderMinimap(
       const ty = Math.floor(py / sy);
       const i = ty * width + tx;
       const v = revealAll ? VISIBLE : obs.vision[i];
-      let r = 44, gg = 53, b = 39;
-      if (terrain[i] === 1) [r, gg, b] = [93, 86, 79];
-      if (v === UNEXPLORED) [r, gg, b] = [8, 9, 7];
-      else if (v !== VISIBLE) [r, gg, b] = [r * 0.5, gg * 0.5, b * 0.5];
+      let r = 203, gg = 187, b = 145;
+      if (terrain[i] === 1) [r, gg, b] = [118, 109, 94];
+      if (v === UNEXPLORED) [r, gg, b] = [18, 20, 28];
+      else if (v !== VISIBLE) [r, gg, b] = [r * 0.5, gg * 0.5, b * 0.55];
       const k = (py * canvas.width + px) * 4;
       img.data[k] = r;
       img.data[k + 1] = gg;
@@ -467,14 +791,14 @@ export function renderMinimap(
     g.fillRect(p.x * sx - 3, p.y * sy - 3, 6, 6);
   }
   for (const b of obs.buildings) {
-    g.fillStyle = playerColor(b.owner);
+    g.fillStyle = team(b.owner).dark;
     g.globalAlpha = b.visible ? 1 : 0.5;
     g.fillRect(b.tx * sx, b.ty * sy, b.w * sx, b.h * sy);
     g.globalAlpha = 1;
   }
   for (const u of obs.units) {
-    g.fillStyle = playerColor(u.owner);
-    g.fillRect(u.x * sx - 1, u.y * sy - 1, 2.5, 2.5);
+    g.fillStyle = team(u.owner).dark;
+    g.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
   }
   g.strokeStyle = '#ffffff';
   g.lineWidth = 1;

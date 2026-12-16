@@ -147,7 +147,7 @@ class App {
     this.mode = { kind: 'normal' };
     this.prev = null;
     this.acc = 0;
-    this.renderer.effects = [];
+    this.renderer.reset();
     this.log = [];
     this.notes = [];
     this.playback = null;
@@ -289,7 +289,7 @@ class App {
       if (r.obs && r.obs !== this.obs) {
         this.prev = r.prev;
         this.obs = r.obs;
-        this.renderer.addShots(this.obs.events, this.obs, now);
+        this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
         if (this.needCenter) {
           this.needCenter = false;
           this.centerOnHq();
@@ -321,7 +321,7 @@ class App {
         }
         this.prev = this.obs;
         this.obs = this.observe();
-        this.renderer.addShots(this.obs.events, this.obs, now);
+        this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
         this.acc -= TICK_MS;
         steps++;
         if (this.state.over || this.paused) break;
@@ -768,7 +768,7 @@ class App {
     advanceReplay(this.state, this.playback!.cursor, target);
     this.prev = null;
     this.acc = 0;
-    this.renderer.effects = [];
+    this.renderer.reset();
     this.obs = this.observe();
     this.paused = true;
     if (this.state.tick >= this.playback!.file.tick) this.finishPlayback();
@@ -917,6 +917,7 @@ class App {
       <button data-action="opponent" title="敵方由誰操控">對手：${opponentName(this.opponent)}</button>
       <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>`}
       <span class="dim">除錯：</span>
+      <span class="dim" title="平均每一幀的繪圖時間">繪圖 ${Math.max(1, Math.round(this.renderer.frameMs))} ms</span>
       ${!this.remote || this.remote.debug ? `<button data-action="reveal" class="${(this.remote ? this.remote.reveal : this.revealAll) ? 'on' : ''}">全圖</button>` : ''}
       ${this.remote ? '' : '<button data-action="switch">切換操控方</button>'}
       <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
