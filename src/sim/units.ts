@@ -1,0 +1,221 @@
+import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE, UNITS } from './config';
+import { getEntity } from './entities';
+import { buildingVisibleTo, unitVisibleTo } from './fog';
+import { bodyFits } from './map';
+import { dist, edgeDistance } from './geometry';
+import { findPath } from './pathfinding';
+import type { Building, GameState, Unit, Vec } from './types';
+
+const REPATH_COOLDOWN = 10;
+
+export function resetMotion(u: Unit): void {
+  u.path = null;
+  u.pathIndex = 0;
+  u.pathGoal = null;
+  u.repathCooldown = 0;
+  u.stuckTicks = 0;
+}
+
+function visibleTo(state: GameState, e: Unit | Building, pid: number): boolean {
+  return 'tx' in e ? buildingVisibleTo(state, e, pid) : unitVisibleTo(state, e, pid);
+}
+
+function idleAcquireRadius(u: Unit): number {
+  return Math.max(UNITS[u.type].range + IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN);
+}
+
+/** Nearest visible enemy within radius; units preferred over buildings, ties by id. */
+function acquire(state: GameState, u: Unit, radius: number): Unit | Building | undefined {
+  let best: Unit | Building | undefined;
+  let bestKey = Infinity;
+  for (const e of state.units) {
+    if (e.hp <= 0 || e.owner === u.owner) continue;
+    const d = edgeDistance(u, e);
+    if (d > radius || !unitVisibleTo(state, e, u.owner)) continue;
+    if (d < bestKey) {
+      bestKey = d;
+      best = e;
+    }
+  }
+  if (best) return best;
+  for (const b of state.buildings) {
+    if (b.hp <= 0 || b.owner === u.owner) continue;
+    const d = edgeDistance(u, b);
+    if (d > radius || !buildingVisibleTo(state, b, u.owner)) continue;
+    if (d < bestKey) {
+      bestKey = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function aimPoint(u: Unit, target: Unit | Building): Vec {
+  if ('tx' in target) {
+    return {
+      x: Math.max(target.tx, Math.min(u.x, target.tx + target.w)),
+      y: Math.max(target.ty, Math.min(u.y, target.ty + target.h)),
+    };
+  }
+  return { x: target.x, y: target.y };
+}
+
+/** Advance one tick toward goal. Returns true when the goal is reached (or unreachable). */
+function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
+  const def = UNITS[u.type];
+  const step = def.speed / TICK_RATE;
+  const needPath = !u.path || !u.pathGoal || dist(u.pathGoal.x, u.pathGoal.y, goal.x, goal.y) > 1;
+  if (needPath && u.repathCooldown === 0) {
+    u.path = findPath(state, u, goal, def.radius);
+    u.pathIndex = 0;
+    u.pathGoal = { x: goal.x, y: goal.y };
+    u.repathCooldown = REPATH_COOLDOWN;
+    u.stuckTicks = 0;
+    if (!u.path) return true;
+  }
+  if (!u.path) return false;
+  const wp = u.path[u.pathIndex];
+  if (!wp) {
+    u.path = null;
+    u.pathGoal = null;
+    return true;
+  }
+  const d = dist(u.x, u.y, wp.x, wp.y);
+  let nx: number;
+  let ny: number;
+  if (d <= step) {
+    nx = wp.x;
+    ny = wp.y;
+  } else {
+    nx = u.x + ((wp.x - u.x) / d) * step;
+    ny = u.y + ((wp.y - u.y) / d) * step;
+  }
+  if (!bodyFits(state, nx, ny, def.radius * 0.9)) {
+    // Something new blocks the way (e.g. a building). Re-path soon.
+    u.pathGoal = null;
+    u.stuckTicks++;
+    return u.stuckTicks > 40;
+  }
+  const moved = dist(u.x, u.y, nx, ny);
+  u.x = nx;
+  u.y = ny;
+  if (d <= step) {
+    u.pathIndex++;
+    if (u.pathIndex >= u.path.length) {
+      u.path = null;
+      u.pathGoal = null;
+      return true;
+    }
+  }
+  // Stuck detection (crowding near the goal).
+  if (moved < step * 0.25) u.stuckTicks++;
+  else u.stuckTicks = 0;
+  const last = u.path[u.path.length - 1]!;
+  if (u.stuckTicks > 20 && dist(u.x, u.y, last.x, last.y) < 2) return true;
+  if (u.stuckTicks > 60) {
+    u.pathGoal = null;
+    u.stuckTicks = 0;
+  }
+  return false;
+}
+
+/** Targeting, movement and attacks for every unit, in id order. */
+export function updateUnits(state: GameState): void {
+  for (const u of state.units) {
+    if (u.hp <= 0) continue;
+    const def = UNITS[u.type];
+    if (u.cooldown > 0) u.cooldown--;
+    if (u.repathCooldown > 0) u.repathCooldown--;
+
+    let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
+    if (target && !visibleTo(state, target, u.owner)) target = undefined;
+    if (target && u.order.type === 'idle' && edgeDistance(u, target) > idleAcquireRadius(u) + 3) target = undefined;
+    if (!target) {
+      if (u.targetId !== null) resetMotion(u);
+      u.targetId = null;
+      if (u.order.type === 'attack') u.order = { type: 'idle' };
+    }
+    if (!target && (u.order.type === 'idle' || u.order.type === 'attackMove')) {
+      target = acquire(state, u, u.order.type === 'idle' ? idleAcquireRadius(u) : def.sight);
+      if (target) {
+        u.targetId = target.id;
+        resetMotion(u);
+      }
+    }
+
+    if (target) {
+      if (edgeDistance(u, target) <= def.range) {
+        u.path = null;
+        u.pathGoal = null;
+        if (u.cooldown === 0) {
+          target.hp -= def.damage;
+          u.cooldown = def.cooldown;
+          const aim = aimPoint(u, target);
+          state.events.push({
+            shooterId: u.id,
+            targetId: target.id,
+            x1: u.x,
+            y1: u.y,
+            x2: aim.x,
+            y2: aim.y,
+            melee: def.range < 1,
+          });
+        }
+      } else {
+        moveToward(state, u, aimPoint(u, target));
+      }
+      continue;
+    }
+
+    if (u.order.type === 'move' || u.order.type === 'attackMove') {
+      if (moveToward(state, u, u.order)) {
+        u.order = { type: 'idle' };
+        resetMotion(u);
+      }
+    }
+  }
+}
+
+/** Push overlapping units apart a little each tick. */
+export function separateUnits(state: GameState): void {
+  const us = state.units.filter((u) => u.hp > 0);
+  for (let i = 0; i < us.length; i++) {
+    const a = us[i]!;
+    const ra = UNITS[a.type].radius;
+    for (let j = i + 1; j < us.length; j++) {
+      const b = us[j]!;
+      const r = ra + UNITS[b.type].radius;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      if (Math.abs(dx) >= r || Math.abs(dy) >= r) continue;
+      let d = Math.sqrt(dx * dx + dy * dy);
+      if (d >= r) continue;
+      let nx: number;
+      let ny: number;
+      if (d < 1e-6) {
+        nx = (a.id + b.id) % 2 === 0 ? 1 : -1;
+        ny = 0;
+        d = 0;
+      } else {
+        nx = dx / d;
+        ny = dy / d;
+      }
+      const push = Math.min((r - d) / 2, 0.06);
+      // Units that are busy attacking hold their ground; the other yields.
+      const aHold = a.targetId !== null && a.path === null ? 0.25 : 1;
+      const bHold = b.targetId !== null && b.path === null ? 0.25 : 1;
+      const ax = a.x - nx * push * aHold;
+      const ay = a.y - ny * push * aHold;
+      const bx = b.x + nx * push * bHold;
+      const by = b.y + ny * push * bHold;
+      if (bodyFits(state, ax, ay, ra * 0.9)) {
+        a.x = ax;
+        a.y = ay;
+      }
+      if (bodyFits(state, bx, by, UNITS[b.type].radius * 0.9)) {
+        b.x = bx;
+        b.y = by;
+      }
+    }
+  }
+}

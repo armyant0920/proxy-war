@@ -1,0 +1,56 @@
+import type { Order, RejectReason } from '../sim/index';
+
+export const REASON_TEXT: Record<RejectReason, string> = {
+  GAME_OVER: '遊戲已結束',
+  BAD_ARGS: '指令參數錯誤',
+  NO_UNITS: '沒有可指揮的單位',
+  TARGET_INVALID: '目標無效或不在視野內',
+  NOT_YOUR_BUILDING: '不是你的建築',
+  BUILDING_NOT_READY: '建築尚未完成',
+  CANNOT_PRODUCE: '這棟建築不能生產該單位',
+  QUEUE_FULL: '生產佇列已滿',
+  NOT_ENOUGH_RESOURCES: '資源不足',
+  POP_CAP: '人口已達上限',
+  QUEUE_EMPTY: '佇列是空的',
+  NOT_BUILDABLE: '無法建造',
+  BLOCKED: '位置被擋住',
+  UNEXPLORED: '不能蓋在未探索區域',
+  OUT_OF_RANGE: '必須蓋在主堡或己方據點附近',
+};
+
+export function orderText(o: Order | undefined, hasTarget: boolean): string {
+  if (!o) return '';
+  if (hasTarget) return '交戰中';
+  switch (o.type) {
+    case 'idle':
+      return '待命';
+    case 'move':
+      return '移動';
+    case 'attackMove':
+      return '攻擊移動';
+    case 'attack':
+      return '攻擊目標';
+  }
+}
+
+export const HELP_HTML = `
+<h3>操作說明</h3>
+<table>
+<tr><td>左鍵點選／拖曳框選</td><td>選取己方單位或建築（Shift 加選）</td></tr>
+<tr><td>雙擊單位</td><td>選取畫面中同類型單位</td></tr>
+<tr><td>右鍵</td><td>移動；點敵人＝攻擊；選建築時＝設集結點</td></tr>
+<tr><td>A ＋ 左鍵</td><td>攻擊移動（沿路遇敵會交戰）</td></tr>
+<tr><td>S</td><td>停止</td></tr>
+<tr><td>B</td><td>建造兵營（左鍵放置，右鍵／Esc 取消）</td></tr>
+<tr><td>Q / W</td><td>選中建築時生產第 1 / 2 種單位</td></tr>
+<tr><td>Ctrl＋1~9 / 1~9</td><td>編隊 / 選取編隊</td></tr>
+<tr><td>方向鍵、滑鼠移到邊緣、中鍵拖曳</td><td>移動鏡頭</td></tr>
+<tr><td>滾輪</td><td>縮放</td></tr>
+<tr><td>空白鍵</td><td>鏡頭移到選取單位（沒選取時回主堡）</td></tr>
+<tr><td>P</td><td>暫停／繼續</td></tr>
+<tr><td>小地圖</td><td>左鍵移動鏡頭，右鍵下移動指令；按 A 後左鍵＝攻擊移動</td></tr>
+</table>
+<p>勝利條件：摧毀敵方主堡。佔領據點（站在圈內）可增加收入。</p>
+<p>移動指令會無視敵人直接走過去；要邊走邊打請用攻擊移動。</p>
+<p class="dim">目前敵方沒有 AI（M1b 才加入）。可用上方「切換操控方」操作對手來測試。</p>
+`;

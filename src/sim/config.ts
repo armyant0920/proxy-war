@@ -1,0 +1,84 @@
+/**
+ * All gameplay numbers live here. Time values are in ticks unless noted.
+ * Distances are in tiles. Speeds are tiles per second.
+ */
+export const TICK_RATE = 20; // ticks per second
+export const secs = (s: number): number => Math.round(s * TICK_RATE);
+
+export type UnitType = 'rifleman' | 'assault' | 'heavy';
+export type BuildingType = 'hq' | 'barracks';
+
+export interface UnitDef {
+  name: string;
+  hp: number;
+  damage: number;
+  range: number; // edge-to-edge attack range
+  cooldown: number; // ticks between attacks
+  speed: number; // tiles per second
+  sight: number;
+  radius: number;
+  cost: number;
+  buildTime: number; // ticks
+  pop: number;
+}
+
+export interface BuildingDef {
+  name: string;
+  hp: number;
+  w: number;
+  h: number;
+  sight: number;
+  cost: number;
+  buildTime: number; // ticks
+  produces: UnitType[];
+  buildable: boolean; // can players place it
+}
+
+export const UNITS: Record<UnitType, UnitDef> = {
+  rifleman: {
+    name: '步槍兵', hp: 100, damage: 10, range: 5, cooldown: secs(1),
+    speed: 2.5, sight: 7, radius: 0.3, cost: 60, buildTime: secs(8), pop: 1,
+  },
+  assault: {
+    name: '突擊兵', hp: 140, damage: 18, range: 0.5, cooldown: secs(0.8),
+    speed: 3.5, sight: 6, radius: 0.32, cost: 70, buildTime: secs(8), pop: 1,
+  },
+  heavy: {
+    name: '重裝兵', hp: 280, damage: 32, range: 6.5, cooldown: secs(2),
+    speed: 1.8, sight: 8, radius: 0.45, cost: 140, buildTime: secs(14), pop: 2,
+  },
+};
+
+export const BUILDINGS: Record<BuildingType, BuildingDef> = {
+  hq: {
+    name: '主堡', hp: 2500, w: 3, h: 3, sight: 9, cost: 0, buildTime: 0,
+    produces: ['rifleman', 'assault'], buildable: false,
+  },
+  barracks: {
+    name: '兵營', hp: 900, w: 3, h: 2, sight: 6, cost: 150, buildTime: secs(20),
+    produces: ['rifleman', 'heavy'], buildable: true,
+  },
+};
+
+export const ECONOMY = {
+  startResources: 300,
+  baseIncomePerSec: 5,
+  pointIncomePerSec: 4,
+  popCap: 30,
+  maxQueue: 5,
+};
+
+export const CAPTURE = {
+  radius: 2.5,
+  max: 300, // progress needed; each present unit adds 1 per tick, capped
+  maxRatePerTick: 3,
+};
+
+/** Buildings must be placed within this distance of an own HQ or owned point. */
+export const BUILD_RADIUS = 9;
+
+export const START_UNITS: UnitType[] = ['rifleman', 'rifleman', 'rifleman'];
+
+/** Idle units auto-engage enemies within max(range + this, IDLE_ACQUIRE_MIN). */
+export const IDLE_ACQUIRE_EXTRA = 2;
+export const IDLE_ACQUIRE_MIN = 5;

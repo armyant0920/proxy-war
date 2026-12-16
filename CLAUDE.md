@@ -28,3 +28,8 @@
 - `npm run dev` — 本地開發（瀏覽器開 Vite 給的網址）
 - `npm test` — 單元測試
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
+
+## 試玩版 artifact
+
+- 每個需要使用者試玩驗收的版本，執行 `npm run build:single`，把 `dist-single/index.html` 重新發布到同一個 artifact（slug `a96dd45d-9951-4784-aa88-94ae5dd1e5b2`），不要另開新的。
+- artifact 中網址參數無效，地圖種子請看遊戲內資訊欄。

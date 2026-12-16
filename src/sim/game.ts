@@ -1,0 +1,92 @@
+import { ECONOMY, START_UNITS } from './config';
+import { applyCommand, type Command, type CommandResult } from './commands';
+import { createBuilding, createUnit, removeBuildingFootprint, spawnPointFor } from './entities';
+import { updateCapture, updateConstruction, updateIncome, updateProduction } from './economy';
+import { updateFog } from './fog';
+import { generateMap } from './map';
+import type { GameMap, GameState, PlayerId } from './types';
+import { separateUnits, updateUnits } from './units';
+
+export interface GameOptions {
+  seed: number;
+  /** Use a fixed map instead of generating one (tests, hand-made maps). */
+  map?: GameMap;
+}
+
+export function createGame(opts: GameOptions): GameState {
+  const map = opts.map ?? generateMap(opts.seed);
+  const n = map.width * map.height;
+  const state: GameState = {
+    tick: 0,
+    seed: opts.seed,
+    rngState: opts.seed | 0,
+    nextId: 1,
+    map,
+    occupancy: new Int32Array(n),
+    players: map.starts.map((_, id) => ({ id, resources: ECONOMY.startResources, alive: true })),
+    units: [],
+    buildings: [],
+    points: [],
+    vision: map.starts.map(() => new Uint8Array(n)),
+    memory: map.starts.map(() => new Map()),
+    events: [],
+    winner: null,
+    over: false,
+  };
+  for (const p of map.points) {
+    state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0 });
+  }
+  map.starts.forEach((s, pid) => {
+    const hq = createBuilding(state, pid, 'hq', s.x, s.y, true);
+    const toward = { x: map.width / 2, y: map.height / 2 };
+    START_UNITS.forEach((t, i) => {
+      const p = spawnPointFor(state, hq, toward);
+      createUnit(state, pid, t, p.x + (i - 1) * 0.8, p.y);
+    });
+  });
+  updateFog(state);
+  return state;
+}
+
+export interface QueuedCommand {
+  player: PlayerId;
+  command: Command;
+}
+
+/**
+ * Advance the simulation by one tick. Commands are applied first, in the
+ * order given. Returns one result per command.
+ */
+export function step(state: GameState, commands: QueuedCommand[] = []): CommandResult[] {
+  const results = commands.map((c) => applyCommand(state, c.player, c.command));
+  if (state.over) return results;
+  state.events = [];
+  state.tick++;
+
+  updateIncome(state);
+  updateConstruction(state);
+  updateProduction(state);
+  updateUnits(state);
+  separateUnits(state);
+  updateCapture(state);
+  cleanup(state);
+  updateFog(state);
+  return results;
+}
+
+function cleanup(state: GameState): void {
+  state.units = state.units.filter((u) => u.hp > 0);
+  for (const b of state.buildings) if (b.hp <= 0) removeBuildingFootprint(state, b);
+  state.buildings = state.buildings.filter((b) => b.hp > 0);
+  for (const p of state.players) {
+    if (!p.alive) continue;
+    const hasHq = state.buildings.some((b) => b.owner === p.id && b.type === 'hq');
+    if (!hasHq) p.alive = false;
+  }
+  const alive = state.players.filter((p) => p.alive);
+  if (alive.length <= 1) {
+    state.over = true;
+    state.winner = alive[0]?.id ?? null;
+  }
+}
+

@@ -1,0 +1,190 @@
+import { BUILD_RADIUS, BUILDINGS, ECONOMY, UNITS, type BuildingType, type UnitType } from './config';
+import { buildingCenter, dist } from './geometry';
+import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
+import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
+import { nearestWalkable } from './map';
+import { resetMotion } from './units';
+import type { EntityId, GameState, PlayerId, Unit } from './types';
+
+/**
+ * Every way of controlling the game. Human UI, scripted bots and AI agents
+ * all send these; nothing else can change the state.
+ */
+export type Command =
+  | { type: 'move'; unitIds: EntityId[]; x: number; y: number }
+  | { type: 'attackMove'; unitIds: EntityId[]; x: number; y: number }
+  | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
+  | { type: 'stop'; unitIds: EntityId[] }
+  | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
+  | { type: 'cancelProduce'; buildingId: EntityId }
+  | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
+  | { type: 'setRally'; buildingId: EntityId; x: number; y: number };
+
+export type RejectReason =
+  | 'GAME_OVER'
+  | 'BAD_ARGS'
+  | 'NO_UNITS'
+  | 'TARGET_INVALID'
+  | 'NOT_YOUR_BUILDING'
+  | 'BUILDING_NOT_READY'
+  | 'CANNOT_PRODUCE'
+  | 'QUEUE_FULL'
+  | 'NOT_ENOUGH_RESOURCES'
+  | 'POP_CAP'
+  | 'QUEUE_EMPTY'
+  | 'NOT_BUILDABLE'
+  | 'BLOCKED'
+  | 'UNEXPLORED'
+  | 'OUT_OF_RANGE';
+
+export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const reject = (reason: RejectReason): CommandResult => ({ ok: false, reason });
+
+function ownUnits(state: GameState, pid: PlayerId, ids: unknown): Unit[] {
+  if (!Array.isArray(ids)) return [];
+  const set = new Set(ids);
+  return state.units.filter((u) => u.hp > 0 && u.owner === pid && set.has(u.id));
+}
+
+function clampX(state: GameState, x: number): number {
+  return Math.max(0.5, Math.min(state.map.width - 0.5, x));
+}
+function clampY(state: GameState, y: number): number {
+  return Math.max(0.5, Math.min(state.map.height - 0.5, y));
+}
+
+/** Spread a group around a target so units do not fight over one spot. */
+function formation(state: GameState, units: Unit[], x: number, y: number): { x: number; y: number }[] {
+  const n = units.length;
+  const cols = Math.ceil(Math.sqrt(n));
+  const spacing = 0.9;
+  return units.map((_, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = (col - (cols - 1) / 2) * spacing;
+    const oy = (row - (Math.ceil(n / cols) - 1) / 2) * spacing;
+    const p = nearestWalkable(state, clampX(state, x + ox), clampY(state, y + oy));
+    return p ?? { x, y };
+  });
+}
+
+
+/** Validate and apply one command for one player. */
+export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): CommandResult {
+  if (state.over) return reject('GAME_OVER');
+  if (!cmd || typeof cmd !== 'object') return reject('BAD_ARGS');
+  const player = state.players[pid];
+  if (!player || !player.alive) return reject('BAD_ARGS');
+
+  switch (cmd.type) {
+    case 'move':
+    case 'attackMove': {
+      if (!isNum(cmd.x) || !isNum(cmd.y)) return reject('BAD_ARGS');
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      const spots = formation(state, units, clampX(state, cmd.x), clampY(state, cmd.y));
+      units.forEach((u, i) => {
+        const s = spots[i]!;
+        u.order = { type: cmd.type, x: s.x, y: s.y };
+        u.targetId = null;
+        resetMotion(u);
+      });
+      return { ok: true };
+    }
+    case 'attack': {
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      const target = isNum(cmd.targetId) ? getEntity(state, cmd.targetId) : undefined;
+      if (!target || target.owner === pid) return reject('TARGET_INVALID');
+      const visible = 'tx' in target ? buildingVisibleTo(state, target, pid) : unitVisibleTo(state, target, pid);
+      if (!visible) return reject('TARGET_INVALID');
+      for (const u of units) {
+        u.order = { type: 'attack', targetId: target.id };
+        u.targetId = target.id;
+        resetMotion(u);
+      }
+      return { ok: true };
+    }
+    case 'stop': {
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      for (const u of units) {
+        u.order = { type: 'idle' };
+        u.targetId = null;
+        resetMotion(u);
+      }
+      return { ok: true };
+    }
+    case 'produce': {
+      const b = isNum(cmd.buildingId) ? getBuilding(state, cmd.buildingId) : undefined;
+      if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
+      if (!b.complete) return reject('BUILDING_NOT_READY');
+      if (!(cmd.unitType in UNITS) || !BUILDINGS[b.type].produces.includes(cmd.unitType)) return reject('CANNOT_PRODUCE');
+      if (b.queue.length >= ECONOMY.maxQueue) return reject('QUEUE_FULL');
+      const def = UNITS[cmd.unitType];
+      if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
+      const pop = populationOf(state, pid);
+      if (pop.used + pop.queued + def.pop > ECONOMY.popCap) return reject('POP_CAP');
+      player.resources -= def.cost;
+      b.queue.push(cmd.unitType);
+      return { ok: true };
+    }
+    case 'cancelProduce': {
+      const b = isNum(cmd.buildingId) ? getBuilding(state, cmd.buildingId) : undefined;
+      if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
+      const t = b.queue.pop();
+      if (!t) return reject('QUEUE_EMPTY');
+      player.resources += UNITS[t].cost;
+      if (b.queue.length === 0) b.produceProgress = 0;
+      return { ok: true };
+    }
+    case 'build': {
+      const def = BUILDINGS[cmd.buildingType];
+      if (!def || !def.buildable) return reject('NOT_BUILDABLE');
+      if (!Number.isInteger(cmd.tx) || !Number.isInteger(cmd.ty)) return reject('BAD_ARGS');
+      if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
+      const r = canPlaceBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty);
+      if (!r.ok) return r;
+      player.resources -= def.cost;
+      createBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty, false);
+      return { ok: true };
+    }
+    case 'setRally': {
+      const b = isNum(cmd.buildingId) ? getBuilding(state, cmd.buildingId) : undefined;
+      if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
+      if (!isNum(cmd.x) || !isNum(cmd.y)) return reject('BAD_ARGS');
+      b.rally = { x: clampX(state, cmd.x), y: clampY(state, cmd.y) };
+      return { ok: true };
+    }
+    default:
+      return reject('BAD_ARGS');
+  }
+}
+
+/**
+ * Placement rules (also used by the client to draw the placement ghost):
+ * on the map, free footprint, fully explored, and near an own HQ or owned point.
+ */
+export function canPlaceBuilding(
+  state: GameState,
+  pid: PlayerId,
+  type: BuildingType,
+  tx: number,
+  ty: number,
+): CommandResult {
+  const def = BUILDINGS[type];
+  if (tx < 0 || ty < 0 || tx + def.w > state.map.width || ty + def.h > state.map.height) return reject('BLOCKED');
+  const vis = state.vision[pid]!;
+  for (let y = ty; y < ty + def.h; y++)
+    for (let x = tx; x < tx + def.w; x++) if (vis[y * state.map.width + x] === UNEXPLORED) return reject('UNEXPLORED');
+  if (!footprintFree(state, tx, ty, def.w, def.h)) return reject('BLOCKED');
+  const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
+  const anchors = [
+    ...state.buildings.filter((b) => b.owner === pid && b.hp > 0 && b.type === 'hq').map(buildingCenter),
+    ...state.points.filter((p) => p.owner === pid),
+  ];
+  if (!anchors.some((a) => dist(a.x, a.y, c.x, c.y) <= BUILD_RADIUS)) return reject('OUT_OF_RANGE');
+  return { ok: true };
+}
