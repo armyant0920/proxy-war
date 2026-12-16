@@ -6,7 +6,7 @@ import { debugRevealObservation } from '../gateway/debug';
 import { Gateway, type SeatKind } from '../gateway/gateway';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
 import { mapToWire, obsToWire } from '../gateway/wire';
-import { applyCommand, createGame, observe, step, TICK_RATE, type Content, type GameState } from '../sim/index';
+import { applyCommand, createGame, observe, step, TICK_RATE, type Content, type GameMap, type GameState } from '../sim/index';
 
 /** A connected client, as the room sees it. Real sockets and test fakes both fit. */
 export interface Conn {
@@ -18,6 +18,8 @@ export interface RoomOptions {
   seed?: number;
   /** Compiled content pack (units, buildings, heroes...). Default: content/default.json. */
   content?: Content;
+  /** A map from a map file; default: generated from the seed. */
+  map?: GameMap;
   /** Wall milliseconds per tick at 1× speed; 0 = run as fast as possible. */
   tickMs?: number;
   /** Allow the "reveal all" debug view. */
@@ -55,6 +57,7 @@ export class Room {
   gateway!: Gateway;
   readonly seats: SeatConfig[];
   readonly content: Content | undefined;
+  readonly map: GameMap | undefined;
   private clients = new Map<Conn, Client>();
   private bots: (Controller | null)[] = [];
   private log: LoggedCommand[] = [];
@@ -80,6 +83,7 @@ export class Room {
   constructor(opts: RoomOptions) {
     this.seats = opts.seats;
     this.content = opts.content;
+    this.map = opts.map;
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
     this.autoStart = !!opts.autoStart;
@@ -89,7 +93,7 @@ export class Room {
   }
 
   private newGame(seed: number): void {
-    this.state = createGame({ seed, content: this.content });
+    this.state = createGame({ seed, content: this.content, map: this.map });
     this.gateway = new Gateway(this.state, this.seats.map(gatewayKind));
     this.bots = this.seats.map((s) => (s.kind === 'bot' ? new ScriptedBot(STYLES[s.style] ?? STYLES.balanced) : null));
     this.log = [];

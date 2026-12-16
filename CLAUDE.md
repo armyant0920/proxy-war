@@ -14,7 +14,7 @@
 3. **所有控制都走指令（`Command`）。** 人類 UI、腳本 bot、LLM 代理都只能送指令，由 `applyCommand` 驗證。沒有任何捷徑可以直接改狀態。
 4. **客戶端只能看 `observe(state, playerId)` 的結果。** 不准讀原始 `GameState` 來畫畫面（除錯模式的「全圖」開關例外，且必須明確標示）。這條規則是之後伺服器權威與防作弊的基礎。
 5. 遊戲內容（單位、建築、英雄、技能、天賦、經濟）是資料：`content/default.json`（格式見 `docs/content.md`），模擬一律從 `state.content` 查，不要寫死 id 或數字。引擎參數（預算、模式、姿態）在 `src/sim/config.ts`。改內容後跑 `npm run content:validate`。
-6. **雙方公平**：地圖是點對稱的，模擬和 bot 裡任何「平手時選哪一個」的規則都不能依賴絕對方向或 id 先後（例如依 y、x 排序、整數座標落在格線上再取 floor）。需要時用「離地圖中心近」或對第二位玩家反轉。改動移動、尋路、戰鬥、地圖生成後，`tests/symmetry.test.ts` 必須通過。
+6. **雙方公平**：地圖是點對稱的，模擬和 bot 裡任何「平手時選哪一個」的規則都不能依賴絕對方向或 id 先後（例如依 y、x 排序、整數座標落在格線上再取 floor）。需要時用「離地圖中心近」或對第二位玩家反轉。改動移動、尋路、戰鬥、地圖生成後，`tests/symmetry.test.ts` 必須通過。手做地圖用 `symmetry: "point"`，`npm run map:validate` 會檢查這些規則。
 7. **代理只能經過 `Gateway`**（`src/gateway/gateway.ts`）：觀察與指令都要扣預算。伺服器內建 bot 也一樣。協定變更要同步更新 `docs/protocol.md`。
 
 ## 工作流程
@@ -33,8 +33,9 @@
 - `npm test` — 單元測試
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
 - `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
-- `npm run server -- --p0 human --p1 bot:balanced [--debug]` — 權威伺服器（`http://localhost:8787`）
+- `npm run server -- --p0 human --p1 bot:balanced [--debug] [--map maps/x.json] [--content pack.json]` — 權威伺服器（`http://localhost:8787`）
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
+- `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
 - `npm run build:mcp` — 打包 MCP 橋接（`dist-mcp/proxy-war-mcp.mjs`）；給 AI 的工具描述與戰況文字用英文
 
 ## 除錯回報

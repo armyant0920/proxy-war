@@ -1,8 +1,16 @@
 import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, hashState, step, type Command, type Content, type GameState, type QueuedCommand } from '../sim/index';
 import type { ContentSource } from '../content/types';
+import { mapFromSource, mapRulesFor, validateMap, type MapSource } from '../maps/format';
+import type { GameMap } from '../sim/types';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.13.0';
+export const BUILD = '0.14.0';
+/**
+ * Version of the simulation rules. Replays play back only on the same rules;
+ * bump it whenever a change makes the same commands give a different game
+ * (BUILD can move on for client, tools or maps without breaking replays).
+ */
+export const SIM_RULES = '0.13';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -16,10 +24,15 @@ export interface ReplayFile {
   v: 1;
   game: 'proxy-war';
   build: string;
+  /** Simulation rules version (see SIM_RULES); older files only have build. */
+  rules?: string;
   seed: number;
   /** Hash of the content the game used; the content itself when it was not the default. */
   contentHash?: string;
   content?: ContentSource;
+  /** A map loaded from a map file (generated maps are rebuilt from the seed). */
+  mapHash?: string;
+  map?: MapSource;
   /** Tick the recording ends at. */
   tick: number;
   hash: string;
@@ -35,8 +48,9 @@ export interface ReplayFile {
 export function makeReplay(state: GameState, commands: LoggedCommand[], extra: Partial<ReplayFile> = {}): ReplayFile {
   const custom = state.content.hash !== DEFAULT_CONTENT.hash;
   return {
-    v: 1, game: 'proxy-war', build: BUILD, seed: state.seed, contentHash: state.content.hash,
+    v: 1, game: 'proxy-war', build: BUILD, rules: SIM_RULES, seed: state.seed, contentHash: state.content.hash,
     ...(custom ? { content: state.content.source } : {}),
+    ...(state.map.file ? { mapHash: state.map.file.hash, map: state.map.file.source as MapSource } : {}),
     tick: state.tick, hash: hashState(state), commands, ...extra,
   };
 }
@@ -51,13 +65,24 @@ export function replayContent(r: Pick<ReplayFile, 'content' | 'contentHash'>): C
   return c;
 }
 
+/** The map a replay was recorded on: its stored map file, or undefined (generate from the seed). */
+export function replayMap(r: Pick<ReplayFile, 'map' | 'mapHash'>, content: Content): GameMap | undefined {
+  if (!r.map) return undefined;
+  const errors = validateMap(r.map, mapRulesFor(content));
+  if (errors.length) throw new Error(`重播檔的地圖無效：${errors[0]!.path} ${errors[0]!.message}`);
+  const m = mapFromSource(r.map);
+  if (r.mapHash && r.mapHash !== m.file!.hash) throw new Error('重播檔的地圖雜湊不符');
+  return m;
+}
+
 /**
- * Rules change between minor versions (e.g. 0.8 added outposts and a bigger
- * map), so a replay recorded on another major.minor will not play back the same.
+ * Replays play back only on the same simulation rules. Files from before
+ * SIM_RULES existed carry only build; their major.minor was the rules version.
  */
-export function replayCompatible(r: { build?: string }): boolean {
+export function replayCompatible(r: { build?: string; rules?: string }): boolean {
   const mm = (v: string) => v.split('.').slice(0, 2).join('.');
-  return typeof r.build === 'string' && mm(r.build) === mm(BUILD);
+  const rules = typeof r.rules === 'string' ? r.rules : typeof r.build === 'string' ? mm(r.build) : null;
+  return rules === SIM_RULES;
 }
 
 export function parseReplay(text: string): ReplayFile {
@@ -100,7 +125,8 @@ export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
 
 /** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
-  const state = createGame({ seed: r.seed, content: replayContent(r) });
+  const content = replayContent(r);
+  const state = createGame({ seed: r.seed, content, map: replayMap(r, content) });
   const cursor = new ReplayCursor(r);
   advanceReplay(state, cursor, until);
   if (state.tick >= r.tick) applyTrailing(state, cursor);

@@ -53,3 +53,26 @@ button:disabled { opacity: 0.4; cursor: default; }
 #commands button.hero { border-color: #c9a73b; }
 #commands button.hero:not(:disabled) { background: #3a331a; }
 #topbar .hero-stat b { color: #ffd65a; }
+#mapeditor { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #14120e; user-select: none; }
+#mapeditor[hidden] { display: none; }
+#mapeditor .me-top { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
+#mapeditor .me-top .grow { flex: 1; }
+#mapeditor input { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
+#mapeditor .me-play { background: #3e5a30; border-color: #7cc265; }
+#mapeditor .me-body { flex: 1; display: flex; min-height: 0; }
+#mapeditor .me-tools { width: 150px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #171b14; border-right: 1px solid #2c3326; }
+#mapeditor .me-tools button { text-align: left; }
+#mapeditor .me-tools small { color: #8f957f; float: right; }
+#mapeditor .me-brush, #mapeditor .me-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+#mapeditor .me-brush input { width: 70px; }
+#mapeditor .me-stage { flex: 1; position: relative; min-width: 0; }
+#mapeditor .me-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+#mapeditor .me-side { width: 300px; padding: 10px 12px; overflow: auto; background: #171b14; border-left: 1px solid #2c3326; user-select: text; }
+#mapeditor .me-ok { color: #8dff7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+#mapeditor .me-bad { color: #ff8c7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+#mapeditor .me-err { margin: 6px 0; line-height: 1.4; }
+#mapeditor .me-err button { padding: 1px 6px; }
+#mapeditor .me-dialog { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
+#mapeditor .me-dialog[hidden] { display: none; }
+#mapeditor .me-dialog .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 18px 22px; width: min(720px, 92vw); max-height: 86%; overflow: auto; user-select: text; }
+#mapeditor .me-dialog textarea { width: 100%; height: 300px; background: #0f120c; color: #cfd6c0; border: 1px solid #3c4634; border-radius: 4px; font: 12px/1.3 ui-monospace, monospace; }
