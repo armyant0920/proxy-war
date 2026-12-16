@@ -32,20 +32,26 @@
 
 ## 開發
 
-```bash
-npm install
-npm run dev          # 本地開發
-npm test             # 單元測試
-npm run check        # typecheck + test + build
-npm run build:single # 單檔試玩版 dist-single/index.html
-npm run replay -- replay.json  # 從重播檔重建對局
-npm run content:validate       # 檢查內容包
-npm run map:validate           # 檢查 maps/ 下的地圖
-npm run map:new -- --seed 5 --out maps/x.json  # 從種子產生一張地圖當起點
-npm run server -- --p0 human --p1 bot:balanced   # 權威伺服器，瀏覽器開 http://localhost:8787
-npm run agent -- --seat 1 --style rush            # 用 WebSocket 接上一個代理
-npm run build:mcp                                 # 打包 MCP 橋接 dist-mcp/proxy-war-mcp.mjs
-```
+需要 **Node.js 20 或更新版**（建議 22 LTS）。Node 16 裝不起來：Vite、Vitest、esbuild 都要求 18 以上。
+
+只想玩、不想裝環境：直接用瀏覽器打開單檔版 `dist-single/index.html`（`npm run build:single` 產生），不需要伺服器。
+
+| 指令 | 用途 |
+|---|---|
+| `npm install` | 安裝依賴（需要連得到 npm registry） |
+| `npm run dev` | 本地開發，瀏覽器開 Vite 顯示的網址 |
+| `npm test` | 單元測試 |
+| `npm run check` | 型別檢查＋測試＋建置 |
+| `npm run build:single` | 單檔試玩版 `dist-single/index.html` |
+| `npm run replay -- replay.json` | 從重播檔重建對局 |
+| `npm run content:validate` | 檢查內容包 |
+| `npm run map:validate` | 檢查 `maps/` 下的地圖 |
+| `npm run map:new -- --seed 5 --out maps/x.json` | 從種子產生一張地圖當起點 |
+| `npm run server -- --p0 human --p1 bot:balanced` | 權威伺服器，瀏覽器開 http://localhost:8787 |
+| `npm run agent -- --seat 1 --style rush` | 用 WebSocket 接上一個代理 |
+| `npm run build:mcp` | 打包 MCP 橋接 `dist-mcp/proxy-war-mcp.mjs` |
+
+指令後面不要加註解：Windows 的命令提示字元不認 `#`，會把註解當成參數傳給程式。
 
 ## 文件
 
