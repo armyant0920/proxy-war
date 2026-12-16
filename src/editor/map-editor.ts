@@ -6,7 +6,8 @@ import twinRidges from '../../maps/twin-ridges.json';
 import seed1 from '../../maps/seed-1.json';
 
 /** Example maps shipped with the game (maps/*.json). */
-const EXAMPLES: MapSource[] = [twinRidges as MapSource, seed1 as MapSource];
+/** Hand-made maps shipped with the game (also offered in the main menu's 開始遊戲). */
+export const EXAMPLES: MapSource[] = [twinRidges as MapSource, seed1 as MapSource];
 
 // Map editor: paint rock/ground, place capture points, move HQs, mirror
 // edits for point symmetry, live validation, undo, import/export, play.

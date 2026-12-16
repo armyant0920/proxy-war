@@ -25,9 +25,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 #commands button { text-align: left; line-height: 1.25; padding: 5px 7px; }
 #commands small { color: #aab09f; }
 .dim { color: #8f957f; }
-#toasts { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#toasts { position: absolute; z-index: 45; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 #toasts div { background: rgba(80, 20, 15, 0.9); border: 1px solid #ff6b57; padding: 5px 12px; border-radius: 4px; }
-#overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
+#overlay { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
 #overlay.show { display: flex; }
 #overlay .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 20px 26px; max-width: 640px; max-height: 80%; overflow: auto; }
 #overlay h2 { margin-top: 0; font-size: 28px; }
@@ -157,3 +157,53 @@ button:disabled { opacity: 0.4; cursor: default; }
 #commands button.produce .qbar { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 3px; background: #0f120c; border-radius: 2px; overflow: hidden; }
 #commands button.produce .qbar i { display: block; height: 100%; background: #c9a73b; }
 
+
+/* ---- title screen (main menu) ---- */
+body.in-menu #topbar, body.in-menu #bottom, body.in-menu #debugbanner, body.in-menu #notes, body.in-menu #llmpanel, body.in-menu #replaybar { display: none !important; }
+#mainmenu { position: fixed; inset: 0; z-index: 30; display: flex; align-items: stretch; animation: mm-in 0.6s ease-out; }
+#mainmenu[hidden] { display: none; }
+@keyframes mm-in { from { opacity: 0; } to { opacity: 1; } }
+.mm-shade { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(10,12,8,0.94) 0, rgba(10,12,8,0.86) 380px, rgba(10,12,8,0.25) 62%, rgba(10,12,8,0.45) 100%),
+              radial-gradient(ellipse at 70% 120%, rgba(0,0,0,0.6), transparent 60%); }
+.mm-left { position: relative; width: 400px; flex: none; display: flex; flex-direction: column; padding: 48px 0 26px 46px; }
+.mm-nav { display: flex; flex-direction: column; gap: 6px; margin-top: 46px; width: 290px; }
+.mm-nav button { text-align: left; background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0; padding: 8px 14px; font-size: 17px; letter-spacing: 0.04em; color: #d9dccd; transition: background 0.12s, border-color 0.12s, padding 0.12s; }
+.mm-nav button small { display: block; font-size: 12px; letter-spacing: 0; color: #8f957f; margin-top: 1px; }
+.mm-nav button:hover { background: linear-gradient(90deg, rgba(255,200,61,0.16), transparent); border-left-color: #ffc83d; padding-left: 18px; color: #fff; }
+.mm-nav button.mm-primary { font-size: 21px; font-weight: 600; color: #fff; }
+.mm-nav button.mm-primary small { color: #c9d98f; }
+.mm-nav .mm-sep { height: 1px; margin: 8px 14px; background: linear-gradient(90deg, #3c4634, transparent); }
+.mm-foot { margin-top: auto; color: #6f7563; font-size: 12px; line-height: 1.6; }
+.mm-panel { position: relative; align-self: center; margin-left: 30px; width: 520px; max-height: 86vh; overflow: auto; background: rgba(23,27,20,0.95); border: 1px solid #3c4634; border-top: 2px solid #ffc83d; border-radius: 6px; padding: 18px 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); animation: mm-in 0.18s ease-out; }
+.mm-panel[hidden] { display: none; }
+.mm-panel h2, #overlay .card h2 { margin: 0 0 12px; font-size: 22px; letter-spacing: 0.04em; }
+.mm-form td { padding: 6px 14px 6px 0; vertical-align: middle; }
+.mm-form td:first-child { color: #c9d98f; white-space: nowrap; }
+.mm-form select, .mm-form input:not([type]), .mm-form input[type=text] { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 4px 6px; font: inherit; }
+.mm-side { margin-right: 12px; cursor: pointer; }
+button.mm-go { background: #3e5a30; border-color: #7cc265; font-weight: 600; padding: 6px 18px; }
+button.mm-go:hover { background: #4d6f3b; }
+.logo { display: flex; align-items: center; gap: 16px; }
+.logo-mark svg { width: 92px; height: 92px; display: block; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.6)); }
+.logo-title { font-size: 40px; font-weight: 800; letter-spacing: 0.08em; line-height: 1; font-family: "Segoe UI", system-ui, sans-serif; text-shadow: 0 2px 10px rgba(0,0,0,0.7); }
+.logo-sub { margin-top: 8px; font-size: 16px; letter-spacing: 0.5em; color: #d9dccd; }
+.logo-code { margin-left: 4px; padding: 1px 6px; font-size: 11px; letter-spacing: 0.1em; color: #ffc83d; border: 1px solid #8a6f22; border-radius: 3px; vertical-align: 2px; }
+/* ---- in-game menu (F10) ---- */
+#topbar .speeds { display: inline-flex; gap: 2px; }
+#topbar .menu-btn { margin-left: 6px; border-color: #8a6f22; }
+#overlay .gm { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 380px; }
+#overlay .gm button { text-align: left; padding: 7px 10px; }
+#overlay .gm button small { display: block; color: #8f957f; font-size: 11px; }
+#overlay .gm .gm-wide { grid-column: 1 / -1; text-align: center; }
+#overlay .gm .gm-note { align-self: center; }
+#overlay h4 { margin: 14px 0 6px; color: #8f957f; font-weight: normal; }
+button.gm-leave { width: 100%; margin-top: 8px; border-color: #7a3b30; }
+button.gm-leave small { color: #b38b80; margin-left: 8px; }
+@media (max-height: 780px) {
+  .mm-left { padding-top: 26px; padding-bottom: 14px; overflow-y: auto; }
+  .mm-nav { margin-top: 22px; gap: 2px; }
+  .mm-nav button { padding: 6px 14px; font-size: 16px; }
+  .mm-nav .mm-sep { margin: 4px 14px; }
+  .mm-foot { margin-top: 12px; }
+}
