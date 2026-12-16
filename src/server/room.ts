@@ -38,6 +38,8 @@ interface Client {
   ctrl: number;
   sub: boolean;
   reveal: boolean;
+  /** Next decision-log entry number to send (humans). */
+  notesNext: number;
 }
 
 const gatewayKind = (s: SeatConfig): SeatKind => (s.kind === 'human' ? 'human' : 'agent');
@@ -96,7 +98,7 @@ export class Room {
   // ---- connections ----
 
   connect(conn: Conn): void {
-    this.clients.set(conn, { seat: -1, role: 'human', ctrl: -1, sub: false, reveal: false });
+    this.clients.set(conn, { seat: -1, role: 'human', ctrl: -1, sub: false, reveal: false, notesNext: 0 });
   }
 
   disconnect(conn: Conn): void {
@@ -208,6 +210,11 @@ export class Room {
         }
         return;
       }
+      case 'report': {
+        if (c.seat < 0 || c.role !== 'agent') return;
+        this.gateway.report(c.ctrl, msg.text);
+        return;
+      }
       case 'control': {
         // Match controls are for human seats only (local play and debugging).
         if (c.role !== 'human' || c.seat < 0 || c.sub) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
@@ -220,6 +227,7 @@ export class Room {
         } else if (msg.action === 'restart') {
           this.newGame(typeof msg.value === 'number' ? msg.value : (Math.random() * 1e9) | 0);
           this.started = false;
+          for (const v of this.clients.values()) v.notesNext = 0;
           // Sub-agents belonged to detachments of the old game: unseat them.
           for (const [k, v] of this.clients)
             if (v.sub) {
@@ -230,7 +238,7 @@ export class Room {
           this.maybeStart();
           return;
         } else if (msg.action === 'export') {
-          conn.send({ t: 'replay', data: makeReplay(this.state, this.log, { pid: c.seat }) });
+          conn.send({ t: 'replay', data: makeReplay(this.state, this.log, { pid: c.seat, notes: this.gateway.notesFor('all', 0).entries }) });
           return;
         }
         this.broadcastObservations();
@@ -282,6 +290,8 @@ export class Room {
         const o = this.gateway.observe(pid);
         if (!o.ok) return;
         for (const command of bot.decide(o.obs)) if (this.gateway.submit(pid, command).ok) this.pendingMeta.push(null);
+        const rep = bot.report?.(o.obs);
+        if (rep) this.gateway.report(pid, rep);
       });
     }
     const cmds = this.gateway.drain();
@@ -326,9 +336,15 @@ export class Room {
     conn.send({ t: 'obs', obs: obsToWire(o), paused: this.paused, speed: this.speed, reveal: c.reveal && this.debug });
   }
 
-  /** Humans get a fresh view every tick (agents must ask, and pay). */
+  /** Humans get a fresh view every tick (agents must ask, and pay), plus their side's new log entries. */
   private broadcastObservations(): void {
-    for (const [k, v] of this.clients) if (v.role === 'human' && v.seat >= 0) this.pushObservation(k, v);
+    for (const [k, v] of this.clients) {
+      if (v.role !== 'human' || v.seat < 0) continue;
+      this.pushObservation(k, v);
+      const n = this.gateway.notesFor(v.reveal && this.debug ? 'all' : v.seat, v.notesNext);
+      v.notesNext = n.next;
+      if (n.entries.length) k.send({ t: 'notes', entries: n.entries });
+    }
   }
 
   private schedule(): void {

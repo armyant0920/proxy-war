@@ -47,6 +47,7 @@
 { "t": "observe", "id": 1 }                                         // 只有 agent 需要
 { "t": "ready" }                                                    // 決策窗口模式：這個代理決定完了
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
+{ "t": "report", "text": "目前判斷與計畫…" }  // 代理：寫進己方的思考紀錄（不扣預算；最多 1000 字、每 2 秒遊戲時間一則）
 { "t": "control", "action": "pause" }    // 只有 human：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
 
@@ -65,7 +66,8 @@
 { "t": "result", "id": 2, "ok": true }
 { "t": "result", "id": 3, "ok": false, "reason": "ACTION_BUDGET", "retryInTicks": 9 }
 { "t": "over", "winner": 0, "tick": 5321 }
-{ "t": "replay", "data": { ...重播檔... } }        // 回應 control:export
+{ "t": "replay", "data": { ...重播檔（含 notes）... } }  // 回應 control:export
+{ "t": "notes", "entries": [ { "tick", "pid", "role", "detachment", "kind": "order"|"report", "text", "order" } ] }  // 給 human：己方新的思考紀錄
 { "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED" | "NO_DETACHMENT" | "DETACHMENT_TAKEN" | "AGENT_LIMIT", "detail": "..." }
 ```
 
@@ -81,6 +83,13 @@
 ## 決策窗口（`--window N`）
 
 每 N 秒遊戲時間，伺服器暫停並送 `window` 給所有代理。代理照常觀察、下令，然後送 `ready`。全部代理都 `ready`（或逾時 `--window-timeout`，預設 60 秒）後，遊戲跑到 `nextAt` 再開下一個窗口。暫停期間預算不回補。伺服器內建 bot 不需要等。
+
+## 思考紀錄（M4b）
+
+- 任何指令都可以多帶 `"note": "一句理由"`（最多 200 字）。模擬不理會它；閘道接受該指令時，把理由連同指令摘要記進**這一方**的紀錄。被預算或權限擋下的指令不記錄。
+- 代理可送 `report`，寫下這段時間的判斷與計畫。
+- 紀錄只屬於產生它的那一方：伺服器只把己方的紀錄推給該方的人類；對手永遠拿不到。`--debug` 開全圖時才看得到雙方。
+- 重播檔（`control:export`）包含雙方完整紀錄，可在網頁「思考紀錄」跟著時間軸看。
 
 ## 範例：最小代理
 

@@ -2,6 +2,7 @@ import type { Command, RejectReason } from '../sim/index';
 import type { ReplayFile } from '../bots/replay';
 import type { BudgetStatus, ControllerRole, GatewayReject, SeatKind } from './gateway';
 import type { WireMap, WireObservation } from './wire';
+import type { NoteEntry } from './notes';
 
 /** Seat configuration on the server. Bots run inside the server as agents. */
 export type SeatConfig = { kind: 'human' } | { kind: 'agent' } | { kind: 'bot'; style: string };
@@ -17,6 +18,8 @@ export type ClientMessage =
   | { t: 'observe'; id: number }
   /** Decision-window mode: this agent is done deciding for the current window. */
   | { t: 'ready' }
+  /** A summary for this side's decision log (free, rate-limited; never shown to the opponent). */
+  | { t: 'report'; text: string }
   | { t: 'control'; action: 'pause' | 'resume' | 'speed' | 'reveal' | 'restart' | 'export'; value?: number };
 
 export type ServerMessage =
@@ -53,6 +56,8 @@ export type ServerMessage =
   | { t: 'result'; id: number; ok: true }
   | { t: 'result'; id: number; ok: false; reason: RejectReason | GatewayReject | 'NOT_STARTED'; retryInTicks?: number }
   | { t: 'over'; winner: number | null; tick: number }
+  /** Humans: new decision-log entries for their side (every side when revealing in --debug). */
+  | { t: 'notes'; entries: NoteEntry[] }
   | { t: 'replay'; data: ReplayFile }
   | {
       t: 'error';

@@ -76,6 +76,8 @@ npm run server -- --p0 bot:balanced --p1 agent --window 5
 | `set_rally` | 設集結點 | 1 個指令 |
 | `wait_for_event` | 讓時間前進，直到有重要事件（被攻擊、陣亡、發現敵人、據點易手、結束）或逾時；窗口模式下＝結束回合 | 等待時約每秒 1 次觀察 |
 
+所有下令工具都有可選的 `why`（一句理由），另有 `report`（判斷摘要，不扣預算）。這些會出現在網頁的「思考紀錄」，只有你這一方看得到。Claude 會用你和它對話的語言寫。
+
 另外有 `set_stance`（設定單位姿態），主代理還有 `create_detachment`、`update_detachment`、`assign_units`、`disband_detachment` 管理分隊。
 
 ## 多個代理：主代理＋子代理（M4a）

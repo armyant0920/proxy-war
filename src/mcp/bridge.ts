@@ -161,6 +161,11 @@ export class GameLink {
     return new Promise((ok) => this.windowWaiters.push(ok));
   }
 
+  /** Send a summary to the side's decision log. */
+  report(text: string): void {
+    this.raw({ t: 'report', text });
+  }
+
   endTurn(): void {
     this.windowOpen = false;
     this.raw({ t: 'ready' });
@@ -215,19 +220,31 @@ export class GameLink {
 
 const SUB_INSTRUCTIONS = `You command ONE DETACHMENT of a side in proxy-war, a real-time strategy game. Your lead gave you a mission (see get_situation) and a share of the side's order budget.
 Loop: call get_rules once, then get_situation; order your units (move, attack_move, attack, capture, stop, set_stance); then call wait_for_event and repeat until the game is over.
-You can only command units of your detachment. Refer to them by id, group label from the last situation (e.g. "G1"), or "all".`;
+You can only command units of your detachment. Refer to them by id, group label from the last situation (e.g. "G1"), or "all".
+Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time. Write them in the language the user talks to you in.`;
 
 const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
 Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
 Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …).
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
+Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
 You may split your army into detachments (create_detachment) with a mission and a share of your order budget; separate sub-agents can then command them in parallel.
 The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
+
+const whySchema = z
+  .string()
+  .max(200)
+  .optional()
+  .describe('Optional: one short sentence on why (goes to your side\'s decision log, never to the opponent)');
 
 const unitsSchema = z
   .array(z.union([z.number().int(), z.string()]))
   .min(1)
   .describe('Unit ids, group labels from the last situation (e.g. "G1"), or "all"');
+
+function withWhy(c: Command, why: unknown): Command {
+  return typeof why === 'string' && why.trim() ? { ...c, note: why.trim() } : c;
+}
 
 /** Build the MCP server for one game link. A link with a detachment gets the sub-agent tool set. */
 export function createMcpServer(link: GameLink): McpServer {
@@ -303,11 +320,11 @@ export function createMcpServer(link: GameLink): McpServer {
   ) =>
     server.registerTool(
       name,
-      { description, inputSchema: shape },
+      { description, inputSchema: { ...shape, why: whySchema } },
       guard(async (a: Record<string, unknown>) => {
         await link.ensure();
         const { command, what } = build(a);
-        const r = await link.command(command);
+        const r = await link.command(withWhy(command, a.why));
         return r === 'ok' ? `ok: ${what}` : `${what} → ${r}`;
       }) as never,
     );
@@ -357,11 +374,11 @@ export function createMcpServer(link: GameLink): McpServer {
     'set_stance',
     {
       description: `Set how units act on their own between orders: ${STANCES.join(', ')} (see get_rules). Costs one order.`,
-      inputSchema: { units: unitsSchema, stance: z.enum(STANCES as [Stance, ...Stance[]]) },
+      inputSchema: { units: unitsSchema, stance: z.enum(STANCES as [Stance, ...Stance[]]), why: whySchema },
     },
-    guard(async (a: { units: (number | string)[]; stance: Stance }) => {
+    guard(async (a: { units: (number | string)[]; stance: Stance; why?: string }) => {
       const ids = resolveUnits(a.units);
-      const r = await link.command({ type: 'setStance', unitIds: ids, stance: a.stance });
+      const r = await link.command(withWhy({ type: 'setStance', unitIds: ids, stance: a.stance }, a.why));
       return r === 'ok' ? `ok: ${ids.length} units now ${a.stance}` : `stance → ${r}`;
     }),
   );
@@ -387,11 +404,12 @@ export function createMcpServer(link: GameLink): McpServer {
           units: unitsSchema,
           share: z.number().int().min(0).max(100).describe('Percent of the side order budget for this detachment'),
           mission: z.string().max(600).optional(),
+          why: whySchema,
         },
       },
-      guard(async (a: { name: string; units: (number | string)[]; share: number; mission?: string }) => {
+      guard(async (a: { name: string; units: (number | string)[]; share: number; mission?: string; why?: string }) => {
         const ids = resolveUnits(a.units);
-        const r = await link.command({ type: 'createDetachment', name: a.name, unitIds: ids, share: a.share, mission: a.mission });
+        const r = await link.command(withWhy({ type: 'createDetachment', name: a.name, unitIds: ids, share: a.share, mission: a.mission }, a.why));
         return r === 'ok' ? `ok: detachment "${a.name}" with ${ids.length} units and ${a.share}% of the order budget` : `create_detachment → ${r}`;
       }),
     );
@@ -399,10 +417,10 @@ export function createMcpServer(link: GameLink): McpServer {
       'update_detachment',
       {
         description: 'Change a detachment\'s share of the order budget, mission or name. Costs one order.',
-        inputSchema: { detachment: detRef, share: z.number().int().min(0).max(100).optional(), mission: z.string().max(600).optional(), name: z.string().min(1).max(24).optional() },
+        inputSchema: { detachment: detRef, share: z.number().int().min(0).max(100).optional(), mission: z.string().max(600).optional(), name: z.string().min(1).max(24).optional(), why: whySchema },
       },
-      guard(async (a: { detachment: string | number; share?: number; mission?: string; name?: string }) => {
-        const r = await link.command({ type: 'updateDetachment', detachmentId: resolveDetachment(a.detachment), share: a.share, mission: a.mission, name: a.name });
+      guard(async (a: { detachment: string | number; share?: number; mission?: string; name?: string; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'updateDetachment', detachmentId: resolveDetachment(a.detachment), share: a.share, mission: a.mission, name: a.name }, a.why));
         return r === 'ok' ? 'ok: detachment updated' : `update_detachment → ${r}`;
       }),
     );
@@ -410,20 +428,20 @@ export function createMcpServer(link: GameLink): McpServer {
       'assign_units',
       {
         description: 'Move units into a detachment, or back under your own command with detachment "lead". Costs one order.',
-        inputSchema: { units: unitsSchema, detachment: detRef },
+        inputSchema: { units: unitsSchema, detachment: detRef, why: whySchema },
       },
-      guard(async (a: { units: (number | string)[]; detachment: string | number }) => {
+      guard(async (a: { units: (number | string)[]; detachment: string | number; why?: string }) => {
         const ids = resolveUnits(a.units);
         const to = String(a.detachment).toLowerCase() === 'lead' ? null : resolveDetachment(a.detachment);
-        const r = await link.command({ type: 'assignUnits', unitIds: ids, detachmentId: to });
+        const r = await link.command(withWhy({ type: 'assignUnits', unitIds: ids, detachmentId: to }, a.why));
         return r === 'ok' ? `ok: ${ids.length} units moved to ${to === null ? 'your own command' : `detachment #${to}`}` : `assign_units → ${r}`;
       }),
     );
     server.registerTool(
       'disband_detachment',
-      { description: 'Disband a detachment; its units return to your command and its budget share returns to you. Costs one order.', inputSchema: { detachment: detRef } },
-      guard(async (a: { detachment: string | number }) => {
-        const r = await link.command({ type: 'disbandDetachment', detachmentId: resolveDetachment(a.detachment) });
+      { description: 'Disband a detachment; its units return to your command and its budget share returns to you. Costs one order.', inputSchema: { detachment: detRef, why: whySchema } },
+      guard(async (a: { detachment: string | number; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'disbandDetachment', detachmentId: resolveDetachment(a.detachment) }, a.why));
         return r === 'ok' ? 'ok: detachment disbanded' : `disband_detachment → ${r}`;
       }),
     );
@@ -436,12 +454,13 @@ export function createMcpServer(link: GameLink): McpServer {
           building_id: z.number().int(),
           unit_type: z.enum(['rifleman', 'assault', 'heavy']),
           count: z.number().int().min(1).max(5).optional().describe('How many to queue (default 1, each is one order)'),
+          why: whySchema,
         },
       },
-      guard(async (a: { building_id: number; unit_type: UnitType; count?: number }) => {
+      guard(async (a: { building_id: number; unit_type: UnitType; count?: number; why?: string }) => {
         const out: string[] = [];
         for (let i = 0; i < (a.count ?? 1); i++) {
-          const r = await link.command({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type });
+          const r = await link.command(withWhy({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type }, i === 0 ? a.why : undefined));
           out.push(r);
           if (r !== 'ok' && !r.startsWith('queued')) break;
         }
@@ -455,24 +474,38 @@ export function createMcpServer(link: GameLink): McpServer {
       'build',
       {
         description: `Build a barracks (cost ${BUILDINGS.barracks.cost}, ${BUILDINGS.barracks.w}x${BUILDINGS.barracks.h}) with its top-left tile at (x, y). Must be explored free ground near your hq or an owned point. Costs one order.`,
-        inputSchema: { x: z.number().int(), y: z.number().int() },
+        inputSchema: { x: z.number().int(), y: z.number().int(), why: whySchema },
       },
-      guard(async (a: { x: number; y: number }) => {
-        const r = await link.command({ type: 'build', buildingType: 'barracks', tx: a.x, ty: a.y });
+      guard(async (a: { x: number; y: number; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'build', buildingType: 'barracks', tx: a.x, ty: a.y }, a.why));
         return r === 'ok' ? `ok: barracks placed at (${a.x},${a.y})` : `barracks at (${a.x},${a.y}) → ${r}`;
       }),
     );
 
     server.registerTool(
       'set_rally',
-      { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number() } },
-      guard(async (a: { building_id: number; x: number; y: number }) => {
-        const r = await link.command({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y });
+      { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number(), why: whySchema } },
+      guard(async (a: { building_id: number; x: number; y: number; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y }, a.why));
         return r === 'ok' ? `ok: rally set to (${a.x},${a.y})` : `rally → ${r}`;
       }),
     );
 
   }
+
+  server.registerTool(
+    'report',
+    {
+      description:
+        'Write a short summary for your side\'s decision log: your read of the battle, your plan, and what you are watching for. Do this about every 30 seconds of game time and whenever your plan changes. Free (no budget), never shown to the opponent. Write in the language the user talks to you in.',
+      inputSchema: { summary: z.string().min(1).max(1000) },
+    },
+    guard(async (a: { summary: string }) => {
+      await link.ensure();
+      link.report(a.summary);
+      return 'noted';
+    }),
+  );
 
   server.registerTool(
     'wait_for_event',

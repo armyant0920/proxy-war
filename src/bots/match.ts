@@ -50,6 +50,8 @@ export function runMatch(controllers: (Controller | null)[], opts: MatchOptions)
           const o = gw.observe(pid);
           if (!o.ok) return;
           for (const command of c.decide(o.obs)) if (!gw.submit(pid, command).ok) overBudget[pid]!++;
+          const r = c.report?.(o.obs);
+          if (r) gw.report(pid, r);
         });
       }
       cmds = gw.drain();

@@ -33,6 +33,7 @@ import {
 } from '../bots/replay';
 import { hashState } from '../sim/index';
 import { debugRevealObservation, type DebugObservation } from '../gateway/debug';
+import type { NoteEntry } from '../gateway/notes';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
 import { HELP_HTML, orderText, REASON_TEXT, reasonText, STANCE_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
@@ -53,6 +54,7 @@ document.getElementById('app')!.innerHTML = `
     <div id="debugbanner"></div>
     <div id="toasts"></div>
     <div id="replaybar"></div>
+    <div id="notes"></div>
     <div id="overlay"><div class="card"></div></div>
   </div>
   <div id="bottom">
@@ -75,6 +77,7 @@ const overlay = $('overlay');
 const overlayCard = overlay.querySelector('.card') as HTMLElement;
 const debugBanner = $('debugbanner');
 const replayBar = $('replaybar');
+const notesEl = $('notes');
 replayBar.innerHTML = `
   <span class="tag">重播中</span>
   <button data-action="pause" id="rbPlay"></button>
@@ -99,6 +102,11 @@ class App {
   pending: Command[] = [];
   opponent: Opponent = 'balanced';
   spectate = false;
+  /** Decision log collected this game (offline: from the local gateway; replay: from the file). */
+  notes: NoteEntry[] = [];
+  private notesNext = 0;
+  showNotes = false;
+  private notesKey = '';
   /** Offline: bots speak through an in-browser gateway, with the same budgets as on the server. */
   local: LocalAgents | null = null;
   /** Every command applied this game (human and bots), for replay export. */
@@ -135,6 +143,7 @@ class App {
     this.acc = 0;
     this.renderer.effects = [];
     this.log = [];
+    this.notes = [];
     this.playback = null;
     this.rebuildBots();
     this.obs = this.observe();
@@ -156,6 +165,7 @@ class App {
    * rules as the server.
    */
   rebuildBots(): void {
+    this.notesNext = 0;
     this.local = new LocalAgents(
       this.state,
       this.state.players.map((p): LocalSide => {
@@ -297,6 +307,11 @@ class App {
           for (const c of all) this.log.push([this.state.tick, c.player, c.command]);
           const results = step(this.state, all);
           results.slice(0, human.length).forEach((r) => this.handleResult(r));
+          if (this.local) {
+            const n = this.local.gw.notesFor('all', this.notesNext);
+            this.notesNext = n.next;
+            this.notes.push(...n.entries);
+          }
         }
         this.prev = this.obs;
         this.obs = this.observe();
@@ -620,7 +635,7 @@ class App {
 
   replayJson(): string {
     return JSON.stringify(
-      makeReplay(this.state, this.log, { pid: this.pid, opponent: this.opponent, spectate: this.spectate }),
+      makeReplay(this.state, this.log, { pid: this.pid, opponent: this.opponent, spectate: this.spectate, notes: this.notes }),
     );
   }
 
@@ -652,6 +667,7 @@ class App {
     }
     this.start(file.seed);
     this.playback = { file, cursor: new ReplayCursor(file) };
+    this.notes = file.notes ?? [];
     this.pid = file.pid ?? 0;
     this.spectate = file.spectate ?? false;
     if (file.opponent !== undefined) this.opponent = (file.opponent as Opponent) ?? null;
@@ -676,6 +692,7 @@ class App {
       const file = pb.file;
       this.start(file.seed);
       this.playback = { file, cursor: new ReplayCursor(file) };
+      this.notes = file.notes ?? [];
       Object.assign(this, { pid, speed });
       Object.assign(this.camera, cam);
     }
@@ -703,10 +720,46 @@ class App {
   takeOver(): void {
     const pb = this.playback;
     if (!pb) return;
+    this.notes = this.notes.filter((n) => n.tick <= this.state.tick);
     this.log = pb.file.commands.slice(0, pb.cursor.consumed);
     this.playback = null;
     this.rebuildBots();
     this.toast(`已接手 ${PLAYER_NAMES[this.pid]}，按「繼續」開始`);
+  }
+
+  /**
+   * Which log entries this view may show: offline, your own side unless you
+   * spectate or reveal (debug); a replay shows everything; online, the server
+   * already sent only what you may see.
+   */
+  visibleNotes(): NoteEntry[] {
+    if (this.remote) return this.remote.notes;
+    const all = this.playback ? this.notes.filter((n) => n.tick <= this.state.tick) : this.notes;
+    if (this.playback || this.spectate || this.revealAll) return all;
+    return all.filter((n) => n.pid === this.pid);
+  }
+
+  updateNotesPanel(): void {
+    notesEl.classList.toggle('show', this.showNotes);
+    if (!this.showNotes) return;
+    const list = this.visibleNotes();
+    const key = `${list.length}:${this.spectate}:${this.revealAll}:${this.pid}`;
+    if (key === this.notesKey) return;
+    this.notesKey = key;
+    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${escapeHtml(n.detachment ?? '?')}` : n.role === 'lead' ? '主代理' : '人類');
+    const rows = list
+      .slice(-80)
+      .reverse()
+      .map(
+        (n) => `<div class="note ${n.kind}">
+          <div class="meta"><span style="color:${playerColor(n.pid)}">●</span> ${fmtTime(n.tick)}　${PLAYER_NAMES[n.pid]}・${who(n)}　<span class="kind">${n.kind === 'report' ? '判斷摘要' : '指令理由'}</span></div>
+          ${n.order ? `<div class="order">${escapeHtml(n.order)}</div>` : ''}
+          <div class="text">${escapeHtml(n.text)}</div>
+        </div>`,
+      )
+      .join('');
+    const scope = this.remote ? '伺服器只傳來你這一方的紀錄' : this.playback || this.spectate || this.revealAll ? '顯示雙方' : '只顯示你這一方（觀戰或全圖時顯示雙方）';
+    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。腳本 bot 每次下令都會附上觸發的規則，每 30 秒寫一次摘要；接上 LLM 時會是它自己的判斷。</div>'}`;
   }
 
   onlineLabel(): string {
@@ -796,6 +849,7 @@ class App {
       <span class="dim">除錯：</span>
       ${!this.remote || this.remote.debug ? `<button data-action="reveal" class="${(this.remote ? this.remote.reveal : this.revealAll) ? 'on' : ''}">全圖</button>` : ''}
       ${this.remote ? '' : '<button data-action="switch">切換操控方</button>'}
+      <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
       <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
@@ -807,6 +861,7 @@ class App {
     this.patch(controlsEl, 'controls', controls);
     this.patch(info, 'info', this.infoHtml());
     this.patch(commands, 'commands', this.commandsHtml());
+    this.updateNotesPanel();
     debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? '除錯：全圖模式（顯示原始狀態，非正常視野）' : '';
     replayBar.classList.toggle('show', !!this.playback);
     if (this.playback) {
@@ -936,6 +991,10 @@ class App {
         if (this.remote) this.remote.control('restart', this.seed);
         else this.start(this.seed);
         overlay.classList.remove('show');
+        break;
+      case 'notes':
+        this.showNotes = !this.showNotes;
+        this.notesKey = '';
         break;
       case 'copySeed':
         this.copy(String(this.seed), '已複製種子');

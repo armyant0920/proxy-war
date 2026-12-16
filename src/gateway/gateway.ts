@@ -1,6 +1,8 @@
+import { describeCommand, type NoteEntry } from './notes';
 import {
   BUDGETS,
   MODES,
+  NOTES,
   TICK_RATE,
   observe,
   type BucketSpec,
@@ -31,7 +33,8 @@ export type GatewayReject =
   | 'LEAD_ONLY'
   | 'AGENT_LIMIT'
   | 'DETACHMENT_TAKEN'
-  | 'NO_DETACHMENT';
+  | 'NO_DETACHMENT'
+  | 'TOO_FREQUENT';
 
 export interface BudgetStatus {
   /** Whole commands available right now. */
@@ -100,6 +103,7 @@ interface Controller {
   detachment: EntityId | null;
   commands: Bucket;
   observations: Bucket | null;
+  lastReportTick: number;
 }
 
 /** Orders a sub-agent may give, always limited to its own detachment's units. */
@@ -116,6 +120,13 @@ export class Gateway {
   private controllers = new Map<number, Controller>();
   private nextId: number;
   private queue: QueuedCommand[] = [];
+  /**
+   * The decision log: reasons attached to accepted orders, and reports.
+   * Each entry belongs to one side; use notesFor() to hand them out.
+   */
+  notes: NoteEntry[] = [];
+  /** Total entries ever logged (so readers can ask "since"). */
+  notesTotal = 0;
 
   /** One controller per seat is created up front, with id = seat (human seats → human, agent seats → lead). */
   constructor(
@@ -143,6 +154,7 @@ export class Gateway {
       detachment,
       commands: new Bucket(role === 'human' ? BUDGETS.human.commands : { capacity: 0, perSecond: 0 }, this.state.tick),
       observations: obsSpec ? new Bucket(obsSpec, this.state.tick) : null,
+      lastReportTick: -Infinity,
     };
     if (role !== 'human') {
       // Start full at its current share.
@@ -156,6 +168,8 @@ export class Gateway {
   reset(state: GameState): void {
     this.state = state;
     this.queue = [];
+    this.notes = [];
+    this.notesTotal = 0;
     this.createSeatControllers();
   }
 
@@ -244,7 +258,43 @@ export class Gateway {
       return { ok: false, reason: 'ACTION_BUDGET', retryInTicks: Number.isFinite(wait) ? wait : undefined };
     }
     this.queue.push({ player: c.pid, command });
+    if (typeof command.note === 'string' && command.note.trim()) {
+      this.log(c, 'order', command.note.trim().slice(0, NOTES.maxOrderNote), describeCommand(command, this.state));
+    }
     return { ok: true };
+  }
+
+  /**
+   * A periodic summary from a controller ("my read of the battle and my plan").
+   * Free (it does not change the game) but rate-limited.
+   */
+  report(id: number, text: string): { ok: true } | { ok: false; reason: GatewayReject } {
+    const c = this.controllers.get(id);
+    if (!c) return { ok: false, reason: 'NOT_SEATED' };
+    const t = typeof text === 'string' ? text.trim().slice(0, NOTES.maxReport) : '';
+    if (!t) return { ok: true };
+    if (this.state.tick - c.lastReportTick < NOTES.minReportGapSeconds * TICK_RATE) return { ok: false, reason: 'TOO_FREQUENT' };
+    c.lastReportTick = this.state.tick;
+    this.log(c, 'report', t);
+    return { ok: true };
+  }
+
+  private log(c: Controller, kind: NoteEntry['kind'], text: string, order?: string): void {
+    const det = c.role === 'sub' ? (this.state.detachments.find((d) => d.id === c.detachment)?.name ?? null) : null;
+    this.notes.push({ tick: this.state.tick, pid: c.pid, role: c.role, detachment: det, kind, text, ...(order ? { order } : {}) });
+    this.notesTotal++;
+    if (this.notes.length > NOTES.keep) this.notes.splice(0, this.notes.length - NOTES.keep);
+  }
+
+  /**
+   * Log entries numbered `since` and later, for one side (or every side for
+   * debug/spectators), with the next number to ask for.
+   */
+  notesFor(pid: number | 'all', since: number): { entries: NoteEntry[]; next: number } {
+    const first = this.notesTotal - this.notes.length;
+    const from = Math.max(0, since - first);
+    const entries = this.notes.slice(from).filter((e) => pid === 'all' || e.pid === pid);
+    return { entries, next: this.notesTotal };
   }
 
   /** Commands for the next step, in arrival order. */

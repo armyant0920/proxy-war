@@ -123,6 +123,16 @@ export const DEFAULT_MODE = 'standard';
 
 export const DETACHMENT = { maxNameLength: 24, maxMissionLength: 600 };
 
+/** Decision log limits: reasons on orders and periodic reports (they never affect the game). */
+export const NOTES = {
+  maxOrderNote: 200,
+  maxReport: 1000,
+  /** At most one report per controller per this many game seconds. */
+  minReportGapSeconds: 2,
+  /** Entries kept per game (oldest dropped). */
+  keep: 3000,
+};
+
 /**
  * How units act on their own between orders.
  * defensive (default): engage enemies close by, chase a little.

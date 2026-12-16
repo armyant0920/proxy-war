@@ -69,6 +69,8 @@ export function runWsAgent(url: string, controller: Controller, seat?: number, d
             stats.sent++;
             send({ t: 'cmd', id: nextId++, command });
           }
+          const rep = controller.report?.(obs);
+          if (rep) send({ t: 'report', text: rep });
           if (windowOpen) {
             windowOpen = false;
             send({ t: 'ready' });
