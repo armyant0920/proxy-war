@@ -25,6 +25,8 @@ export class GameLink {
   private ready: Promise<void> | null = null;
   private nextId = 1;
   private pending = new Map<number, (m: ServerMessage) => void>();
+  /** Orders sent inside a decision window, by request id: their result comes later, and a refusal should say which order it was. */
+  private late = new Map<number, string>();
   private tickWaiters: { at: number; ok: () => void }[] = [];
   private windowWaiters: (() => void)[] = [];
   map: WireMap | null = null;
@@ -134,8 +136,10 @@ export class GameLink {
           if (p) {
             this.pending.delete(m.id);
             p(m);
-          } else if (m.t === 'result' && !m.ok) {
-            this.events.push({ text: `an earlier order was refused: ${m.reason}`, major: false });
+          } else if (m.t === 'result') {
+            const what = this.late.get(m.id);
+            this.late.delete(m.id);
+            if (!m.ok) this.events.push({ text: `an earlier order was refused${what ? ` (${what})` : ''}: ${m.reason}`, major: false });
           }
         }
         break;
@@ -208,11 +212,15 @@ export class GameLink {
   }
 
   /** Send one order. Waits briefly for the result; inside a decision window it is only queued. */
-  async command(command: Command): Promise<string> {
+  async command(command: Command, label?: string): Promise<string> {
     await this.ensure();
     const id = this.nextId++;
     const m = await this.request({ t: 'cmd', id, command }, this.windowOpen ? 150 : 1500);
-    if (!m) return 'queued (it applies when the game advances; refusals will be reported in the next situation)';
+    if (!m) {
+      this.late.set(id, label ?? describeCommand(command));
+      if (this.late.size > 200) this.late.delete(this.late.keys().next().value!);
+      return 'queued (it applies when the game advances; refusals will be reported in the next situation)';
+    }
     if (m.t === 'result') {
       if (m.ok) return 'ok';
       return `refused: ${m.reason}${m.retryInTicks ? ` (budget refills in ${(m.retryInTicks / TICK_RATE).toFixed(1)}s of game time)` : ''}`;
@@ -272,6 +280,8 @@ export function createMcpServer(link: GameLink): McpServer {
   /** Turn ids / group labels / "all" into unit ids. */
   const resolveUnits = (refs: (number | string)[] | number | string): number[] => {
     if (!Array.isArray(refs)) refs = [refs];
+    // "G1,G2 G3" or "12, 15": one string holding several references.
+    refs = refs.flatMap((r) => (typeof r === 'string' ? r.split(/[,\s]+/).filter(Boolean).map((x) => (/^\d+$/.test(x) ? Number(x) : x)) : [r]));
     const own = (link.lastObs?.units ?? [])
       .filter((u) => u.owner === link.seat && (link.role !== 'sub' || u.detachment === link.detachmentId))
       .map((u) => u.id);
@@ -336,7 +346,7 @@ export function createMcpServer(link: GameLink): McpServer {
       guard(async (a: Record<string, unknown>) => {
         await link.ensure();
         const { command, what } = build(a);
-        const r = await link.command(withWhy(command, a.why));
+        const r = await link.command(withWhy(command, a.why), `${name}: ${what}`);
         return r === 'ok' ? `ok: ${what}` : `${what} → ${r}`;
       }) as never,
     );
@@ -377,7 +387,7 @@ export function createMcpServer(link: GameLink): McpServer {
       return { command: { type: 'capture', unitIds: ids, pointId: resolvePoint(a.point as string) }, what: `${ids.length} units capturing ${String(a.point).toUpperCase()}` };
     },
   );
-  orderTool('stop', 'Stop units (they hold position and defend). Costs one order.', { units: unitsSchema }, (a) => {
+  orderTool('stop', 'Stop units where they are: they hold that spot and defend themselves. They do NOT move — to pull back or regroup somewhere, use move. Costs one order.', { units: unitsSchema }, (a) => {
     const ids = resolveUnits(a.units as (number | string)[]);
     return { command: { type: 'stop', unitIds: ids }, what: `${ids.length} units stopped` };
   });
@@ -472,7 +482,7 @@ export function createMcpServer(link: GameLink): McpServer {
       guard(async (a: { building_id: number; unit_type: UnitType; count?: number; why?: string }) => {
         const out: string[] = [];
         for (let i = 0; i < (a.count ?? 1); i++) {
-          const r = await link.command(withWhy({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type }, i === 0 ? a.why : undefined));
+          const r = await link.command(withWhy({ type: 'produce', buildingId: a.building_id, unitType: a.unit_type }, i === 0 ? a.why : undefined), `produce ${a.unit_type} at #${a.building_id}`);
           out.push(r);
           if (r !== 'ok' && !r.startsWith('queued')) break;
         }
@@ -517,7 +527,7 @@ export function createMcpServer(link: GameLink): McpServer {
           where = `${a.point.toUpperCase()} at (${tx},${ty})`;
         }
         if (tx === undefined || ty === undefined) return 'give point, or both x and y';
-        const r = await link.command(withWhy({ type: 'build', buildingType: a.type, tx, ty }, a.why));
+        const r = await link.command(withWhy({ type: 'build', buildingType: a.type, tx, ty }, a.why), `build ${a.type} in ${where}`);
         return r === 'ok' ? `ok: ${a.type} going up in ${where}` : `${a.type} in ${where} → ${r}`;
       }),
     );
@@ -617,4 +627,14 @@ export function createMcpServer(link: GameLink): McpServer {
   );
 
   return server;
+}
+
+/** Short text for an order, used when its refusal arrives after the decision window. */
+function describeCommand(c: Command): string {
+  const parts: string[] = [c.type];
+  for (const [k, v] of Object.entries(c)) {
+    if (k === 'type' || k === 'note' || v === undefined) continue;
+    parts.push(Array.isArray(v) ? `${v.length} ${k === 'unitIds' ? 'units' : k}` : `${k} ${String(v)}`);
+  }
+  return parts.join(' ');
 }

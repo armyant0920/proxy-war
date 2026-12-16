@@ -103,11 +103,15 @@ describe('MCP bridge', () => {
     const sit = await call('get_situation');
     expect(await call('capture', { units: 'all', point: 'A' })).not.toMatch(/error/i);
     expect(await call('stop', { units: 'G1' })).not.toMatch(/error/i);
+    expect(await call('stop', { units: 'G1, all' })).toMatch(/units stopped/);
     const hq = Number(/hq#(\d+) at/.exec(sit)?.[1]);
     const r = await call('produce', { building_id: hq, unit_type: 'rifleman', count: 2 });
     expect(r).toMatch(/^2\/2 rifleman ordered/);
-    await call('wait_for_event');
-    expect(srv.room.exportReplay().commands.filter(([, p, c]) => p === 0 && c.type === 'produce')).toHaveLength(2);
+    // An order the HQ cannot carry out is only refused once the game advances; the refusal says which order it was.
+    expect(await call('produce', { building_id: hq, unit_type: 'heavy' })).toMatch(/ordered/);
+    const next = await call('wait_for_event');
+    expect(next).toMatch(/refused \(produce heavy at #\d+\): CANNOT_PRODUCE/);
+    expect(srv.room.exportReplay().commands.filter(([, p, c]) => p === 0 && c.type === 'produce' && c.unitType === 'rifleman')).toHaveLength(2);
   }, 30_000);
 
   it('lead creates a detachment over MCP; a second MCP bridge commands it as a sub-agent', async () => {

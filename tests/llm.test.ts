@@ -100,7 +100,7 @@ describe('LLM providers', () => {
 describe('browser LLM commander (in-page room)', () => {
   it('plays decision windows through the MCP tools and the gateway', async () => {
     // Fake LLM: on a new window, capture with everything and report; after tool results, end the turn.
-    fakeFetch((body, n) => {
+    const calls0 = fakeFetch((body, n) => {
       const last = body.messages[body.messages.length - 1];
       const calls = last.role === 'tool'
         ? [{ id: `w${n}`, type: 'function', function: { name: 'wait_for_event', arguments: '{}' } }]
@@ -111,7 +111,7 @@ describe('browser LLM commander (in-page room)', () => {
       return { choices: [{ message: { content: `step ${n}`, tool_calls: calls } }], usage: { prompt_tokens: 5, completion_tokens: 1 } };
     });
     const room = new Room({ seats: [{ kind: 'bot', style: 'balanced' }, { kind: 'agent' }], seed: 9, tickMs: 0, window: 5, windowTimeoutMs: 60_000 });
-    const cmd = new Commander({ provider: 'openai', baseUrl: 'http://fake/v1', model: 'fake', apiKey: '' }, memoryConnector(room), 1, () => {});
+    const cmd = new Commander({ provider: 'openai', baseUrl: 'http://fake/v1', model: 'fake', apiKey: '', language: '繁體中文' }, memoryConnector(room), 1, () => {});
     void cmd.run();
     const t0 = Date.now();
     while (cmd.turns < 4 && Date.now() - t0 < 20_000 && cmd.status !== 'error') await new Promise((r) => setTimeout(r, 20));
@@ -120,11 +120,14 @@ describe('browser LLM commander (in-page room)', () => {
     room.stop();
     expect(status).not.toBe('error');
     expect(cmd.turns).toBeGreaterThanOrEqual(4);
-    expect(room.state.tick).toBeGreaterThanOrEqual(4 * 5 * 20 - 20); // windows of 5 s went by
+    expect(room.state.tick).toBeGreaterThanOrEqual((cmd.turns - 1) * 5 * 20 - 20); // windows of 5 s went by (turn 1 starts at 0:00)
     // Orders went through the gateway into the game: red units were told to capture.
     const applied = room.exportReplay().commands.filter(([, p, c]) => p === 1 && c.type === 'capture');
     expect(applied.length).toBeGreaterThanOrEqual(3);
     expect(cmd.log.some((e) => e.kind === 'tool' && e.text.startsWith('capture'))).toBe(true);
+    // The chosen language is asked for in the system prompt; each turn starts with a marked line in the log.
+    expect(calls0[0]!.body.messages[0].content).toMatch(/reports in 繁體中文/);
+    expect(cmd.log.filter((e) => e.kind === 'turn').map((e) => e.text).slice(0, 2)).toEqual([expect.stringMatching(/^第 1 輪・0:00$/), expect.stringMatching(/^第 2 輪・0:05$/)]);
   }, 30_000);
 });
 

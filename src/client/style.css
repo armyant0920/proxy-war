@@ -137,3 +137,4 @@ button:disabled { opacity: 0.4; cursor: default; }
 #contenteditor .ce-table { border-collapse: collapse; margin: 6px 0; }
 #contenteditor .ce-table th, #contenteditor .ce-table td { border: 1px solid #2c3326; padding: 3px 10px; text-align: left; }
 #contenteditor .ce-diff { background: #2a2614; color: #ffe08a; }
+#llmpanel .llm-turn { color: #8f957f; border-top: 1px solid #3c4634; margin-top: 6px; padding-top: 3px; font-size: 12px; }

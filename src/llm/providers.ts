@@ -19,6 +19,8 @@ export interface LlmConfig {
    * low/medium/high → reasoning_effort. `extra` is applied after and wins.
    */
   thinking?: 'off' | 'low' | 'medium' | 'high';
+  /** Language for the human-facing text the model writes (order reasons, reports), e.g. "繁體中文". Empty = not asked. A request, not a guarantee. */
+  language?: string;
   /** Per-request timeout (ms) and retries on network errors / 5xx / 429. */
   timeoutMs?: number;
   retries?: number;
