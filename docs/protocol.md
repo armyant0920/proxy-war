@@ -17,6 +17,8 @@
 
 所有 human／agent 座位都有人接上後才開始（`start`）。
 
+觀戰（v0.15 起）：`hello` 帶 `role: "spectator"`，從 `seat` 那一方的視角看（預設 0）。不佔座位、不能下令或 `observe`（觀察每 tick 推送），`welcome` 會帶 `spectator: true`。只有 `--debug` 的伺服器允許觀戰者用 `control`（暫停、速度、全圖）。
+
 ## 主代理、子代理與分隊
 
 - 一方的 AI 由一個**主代理**（agent 座位的那條連線）和最多 `模式代理上限 − 1` 個**子代理**組成；人類座位也可以有子代理（之後的委派介面用）。
@@ -48,7 +50,8 @@
 { "t": "ready" }                                                    // 決策窗口模式：這個代理決定完了
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
 { "t": "report", "text": "目前判斷與計畫…" }  // 代理：寫進己方的思考紀錄（不扣預算；最多 1000 字、每 2 秒遊戲時間一則）
-{ "t": "control", "action": "pause" }    // 只有 human：pause | resume | speed(value) | reveal | restart(value=seed) | export
+{ "t": "hello", "role": "spectator", "seat": 0 }                    // 觀戰（v0.15）
+{ "t": "control", "action": "pause" }    // 只有 human（--debug 時觀戰者也可以）：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
 
 據點建設（v0.9 起，取代 v0.8 的 `fortify`）：一律用 `build`，`buildingType` 是內容包裡可建造的建築 id（預設：`barracks`、`collector`、`tower`；v0.13 移除 `medic`）。建築中心要在己方據點 7 格內（`ZONE_RADIUS`），或主堡 9 格內（採集點不行）；每個據點一座採集點，第二座回 `COLLECTOR_EXISTS`。對範圍內還有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。

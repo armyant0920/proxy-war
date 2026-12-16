@@ -37,7 +37,7 @@ export interface RoomOptions {
 
 interface Client {
   seat: number;
-  role: 'human' | 'agent';
+  role: 'human' | 'agent' | 'spectator';
   /** Gateway controller id (= seat for human/lead, a new id for sub-agents); -1 before hello. */
   ctrl: number;
   sub: boolean;
@@ -121,7 +121,7 @@ export class Room {
 
   /** A seat is taken by its human or lead connection (sub-agents do not occupy seats). */
   private seatTaken(seat: number): boolean {
-    for (const c of this.clients.values()) if (c.seat === seat && !c.sub) return true;
+    for (const c of this.clients.values()) if (c.seat === seat && !c.sub && c.role !== 'spectator') return true;
     return false;
   }
 
@@ -146,8 +146,9 @@ export class Room {
       debug: this.debug,
       started: this.started,
       window: this.windowTicks / TICK_RATE,
+      ...(c.role === 'spectator' ? { spectator: true } : {}),
     });
-    if (c.role === 'human') this.pushObservation(conn, c);
+    if (c.role === 'human' || c.role === 'spectator') this.pushObservation(conn, c);
   }
 
   handle(conn: Conn, msg: ClientMessage): void {
@@ -159,6 +160,12 @@ export class Room {
     }
     switch (msg.t) {
       case 'hello': {
+        if (msg.role === 'spectator') {
+          const seat = typeof msg.seat === 'number' && msg.seat >= 0 && msg.seat < this.seats.length ? msg.seat : 0;
+          Object.assign(c, { seat, role: 'spectator', ctrl: seat, sub: false });
+          this.welcome(conn, c);
+          return;
+        }
         if (msg.role === 'agent' && msg.detachment !== undefined && msg.detachment !== null) {
           // Sub-agent: bind to an existing detachment of a side.
           const d = this.state.detachments.find((x) =>
@@ -196,6 +203,7 @@ export class Room {
       }
       case 'cmd': {
         if (c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'say hello first' });
+        if (c.role === 'spectator') return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'spectators cannot command' });
         if (!this.started) return conn.send({ t: 'result', id: msg.id, ok: false, reason: 'NOT_STARTED' });
         const r = this.gateway.submit(c.ctrl, msg.command);
         if (!r.ok) return conn.send({ t: 'result', id: msg.id, ok: false, reason: r.reason, retryInTicks: r.retryInTicks });
@@ -204,7 +212,7 @@ export class Room {
         return;
       }
       case 'observe': {
-        if (c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'say hello first' });
+        if (c.seat < 0 || c.role === 'spectator') return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: c.seat < 0 ? 'say hello first' : 'spectators get observations pushed' });
         const r = this.gateway.observe(c.ctrl);
         if (!r.ok) return conn.send({ t: 'result', id: msg.id, ok: false, reason: r.reason, retryInTicks: r.retryInTicks });
         conn.send({ t: 'obs', id: msg.id, obs: obsToWire(r.obs), paused: this.paused, speed: this.speed, reveal: false });
@@ -225,7 +233,8 @@ export class Room {
       }
       case 'control': {
         // Match controls are for human seats only (local play and debugging).
-        if (c.role !== 'human' || c.seat < 0 || c.sub) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
+        const may = (c.role === 'human' && !c.sub) || (c.role === 'spectator' && this.debug);
+        if (!may || c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
         if (msg.action === 'pause') this.paused = true;
         else if (msg.action === 'resume') this.paused = false;
         else if (msg.action === 'speed' && typeof msg.value === 'number') this.speed = Math.max(0.25, Math.min(8, msg.value));
@@ -352,7 +361,7 @@ export class Room {
   /** Humans get a fresh view every tick (agents must ask, and pay), plus their side's new log entries. */
   private broadcastObservations(): void {
     for (const [k, v] of this.clients) {
-      if (v.role !== 'human' || v.seat < 0) continue;
+      if ((v.role !== 'human' && v.role !== 'spectator') || v.seat < 0) continue;
       this.pushObservation(k, v);
       const n = this.gateway.notesFor(v.reveal && this.debug ? 'all' : v.seat, v.notesNext);
       v.notesNext = n.next;

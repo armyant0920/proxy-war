@@ -12,8 +12,10 @@ export type ClientMessage =
    * role agent without `detachment` = the side's lead (agent seats only).
    * role agent with `detachment` (id, or name together with `seat`) = a
    * sub-agent bound to that detachment (any seat, within the mode's agent limit).
+   * role spectator = watch from `seat`'s side (default 0); takes no seat, cannot
+   * command; match controls (pause, speed, reveal) only on --debug servers.
    */
-  | { t: 'hello'; role: 'human' | 'agent'; seat?: number; name?: string; detachment?: number | string }
+  | { t: 'hello'; role: 'human' | 'agent' | 'spectator'; seat?: number; name?: string; detachment?: number | string }
   | { t: 'cmd'; id: number; command: Command }
   | { t: 'observe'; id: number }
   /** Decision-window mode: this agent is done deciding for the current window. */
@@ -40,6 +42,8 @@ export type ServerMessage =
       started: boolean;
       /** Decision-window length in seconds of game time; 0 = real time. */
       window: number;
+      /** This connection only watches (from `seat`'s side). */
+      spectator?: boolean;
     }
   | { t: 'lobby'; waitingFor: number[] }
   | { t: 'start'; tick: number }

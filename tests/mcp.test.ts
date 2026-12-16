@@ -98,6 +98,18 @@ describe('MCP bridge', () => {
     expect(srv.room.state.tick).toBe(40);
   }, 30_000);
 
+  it('accepts a single unit reference, and produce inside a window says the units were ordered', async () => {
+    const { call, srv } = await setup({ window: 2, tickMs: 0 });
+    const sit = await call('get_situation');
+    expect(await call('capture', { units: 'all', point: 'A' })).not.toMatch(/error/i);
+    expect(await call('stop', { units: 'G1' })).not.toMatch(/error/i);
+    const hq = Number(/hq#(\d+) at/.exec(sit)?.[1]);
+    const r = await call('produce', { building_id: hq, unit_type: 'rifleman', count: 2 });
+    expect(r).toMatch(/^2\/2 rifleman ordered/);
+    await call('wait_for_event');
+    expect(srv.room.exportReplay().commands.filter(([, p, c]) => p === 0 && c.type === 'produce')).toHaveLength(2);
+  }, 30_000);
+
   it('lead creates a detachment over MCP; a second MCP bridge commands it as a sub-agent', async () => {
     const { call, srv } = await setup({ tickMs: 20 });
     await call('get_situation');

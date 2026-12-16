@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { BUILD } from '../bots/replay';
 import { findSpot, toward } from '../bots/placement';
 import type { ClientMessage, ServerMessage } from '../gateway/protocol';
+import { wsConnector, type Channel, type Connector } from '../net/channel';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
 import { STANCES, type HeroId, TICK_RATE, type Command, type Observation, type BuildingType, type Stance, type UnitType } from '../sim/index';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
@@ -19,7 +20,8 @@ type Obs = Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; 
 
 /** One agent connection to the game server, with promise-based helpers. */
 export class GameLink {
-  private ws: WebSocket | null = null;
+  private ch: Channel | null = null;
+  private readonly connector: Connector;
   private ready: Promise<void> | null = null;
   private nextId = 1;
   private pending = new Map<number, (m: ServerMessage) => void>();
@@ -41,52 +43,56 @@ export class GameLink {
   events: { text: string; major: boolean }[] = [];
 
   constructor(
-    readonly url: string,
+    /** A ws:// URL (Node: the `ws` package) or a connector, e.g. an in-memory link to a Room in the same page. */
+    target: string | Connector,
     readonly wantSeat?: number,
     readonly name = 'mcp-bridge',
     /** Join as a sub-agent of this detachment (name needs wantSeat, or an id). */
     readonly detachment?: string | number,
-  ) {}
+  ) {
+    this.connector = typeof target === 'string' ? wsConnector(target, WebSocket as never) : target;
+  }
 
   /** Connect (once) and wait for the seat to be assigned. */
   ensure(): Promise<void> {
     if (this.ready) return this.ready;
+    const where = this.connector.label ?? 'the game';
     this.ready = new Promise<void>((ok, fail) => {
-      const ws = new WebSocket(this.url);
-      this.ws = ws;
-      ws.on('error', (e) => {
-        this.ready = null;
-        fail(new Error(`cannot reach the game server at ${this.url} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
+      const ch = this.connector({
+        error: (e) => {
+          this.ready = null;
+          fail(new Error(`cannot reach the game server at ${where} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
+        },
+        close: () => {
+          this.ready = null;
+          this.ch = null;
+        },
+        open: () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment }),
+        message: (m) => {
+          if (m.t === 'welcome') ok();
+          if (m.t === 'error' && m.reason === 'NO_SEAT') fail(new Error(`the server has no free agent seat (${m.detail ?? ''})`));
+          if (m.t === 'error' && (m.reason === 'NO_DETACHMENT' || m.reason === 'DETACHMENT_TAKEN' || m.reason === 'AGENT_LIMIT')) {
+            ch.close();
+            fail(
+              new Error(
+                m.reason === 'NO_DETACHMENT'
+                  ? `detachment ${JSON.stringify(this.detachment)} does not exist yet — the side's lead must create it first. Try again later.`
+                  : m.reason === 'DETACHMENT_TAKEN'
+                    ? `another agent already commands detachment ${JSON.stringify(this.detachment)}`
+                    : 'this side already has the maximum number of agents for this mode',
+              ),
+            );
+          }
+          this.receive(m);
+        },
       });
-      ws.on('close', () => {
-        this.ready = null;
-        this.ws = null;
-      });
-      ws.on('open', () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment }));
-      ws.on('message', (d) => {
-        const m = JSON.parse(String(d)) as ServerMessage;
-        if (m.t === 'welcome') ok();
-        if (m.t === 'error' && m.reason === 'NO_SEAT') fail(new Error(`the server has no free agent seat (${m.detail ?? ''})`));
-        if (m.t === 'error' && (m.reason === 'NO_DETACHMENT' || m.reason === 'DETACHMENT_TAKEN' || m.reason === 'AGENT_LIMIT')) {
-          ws.close();
-          fail(
-            new Error(
-              m.reason === 'NO_DETACHMENT'
-                ? `detachment ${JSON.stringify(this.detachment)} does not exist yet — the side's lead must create it first. Try again later.`
-                : m.reason === 'DETACHMENT_TAKEN'
-                  ? `another agent already commands detachment ${JSON.stringify(this.detachment)}`
-                  : 'this side already has the maximum number of agents for this mode',
-            ),
-          );
-        }
-        this.receive(m);
-      });
+      this.ch = ch;
     });
     return this.ready;
   }
 
   private raw(m: ClientMessage): void {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+    this.ch?.send(m);
   }
 
   private receive(m: ServerMessage): void {
@@ -215,7 +221,7 @@ export class GameLink {
   }
 
   close(): void {
-    this.ws?.close();
+    this.ch?.close();
   }
 }
 
@@ -224,7 +230,7 @@ Loop: call get_rules once, then get_situation; order your units (move, attack_mo
 You can only command units of your detachment. Refer to them by id, group label from the last situation (e.g. "G1"), or "all".
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time. Write them in the language the user talks to you in.`;
 
-const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
+export const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
 Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop; hero: pick_hero, use_skill, choose_talent); then call wait_for_event and repeat until the game is over.
 Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …); a captured point pays only after you build a collector in its zone.
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
@@ -238,9 +244,10 @@ const whySchema = z
   .optional()
   .describe('Optional: one short sentence on why (goes to your side\'s decision log, never to the opponent)');
 
+const unitRef = z.union([z.number().int(), z.string()]);
+/** An array is the documented form; a single id/label/"all" is accepted too because models often send one. */
 const unitsSchema = z
-  .array(z.union([z.number().int(), z.string()]))
-  .min(1)
+  .union([z.array(unitRef).min(1), unitRef])
   .describe('Unit ids, group labels from the last situation (e.g. "G1"), or "all"');
 
 function withWhy(c: Command, why: unknown): Command {
@@ -263,7 +270,8 @@ export function createMcpServer(link: GameLink): McpServer {
     };
 
   /** Turn ids / group labels / "all" into unit ids. */
-  const resolveUnits = (refs: (number | string)[]): number[] => {
+  const resolveUnits = (refs: (number | string)[] | number | string): number[] => {
+    if (!Array.isArray(refs)) refs = [refs];
     const own = (link.lastObs?.units ?? [])
       .filter((u) => u.owner === link.seat && (link.role !== 'sub' || u.detachment === link.detachmentId))
       .map((u) => u.id);
@@ -380,7 +388,7 @@ export function createMcpServer(link: GameLink): McpServer {
       description: `Set how units act on their own between orders: ${STANCES.join(', ')} (see get_rules). Costs one order.`,
       inputSchema: { units: unitsSchema, stance: z.enum(STANCES as [Stance, ...Stance[]]), why: whySchema },
     },
-    guard(async (a: { units: (number | string)[]; stance: Stance; why?: string }) => {
+    guard(async (a: { units: (number | string)[] | number | string; stance: Stance; why?: string }) => {
       const ids = resolveUnits(a.units);
       const r = await link.command(withWhy({ type: 'setStance', unitIds: ids, stance: a.stance }, a.why));
       return r === 'ok' ? `ok: ${ids.length} units now ${a.stance}` : `stance → ${r}`;
@@ -411,7 +419,7 @@ export function createMcpServer(link: GameLink): McpServer {
           why: whySchema,
         },
       },
-      guard(async (a: { name: string; units: (number | string)[]; share: number; mission?: string; why?: string }) => {
+      guard(async (a: { name: string; units: (number | string)[] | number | string; share: number; mission?: string; why?: string }) => {
         const ids = resolveUnits(a.units);
         const r = await link.command(withWhy({ type: 'createDetachment', name: a.name, unitIds: ids, share: a.share, mission: a.mission }, a.why));
         return r === 'ok' ? `ok: detachment "${a.name}" with ${ids.length} units and ${a.share}% of the order budget` : `create_detachment → ${r}`;
@@ -434,7 +442,7 @@ export function createMcpServer(link: GameLink): McpServer {
         description: 'Move units into a detachment, or back under your own command with detachment "lead". Costs one order.',
         inputSchema: { units: unitsSchema, detachment: detRef, why: whySchema },
       },
-      guard(async (a: { units: (number | string)[]; detachment: string | number; why?: string }) => {
+      guard(async (a: { units: (number | string)[] | number | string; detachment: string | number; why?: string }) => {
         const ids = resolveUnits(a.units);
         const to = String(a.detachment).toLowerCase() === 'lead' ? null : resolveDetachment(a.detachment);
         const r = await link.command(withWhy({ type: 'assignUnits', unitIds: ids, detachmentId: to }, a.why));
@@ -468,9 +476,11 @@ export function createMcpServer(link: GameLink): McpServer {
           out.push(r);
           if (r !== 'ok' && !r.startsWith('queued')) break;
         }
-        const ok = out.filter((r) => r === 'ok').length;
-        const last = out[out.length - 1];
-        return `${ok}/${a.count ?? 1} ${a.unit_type} queued${last && last !== 'ok' ? ` (${last})` : ''}`;
+        // Inside a decision window an order is only sent (it applies when the game advances), not refused.
+        const sent = out.filter((r) => r === 'ok' || r.startsWith('queued')).length;
+        const refused = out.find((r) => r.startsWith('refused'));
+        const pending = out.some((r) => r.startsWith('queued'));
+        return `${sent}/${a.count ?? 1} ${a.unit_type} ${pending ? 'ordered (applies when the game advances; refusals will be reported in the next situation)' : 'queued'}${refused ? ` (${refused})` : ''}`;
       }),
     );
 
