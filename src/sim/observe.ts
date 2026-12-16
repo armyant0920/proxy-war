@@ -45,6 +45,8 @@ export interface ObsBuilding {
   queue?: UnitType[];
   produceProgress?: number; // 0..1 for queue[0]
   rally?: Vec | null;
+  /** Outposts: the point it stands on. */
+  pointId?: EntityId | null;
 }
 
 export interface ObsPoint {
@@ -54,6 +56,10 @@ export interface ObsPoint {
   owner: PlayerId | null;
   progressOwner: PlayerId | null;
   progress: number; // 0..1
+  /** An outpost stands on it (public, like the owner); its type and hp come with the building if you can see it. */
+  fortified: boolean;
+  /** True when it pays income to its owner (outpost complete). Public. */
+  paying: boolean;
 }
 
 export interface Observation {
@@ -109,6 +115,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
       maxHp: def.hp, visible: true, hp: b.hp, complete: b.complete,
       buildProgress: def.buildTime ? Math.min(1, b.built / def.buildTime) : 1,
     };
+    if (b.pointId !== null) o.pointId = b.pointId;
     if (b.owner === pid) {
       o.queue = [...b.queue];
       const head = b.queue[0];
@@ -145,6 +152,8 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     points: state.points.map((p) => ({
       id: p.id, x: p.x, y: p.y, owner: p.owner, progressOwner: p.progressOwner,
       progress: p.progress / CAPTURE.max,
+      fortified: p.outpostId !== null,
+      paying: p.outpostId !== null && state.buildings.some((b) => b.id === p.outpostId && b.hp > 0 && b.complete),
     })),
     detachments: state.detachments
       .filter((d) => d.owner === pid)

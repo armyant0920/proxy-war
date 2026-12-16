@@ -8,6 +8,7 @@ import {
   type ObsBuilding,
   type Observation,
   type ObsUnit,
+  type OutpostType,
   type UnitType,
   type Vec,
 } from '../sim/index';
@@ -29,6 +30,8 @@ export interface BotStyle {
   mix: UnitType[];
   /** Game seconds before building a barracks; Infinity = never. */
   barracksAt: number;
+  /** What it builds on the points it takes. */
+  outpost: OutpostType;
 }
 
 export const STYLES: Record<string, BotStyle> = {
@@ -39,6 +42,7 @@ export const STYLES: Record<string, BotStyle> = {
     captureTargets: 2,
     mix: ['rifleman', 'rifleman', 'assault'],
     barracksAt: 45,
+    outpost: 'tower',
   },
   rush: {
     name: '速攻',
@@ -47,6 +51,7 @@ export const STYLES: Record<string, BotStyle> = {
     captureTargets: 1,
     mix: ['assault', 'rifleman'],
     barracksAt: Infinity,
+    outpost: 'medic',
   },
 };
 
@@ -54,6 +59,11 @@ const MAX_BARRACKS = 3;
 const FLOAT_LIMIT = 500;
 /** Idle units this close to a point we do not own will take it, on top of planned captures. */
 const OPPORTUNISTIC_RANGE = 4;
+/** Idle units below this share of hp walk to a medic station of ours, if there is one. */
+const RETREAT_HP = 0.5;
+const RETREAT_MAX_DIST = 30;
+/** A point we cannot capture: an outpost stands on it and it is not ours. */
+const enemyFortified = (p: { owner: number | null; fortified: boolean }, me: number): boolean => p.fortified && p.owner !== me;
 
 const center = (b: { tx: number; ty: number; w: number; h: number }): Vec => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 });
 const d = (a: Vec, b: Vec): number => Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
@@ -76,10 +86,10 @@ export class ScriptedBot implements Controller {
     const me = obs.playerId;
     const mine = obs.units.filter((u) => u.owner === me);
     const army = mine.filter((u) => u.order?.type !== 'capture').length;
-    const points = obs.points.filter((p) => p.owner === me).length;
+    const points = obs.points.filter((p) => p.owner === me && p.paying).length;
     const seen = obs.units.filter((u) => u.owner !== me).length;
     const plan = army >= this.style.attackAt ? '兵力足夠，進攻中' : `集結中（${army}/${this.style.attackAt}）`;
-    return `（腳本，固定規則）兵力 ${mine.length}、據點 ${points}/${obs.points.length}、資源 ${Math.floor(obs.resources)}、視野內敵軍 ${seen}。${plan}。`;
+    return `（腳本，固定規則）兵力 ${mine.length}、有收入的據點 ${points}/${obs.points.length}、資源 ${Math.floor(obs.resources)}、視野內敵軍 ${seen}。${plan}。`;
   }
 
   constructor(readonly style: BotStyle = STYLES.balanced!) {
@@ -98,8 +108,21 @@ export class ScriptedBot implements Controller {
     const mapMid = { x: obs.map.width / 2, y: obs.map.height / 2 };
     const used = new Set<number>();
 
-    // 1. Production.
+    // 0. Outposts first: a captured point pays nothing until one stands on it.
     let resources = obs.resources;
+    const outpost = BUILDINGS[this.style.outpost];
+    let saveForOutpost = 0;
+    for (const p of obs.points) {
+      if (p.owner !== me || p.progress < 1 || p.fortified) continue;
+      if (resources < outpost.cost) {
+        saveForOutpost = outpost.cost; // hold production until it can be paid for
+        break;
+      }
+      cmds.push({ type: 'fortify', pointId: p.id, outpostType: this.style.outpost, note: `規則：據點佔下後立刻蓋${outpost.name}，蓋好才有收入` });
+      resources -= outpost.cost;
+    }
+
+    // 1. Production.
     let pop = obs.pop.used + obs.pop.queued;
     const barracks = obs.buildings.filter((b) => b.owner === me && b.type === 'barracks').length;
     // First barracks on the style's schedule; more whenever money piles up faster than one HQ can spend it.
@@ -107,9 +130,9 @@ export class ScriptedBot implements Controller {
       barracks < MAX_BARRACKS &&
       ((barracks === 0 && obs.tick >= this.style.barracksAt * TICK_RATE) ||
         (obs.resources >= FLOAT_LIMIT && obs.pop.used + obs.pop.queued < obs.pop.cap - 4));
-    const saveForBarracks = wantBarracks ? BUILDINGS.barracks.cost : 0;
+    const saveForBarracks = (wantBarracks ? BUILDINGS.barracks.cost : 0) + saveForOutpost;
     for (const b of myBuildings) {
-      if (!b.complete || (b.queue?.length ?? 0) >= 2) continue;
+      if (!b.complete || !BUILDINGS[b.type].produces.length || (b.queue?.length ?? 0) >= 2) continue;
       const t = this.nextUnit(b);
       const def = UNITS[t];
       if (resources - saveForBarracks < def.cost || pop + def.pop > obs.pop.cap) continue;
@@ -144,6 +167,7 @@ export class ScriptedBot implements Controller {
     // 4a. Opportunistic capture: idle units standing near a point we do not own take it.
     for (const p of obs.points) {
       if (p.owner === me && p.progress >= 1) continue;
+      if (enemyFortified(p, me)) continue;
       if (mine.some((u) => u.order?.type === 'capture' && u.order.pointId === p.id)) continue;
       if (enemies.some((e) => d(e, p) < 6)) continue;
       const near = mine
@@ -157,7 +181,7 @@ export class ScriptedBot implements Controller {
 
     // 4b. Planned capture: nearest points we do not fully own, a few at a time.
     const targets = obs.points
-      .filter((p) => p.owner !== me || p.progress < 1)
+      .filter((p) => (p.owner !== me || p.progress < 1) && !enemyFortified(p, me))
       .sort((a, b) => d(a, home) - d(b, home) || a.id - b.id);
     let active = 0;
     for (const p of targets) {
@@ -178,10 +202,31 @@ export class ScriptedBot implements Controller {
       active++;
     }
 
+    // 4c. Wounded idle units walk back to our nearest medic station and stay there until healed.
+    const medics = myBuildings.filter((b) => b.type === 'medic' && b.complete);
+    const resting = new Set<number>();
+    if (medics.length) {
+      const goTo = new Map<number, number[]>();
+      for (const u of mine) {
+        if (!isIdle(u) || used.has(u.id) || u.hp >= u.maxHp * RETREAT_HP) continue;
+        const m = [...medics].sort((a, b) => d(center(a), u) - d(center(b), u) || a.id - b.id)[0]!;
+        const dm = d(center(m), u);
+        if (dm > RETREAT_MAX_DIST) continue;
+        used.add(u.id); // resting or on the way: not part of the army
+        resting.add(u.id);
+        if (dm > 3) goTo.set(m.id, [...(goTo.get(m.id) ?? []), u.id]);
+      }
+      for (const [id, ids] of goTo) {
+        const m = medics.find((b) => b.id === id)!;
+        const c = center(m);
+        cmds.push({ type: 'move', unitIds: ids, x: c.x + 2, y: c.y, note: `規則：閒置且血量低於 ${RETREAT_HP * 100}% 的單位回醫療站休整` });
+      }
+    }
+
     // 5. Army: push out when big enough, otherwise gather at a staging point.
     const idle = mine.filter((u) => isIdle(u) && !used.has(u.id));
     if (!idle.length) return cmds;
-    const armySize = mine.filter((u) => u.order?.type !== 'capture').length;
+    const armySize = mine.filter((u) => u.order?.type !== 'capture' && !resting.has(u.id)).length;
     if (armySize >= this.style.attackAt) {
       const target = this.attackTarget(obs, idle);
       cmds.push({ type: 'attackMove', unitIds: idle.map((u) => u.id), x: target.x, y: target.y, note: `規則：兵力 ${armySize} ≥ ${this.style.attackAt}，進攻最近的敵方據點，沒有就打主堡` });

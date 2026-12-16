@@ -32,9 +32,19 @@ export function updateProduction(state: GameState): void {
   }
 }
 
+/** Points that pay: owned and with a finished outpost of ours standing on them. */
+export function payingPoints(state: GameState, pid: PlayerId): number {
+  let n = 0;
+  for (const p of state.points) {
+    if (p.owner !== pid || p.outpostId === null) continue;
+    const b = state.buildings.find((x) => x.id === p.outpostId);
+    if (b && b.hp > 0 && b.complete && b.owner === pid) n++;
+  }
+  return n;
+}
+
 export function incomePerSecond(state: GameState, pid: PlayerId): number {
-  const owned = state.points.filter((p) => p.owner === pid).length;
-  return ECONOMY.baseIncomePerSec + owned * ECONOMY.pointIncomePerSec;
+  return ECONOMY.baseIncomePerSec + payingPoints(state, pid) * ECONOMY.pointIncomePerSec;
 }
 
 export function updateIncome(state: GameState): void {
@@ -52,6 +62,17 @@ export function updateIncome(state: GameState): void {
  */
 export function updateCapture(state: GameState): void {
   for (const cp of state.points) {
+    // A point with an outpost cannot be taken: the outpost must be destroyed first.
+    // Capture orders on it (given before the outpost went up) end: those units
+    // go idle where they are and defend themselves (enemies attack the outpost).
+    if (cp.outpostId !== null) {
+      for (const u of state.units)
+        if (u.hp > 0 && u.order.type === 'capture' && u.order.pointId === cp.id) {
+          u.order = { type: 'idle' };
+          u.path = null;
+        }
+      continue;
+    }
     const present = new Set<PlayerId>();
     const capturers = new Map<PlayerId, Unit[]>();
     for (const u of state.units) {

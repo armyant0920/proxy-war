@@ -1,7 +1,7 @@
 import { applyCommand, createGame, hashState, step, type Command, type GameState, type QueuedCommand } from '../sim/index';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.7.0';
+export const BUILD = '0.8.0';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -30,6 +30,15 @@ export interface ReplayFile {
 
 export function makeReplay(state: GameState, commands: LoggedCommand[], extra: Partial<ReplayFile> = {}): ReplayFile {
   return { v: 1, game: 'proxy-war', build: BUILD, seed: state.seed, tick: state.tick, hash: hashState(state), commands, ...extra };
+}
+
+/**
+ * Rules change between minor versions (e.g. 0.8 added outposts and a bigger
+ * map), so a replay recorded on another major.minor will not play back the same.
+ */
+export function replayCompatible(r: { build?: string }): boolean {
+  const mm = (v: string) => v.split('.').slice(0, 2).join('.');
+  return typeof r.build === 'string' && mm(r.build) === mm(BUILD);
 }
 
 export function parseReplay(text: string): ReplayFile {

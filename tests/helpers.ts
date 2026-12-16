@@ -1,12 +1,12 @@
 import { createGame, step, type Command, type GameMap, type GameState } from '../src/sim/index';
 import { createUnit } from '../src/sim/entities';
-import type { UnitType } from '../src/sim/config';
+import { CAPTURE, type UnitType } from '../src/sim/config';
 
 /**
  * Open 40x20 test map. HQ 0 at the left, HQ 1 at the right, one capture
  * point in the middle. `walls` are tiles to block.
  */
-export function testMap(walls: [number, number][] = [], points = [{ x: 20.5, y: 10.5 }]): GameMap {
+export function testMap(walls: [number, number][] = [], points = [{ x: 20, y: 10 }]): GameMap {
   const width = 40;
   const height = 20;
   const terrain = new Uint8Array(width * height);
@@ -30,6 +30,13 @@ export function run(s: GameState, ticks: number, until?: () => boolean): void {
     step(s);
     if (until?.()) return;
   }
+}
+
+/** Give a point to a player outright (as if fully captured). */
+export function own(s: GameState, pid: number, cp: { owner: number | null; progressOwner: number | null; progress: number }): void {
+  cp.owner = pid;
+  cp.progressOwner = pid;
+  cp.progress = CAPTURE.max;
 }
 
 export function cmd(s: GameState, player: number, command: Command) {

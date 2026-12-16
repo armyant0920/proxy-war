@@ -15,7 +15,7 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   NOT_BUILDABLE: '無法建造',
   BLOCKED: '位置被擋住',
   UNEXPLORED: '不能蓋在未探索區域',
-  OUT_OF_RANGE: '必須蓋在主堡或己方據點附近',
+  OUT_OF_RANGE: '必須蓋在主堡或己方據點建築附近',
   ALREADY_OWNED: '這個據點已經是你的',
   BAD_STANCE: '沒有這種姿態',
   BAD_NAME: '分隊名稱不能空白',
@@ -23,6 +23,9 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   TOO_MANY_DETACHMENTS: '分隊數量已達這個模式的上限',
   SHARE_EXCEEDED: '分給分隊的預算加起來不能超過 100%',
   NO_DETACHMENT: '找不到這個分隊',
+  NOT_YOUR_POINT: '要先完全佔領這個據點才能建設',
+  ALREADY_FORTIFIED: '這個據點已經有建築了',
+  FORTIFIED: '敵方據點建築還在，要先打掉它',
 };
 
 const GATEWAY_TEXT: Record<string, string> = {
@@ -69,6 +72,7 @@ export const HELP_HTML = `
 <tr><td>A ＋ 左鍵</td><td>攻擊移動（沿路遇敵會交戰）</td></tr>
 <tr><td>S</td><td>停止</td></tr>
 <tr><td>B</td><td>建造兵營（左鍵放置，右鍵／Esc 取消）</td></tr>
+<tr><td>T / M</td><td>在己方據點蓋防禦塔／醫療站（游標會吸附到最近可建設的據點，左鍵確定）</td></tr>
 <tr><td>Q / W</td><td>選中建築時生產第 1 / 2 種單位</td></tr>
 <tr><td>Ctrl＋1~9 / 1~9</td><td>編隊 / 選取編隊</td></tr>
 <tr><td>方向鍵、滑鼠移到邊緣、中鍵拖曳</td><td>移動鏡頭</td></tr>
@@ -77,7 +81,7 @@ export const HELP_HTML = `
 <tr><td>P</td><td>暫停／繼續</td></tr>
 <tr><td>小地圖</td><td>左鍵移動鏡頭，右鍵下移動指令；按 A 後左鍵＝攻擊移動</td></tr>
 </table>
-<p>勝利條件：摧毀敵方主堡。用右鍵點據點中心下達佔領指令，單位會進圈停下佔領（圈內有敵人時進度凍結）；佔領後收入增加。</p>
+<p>勝利條件：摧毀敵方主堡。用右鍵點據點中心下達佔領指令，單位會進圈停下佔領（圈內有敵人時進度凍結）。佔領後要在據點上蓋<b>防禦塔</b>或<b>醫療站</b>，蓋好才有收入；敵方據點要先把建築打掉才能佔。重裝兵射程比防禦塔遠；醫療站只治療離開戰鬥 3 秒以上的單位。</p>
 <p>移動指令會無視敵人直接走過去；要邊走邊打請用攻擊移動。</p>
 <p class="dim">「匯出／重播…」：複製這一局（回報問題用），或貼上之前的對局從頭觀看；看完可接手繼續玩。</p>
 <p class="dim">上方「對手」切換敵方 bot 風格（穩健／速攻／無 AI）；「觀戰」讓我方也交給 bot。「切換操控方」可改操作另一方。</p>

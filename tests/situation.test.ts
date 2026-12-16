@@ -15,10 +15,31 @@ describe('situation briefing', () => {
     expect(groups.get('G1')).toEqual([a.id, b.id]);
     expect(groups.get('G2')).toEqual([c.id]);
     expect(text).toContain('rifleman×1 assault×1');
-    expect(text).toContain('A (20.5,10.5) neutral');
+    expect(text).toContain('A (20,10) neutral');
     expect(text).toMatch(/hq#\d+ at \(1,8\)/);
     expect(text).not.toContain(`${hidden.id}(`);
     expect(text).toContain('enemy start position');
+  });
+
+  it('shows outposts on points: ours paying, ours unfortified, the enemy\'s to destroy', () => {
+    const s = testGame([], [{ x: 10, y: 10 }, { x: 20, y: 10 }, { x: 30, y: 10 }]);
+    s.players[0]!.resources = 1000;
+    s.players[1]!.resources = 1000;
+    for (const [i, pid] of [[0, 0], [1, 0], [2, 1]] as const) {
+      const cp = s.points[i]!;
+      cp.owner = pid;
+      cp.progressOwner = pid;
+      cp.progress = 300;
+    }
+    cmd(s, 0, { type: 'fortify', pointId: s.points[0]!.id, outpostType: 'tower' });
+    cmd(s, 1, { type: 'fortify', pointId: s.points[2]!.id, outpostType: 'medic' });
+    run(s, 20 * 21);
+    const { text } = briefing(observe(s, 0));
+    expect(text).toMatch(/A \(10,10\) OURS \| tower#\d+ hp 1200\/1200, paying/);
+    expect(text).toMatch(/B \(20,10\) OURS \| NO OUTPOST/);
+    expect(text).toMatch(/C \(30,10\) ENEMY \| outpost, paying — destroy it before you can capture/);
+    expect(rulesText()).toMatch(/OUTPOSTS:/);
+    expect(asciiMap(observe(s, 0))).toContain('T');
   });
 
   it('clusters deterministically by proximity', () => {

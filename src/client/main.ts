@@ -7,6 +7,7 @@ import {
   UNITS,
   createGame,
   observe,
+  outpostFootprint,
   step,
   type BuildingType,
   type Command,
@@ -14,6 +15,8 @@ import {
   type GameState,
   type Observation,
   type ObsBuilding,
+  type ObsPoint,
+  type OutpostType,
   type UnitType,
   type Stance,
 } from '../sim/index';
@@ -28,6 +31,7 @@ import {
   applyTrailing,
   makeReplay,
   parseReplay,
+  replayCompatible,
   type LoggedCommand,
   type ReplayFile,
 } from '../bots/replay';
@@ -45,7 +49,7 @@ const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
 const opponentName = (o: Opponent): string => (o === 'lead' ? '主代理＋分隊' : o ? `${STYLES[o]!.name} bot` : '無 AI');
 
 
-type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType };
+type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType } | { kind: 'fortify'; type: OutpostType };
 
 document.getElementById('app')!.innerHTML = `
   <div id="topbar"></div>
@@ -367,7 +371,25 @@ class App {
   }
 
   // ---- build placement (client-side preview from observation only) ----
+  /** Our fully captured points with no outpost yet: where a fortify order can go. */
+  fortifiable(): ObsPoint[] {
+    return this.obs.points.filter((p) => p.owner === this.pid && p.progress >= 1 && !p.fortified);
+  }
+
+  /** Fortify mode: the ghost snaps to the nearest point we can fortify. */
+  fortifyTarget(): ObsPoint | null {
+    const w = this.camera.toWorld(this.mouse.x, this.mouse.y);
+    const pts = this.fortifiable().sort((a, b) => Math.hypot(a.x - w.x, a.y - w.y) - Math.hypot(b.x - w.x, b.y - w.y));
+    return pts[0] ?? null;
+  }
+
   ghost(): Ghost | null {
+    if (this.mode.kind === 'fortify') {
+      const p = this.fortifyTarget();
+      if (!p) return null;
+      const { tx, ty } = outpostFootprint(p);
+      return { type: this.mode.type, tx, ty, ok: this.obs.resources >= BUILDINGS[this.mode.type].cost, anchors: [] };
+    }
     if (this.mode.kind !== 'build') return null;
     const def = BUILDINGS[this.mode.type];
     const w = this.camera.toWorld(this.mouse.x, this.mouse.y);
@@ -375,7 +397,7 @@ class App {
     const ty = Math.round(w.y - def.h / 2);
     const anchors = [
       ...this.obs.buildings.filter((b) => b.owner === this.pid && b.type === 'hq').map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 })),
-      ...this.obs.points.filter((p) => p.owner === this.pid).map((p) => ({ x: p.x, y: p.y })),
+      ...this.obs.points.filter((p) => p.owner === this.pid && p.fortified).map((p) => ({ x: p.x, y: p.y })),
     ];
     return { type: this.mode.type, tx, ty, ok: this.placementOk(this.mode.type, tx, ty, anchors), anchors };
   }
@@ -410,6 +432,12 @@ class App {
         const g = this.ghost()!;
         this.send({ type: 'build', buildingType: g.type, tx: g.tx, ty: g.ty });
         if (!e.shiftKey) this.mode = { kind: 'normal' };
+        return;
+      }
+      if (this.mode.kind === 'fortify') {
+        const p = this.fortifyTarget();
+        if (p) this.send({ type: 'fortify', pointId: p.id, outpostType: this.mode.type });
+        if (!e.shiftKey) this.setMode({ kind: 'normal' });
         return;
       }
       if (this.mode.kind === 'attackMove') {
@@ -558,6 +586,12 @@ class App {
       case 'b':
         this.beginBuild('barracks');
         break;
+      case 't':
+        this.beginFortify('tower');
+        break;
+      case 'm':
+        this.beginFortify('medic');
+        break;
       case 'q':
       case 'w': {
         const b = this.selectedBuilding();
@@ -587,6 +621,18 @@ class App {
       return;
     }
     this.setMode({ kind: 'build', type });
+  }
+
+  beginFortify(type: OutpostType): void {
+    if (!this.fortifiable().length) {
+      this.toast('沒有可以建設的據點：要先完全佔領一個還沒有建築的據點');
+      return;
+    }
+    if (this.obs.resources < BUILDINGS[type].cost) {
+      this.toast(REASON_TEXT.NOT_ENOUGH_RESOURCES);
+      return;
+    }
+    this.setMode({ kind: 'fortify', type });
   }
 
   produce(buildingId: number, t: UnitType): void {
@@ -663,6 +709,10 @@ class App {
       file = parseReplay(text);
     } catch (e) {
       this.toast(e instanceof Error ? e.message : '重播格式錯誤');
+      return;
+    }
+    if (!replayCompatible(file)) {
+      this.toast(`這個重播是 ${file.build ?? '舊'} 版錄的，規則已經改了（目前 ${BUILD}），無法正確重現`);
       return;
     }
     this.start(file.seed);
@@ -839,7 +889,7 @@ class App {
       <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
       <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
-      <span class="stat">據點 <b>${o.points.filter((p) => p.owner === this.pid).length}</b>/${o.points.length}</span>`;
+      <span class="stat" title="有收入的據點（已蓋好據點建築）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（${n} 個還沒有收入）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     const controls = `
       <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}
@@ -910,7 +960,7 @@ class App {
           .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
           .join('')}</div>`
       : '';
-    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點增加收入，摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
+    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點後蓋防禦塔或醫療站（T／M）才有收入，摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
       <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
   }
 
@@ -938,6 +988,12 @@ class App {
     const bdef = BUILDINGS.barracks;
     parts.push(`<button data-action="build" data-t="barracks" class="${this.mode.kind === 'build' ? 'on' : ''}" ${o.resources >= bdef.cost ? '' : 'disabled'}>
       建造${bdef.name} <small>(B)</small><br><small>${bdef.cost} 資源・${bdef.buildTime / TICK_RATE} 秒</small></button>`);
+    const canFortify = this.fortifiable().length > 0;
+    for (const [t, key, what] of [['tower', 'T', '射程 6，重裝兵打得到它'], ['medic', 'M', '治療脫離戰鬥 3 秒的單位']] as const) {
+      const d = BUILDINGS[t];
+      parts.push(`<button data-action="fortify" data-t="${t}" title="${what}" class="${this.mode.kind === 'fortify' && this.mode.type === t ? 'on' : ''}" ${canFortify && o.resources >= d.cost ? '' : 'disabled'}>
+        據點蓋${d.name} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
+    }
     return parts.join('');
   }
 
@@ -1051,6 +1107,9 @@ class App {
       }
       case 'build':
         this.beginBuild(el.dataset.t as BuildingType);
+        break;
+      case 'fortify':
+        this.beginFortify(el.dataset.t as OutpostType);
         break;
     }
   }

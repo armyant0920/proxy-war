@@ -67,7 +67,7 @@ export class Renderer {
 
   addShots(events: ShotEvent[], obs: Observation, now: number): void {
     for (const e of events) {
-      const shooter = obs.units.find((u) => u.id === e.shooterId);
+      const shooter = obs.units.find((u) => u.id === e.shooterId) ?? obs.buildings.find((b) => b.id === e.shooterId);
       this.effects.push({
         kind: e.melee ? 'melee' : 'shot',
         x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2,
@@ -199,8 +199,19 @@ export class Renderer {
       ctx.font = `bold ${Math.max(10, 0.9 * z)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(b.type === 'hq' ? '主' : '兵', s.x + w / 2, s.y + h / 2 + 1);
+      ctx.fillText({ hq: '主', barracks: '兵', tower: '塔', medic: '醫' }[b.type], s.x + w / 2, s.y + h / 2 + 1);
       ctx.restore();
+      // Tower range / heal radius when selected (measured from the building's edge).
+      const reachR = BUILDINGS[b.type].attack?.range ?? BUILDINGS[b.type].heal?.radius;
+      if (reachR !== undefined && r.selection.has(b.id) && b.visible) {
+        ctx.save();
+        ctx.strokeStyle = BUILDINGS[b.type].attack ? 'rgba(255,120,90,0.55)' : 'rgba(141,255,122,0.5)';
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(s.x + w / 2, s.y + h / 2, (reachR + b.w / 2) * z, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (b.visible && b.hp !== undefined) {
         bar(ctx, s.x + 2, s.y - 6, w - 4, 4, b.hp / b.maxHp, col);
         if (b.complete === false && b.buildProgress !== undefined) {

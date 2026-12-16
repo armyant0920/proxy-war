@@ -41,6 +41,7 @@ export function hashState(state: GameState): string {
     num(u.stuckTicks);
     str(u.stance);
     num(u.detachment ?? -1);
+    num(u.lastCombat);
   }
   for (const b of state.buildings) {
     num(b.id);
@@ -52,11 +53,15 @@ export function hashState(state: GameState): string {
     num(b.built);
     num(b.produceProgress);
     str(b.queue.join(','));
+    num(b.pointId ?? -1);
+    num(b.cooldown);
+    num(b.targetId ?? -1);
   }
   for (const cp of state.points) {
     num(cp.owner ?? -1);
     num(cp.progressOwner ?? -1);
     num(cp.progress);
+    num(cp.outpostId ?? -1);
   }
   for (const d of state.detachments) {
     num(d.id);

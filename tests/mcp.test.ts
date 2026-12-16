@@ -37,7 +37,7 @@ describe('MCP bridge', () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
-        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules',
+        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'fortify', 'get_map', 'get_rules',
         'get_situation', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
@@ -53,12 +53,16 @@ describe('MCP bridge', () => {
     // A simple, scripted "commander": keep producing, take point A with the
     // first group, throw everything else at the enemy base.
     let captured = false;
-    for (let i = 0; i < 150 && !/GAME OVER/.test(text); i++) {
+    let fortified = false;
+    for (let i = 0; i < 600 && !/GAME OVER/.test(text); i++) {
       const hq = /hq#(\d+) at .*produces/.exec(text)?.[1];
       if (hq && !/queue: /.test(text)) await call('produce', { building_id: Number(hq), unit_type: 'rifleman', count: 2 });
       if (!captured) {
         expect(await call('capture', { units: ['G1'], point: 'A' })).toMatch(/^ok: \d+ units capturing A/);
         captured = true;
+      } else if (!fortified && /A \(\d+,\d+\) OURS \| NO OUTPOST/.test(text)) {
+        const r = await call('fortify', { point: 'A', type: 'tower' });
+        if (r.startsWith('ok')) fortified = true;
       } else {
         const target = /Known enemy buildings:\n\s+hq#\d+ at \(([\d.]+),([\d.]+)\)/.exec(text) ?? /enemy start position: \(([\d.]+),([\d.]+)\)/.exec(text);
         if (target) await call('attack_move', { units: ['all'], x: Number(target[1]) + 1, y: Number(target[2]) + 1 });
@@ -67,7 +71,8 @@ describe('MCP bridge', () => {
     }
     expect(text).toMatch(/GAME OVER/);
     expect(srv.room.state.over).toBe(true);
-  }, 120_000);
+    expect(fortified).toBe(true);
+  }, 180_000);
 
   it('reports bad references and refused orders clearly', async () => {
     const { call } = await setup({});

@@ -3,7 +3,7 @@
  *   npm run replay -- path/to/replay.json [tick]
  */
 import { readFileSync } from 'node:fs';
-import { parseReplay, runReplay } from '../src/bots/replay';
+import { BUILD, parseReplay, replayCompatible, runReplay } from '../src/bots/replay';
 import { hashState, TICK_RATE, UNITS } from '../src/sim/index';
 
 const [file, tickArg] = process.argv.slice(2);
@@ -16,6 +16,7 @@ const until = tickArg ? Number(tickArg) : r.tick;
 const s = runReplay(r, until);
 const hash = hashState(s);
 const mm = (t: number) => `${Math.floor(t / TICK_RATE / 60)}:${String(Math.floor(t / TICK_RATE) % 60).padStart(2, '0')}`;
+if (!replayCompatible(r)) console.log(`warning: recorded with build ${r.build}, this is ${BUILD}; rules differ, the result will not match`);
 console.log(`seed ${r.seed}  build ${r.build}  ${mm(s.tick)} (tick ${s.tick})  commands ${r.commands.length}`);
 if (until === r.tick) console.log(hash === r.hash ? `hash ${hash} ✓ matches the recording` : `hash ${hash} ✗ recording says ${r.hash}`);
 for (const p of s.players) {

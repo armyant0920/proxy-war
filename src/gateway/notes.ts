@@ -36,6 +36,10 @@ export function describeCommand(c: Command, state?: GameState): string {
       return `生產 ${UNITS[c.unitType]?.name ?? c.unitType}`;
     case 'cancelProduce':
       return '取消生產';
+    case 'fortify': {
+      const i = state ? state.points.findIndex((p) => p.id === c.pointId) : -1;
+      return `在據點 ${i >= 0 ? String.fromCharCode(65 + i) : `#${c.pointId}`} 建造${BUILDINGS[c.outpostType]?.name ?? c.outpostType}`;
+    }
     case 'build':
       return `建造 ${BUILDINGS[c.buildingType]?.name ?? c.buildingType} ${at(c.tx, c.ty)}`;
     case 'setRally':

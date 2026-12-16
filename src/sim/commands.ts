@@ -5,9 +5,11 @@ import {
   DETACHMENT,
   ECONOMY,
   MODES,
+  OUTPOST_TYPES,
   STANCES,
   UNITS,
   type BuildingType,
+  type OutpostType,
   type Stance,
   type UnitType,
 } from './config';
@@ -31,6 +33,8 @@ export type CommandBody =
   | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
   | { type: 'cancelProduce'; buildingId: EntityId }
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
+  /** Raise an outpost (tower or medic) on a point you own; the point pays income once it is complete. */
+  | { type: 'fortify'; pointId: EntityId; outpostType: OutpostType }
   | { type: 'setRally'; buildingId: EntityId; x: number; y: number }
   | { type: 'setStance'; unitIds: EntityId[]; stance: Stance }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
@@ -68,7 +72,10 @@ export type RejectReason =
   | 'NAME_TAKEN'
   | 'TOO_MANY_DETACHMENTS'
   | 'SHARE_EXCEEDED'
-  | 'NO_DETACHMENT';
+  | 'NO_DETACHMENT'
+  | 'NOT_YOUR_POINT'
+  | 'ALREADY_FORTIFIED'
+  | 'FORTIFIED';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
 
@@ -167,6 +174,8 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const cp = state.points.find((p) => p.id === cmd.pointId);
       if (!cp) return reject('TARGET_INVALID');
       if (cp.owner === pid && cp.progressOwner === pid && cp.progress >= CAPTURE.max) return reject('ALREADY_OWNED');
+      // An enemy outpost must be destroyed first (the point then turns neutral).
+      if (cp.outpostId !== null) return reject('FORTIFIED');
       const spots = formation(state, units, cp.x, cp.y, CAPTURE.radius - 0.6);
       units.forEach((u, i) => {
         const s = spots[i]!;
@@ -218,6 +227,22 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!r.ok) return r;
       player.resources -= def.cost;
       createBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty, false);
+      return { ok: true };
+    }
+    case 'fortify': {
+      const cp = state.points.find((p) => p.id === cmd.pointId);
+      if (!cp) return reject('TARGET_INVALID');
+      if (!OUTPOST_TYPES.includes(cmd.outpostType)) return reject('NOT_BUILDABLE');
+      if (cp.outpostId !== null) return reject('ALREADY_FORTIFIED');
+      if (cp.owner !== pid || cp.progressOwner !== pid || cp.progress < CAPTURE.max) return reject('NOT_YOUR_POINT');
+      const def = BUILDINGS[cmd.outpostType];
+      if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
+      const { tx, ty } = outpostFootprint(cp);
+      if (!footprintFree(state, tx, ty, def.w, def.h)) return reject('BLOCKED');
+      player.resources -= def.cost;
+      const b = createBuilding(state, pid, cmd.outpostType, tx, ty, false);
+      b.pointId = cp.id;
+      cp.outpostId = b.id;
       return { ok: true };
     }
     case 'setStance': {
@@ -285,9 +310,14 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
   }
 }
 
+/** Top-left tile of the 2x2 outpost standing on a point's center. */
+export function outpostFootprint(cp: { x: number; y: number }): { tx: number; ty: number } {
+  return { tx: Math.floor(cp.x) - 1, ty: Math.floor(cp.y) - 1 };
+}
+
 /**
  * Placement rules (also used by the client to draw the placement ghost):
- * on the map, free footprint, fully explored, and near an own HQ or owned point.
+ * on the map, free footprint, fully explored, and near an own HQ or one of our outposts.
  */
 export function canPlaceBuilding(
   state: GameState,
@@ -305,7 +335,8 @@ export function canPlaceBuilding(
   const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
   const anchors = [
     ...state.buildings.filter((b) => b.owner === pid && b.hp > 0 && b.type === 'hq').map(buildingCenter),
-    ...state.points.filter((p) => p.owner === pid),
+    // Only points with an outpost of ours count: a point that is merely claimed does nothing.
+    ...state.points.filter((p) => p.owner === pid && p.outpostId !== null),
   ];
   if (!anchors.some((a) => dist(a.x, a.y, c.x, c.y) <= BUILD_RADIUS)) return reject('OUT_OF_RANGE');
   return { ok: true };

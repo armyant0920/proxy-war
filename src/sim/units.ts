@@ -196,6 +196,8 @@ export function updateUnits(state: GameState): void {
         if (u.cooldown === 0) {
           target.hp -= def.damage;
           u.cooldown = def.cooldown;
+          u.lastCombat = state.tick;
+          if (!('tx' in target)) target.lastCombat = state.tick;
           const aim = aimPoint(u, target);
           state.events.push({
             shooterId: u.id,
