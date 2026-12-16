@@ -49,7 +49,9 @@ export function createGame(opts: GameOptions): GameState {
     const p = spawnPointFor(state, hq, toward);
     START_UNITS.forEach((t, i) => {
       // Spread across the HQ's front, each on a spot the body fits.
-      const spot = nearestFreeSpot(state, p.x, p.y + (i - 1));
+      // The second player's line is created in mirrored order, so unit k of
+      // one side is the mirror image of unit k of the other.
+      const spot = nearestFreeSpot(state, p.x, p.y + (pid === 1 ? 1 - i : i - 1));
       createUnit(state, pid, t, spot?.x ?? p.x, spot?.y ?? p.y);
     });
   });

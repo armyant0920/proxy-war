@@ -60,7 +60,7 @@ describe('MCP bridge', () => {
       if (!captured) {
         expect(await call('capture', { units: ['G1'], point: 'A' })).toMatch(/^ok: \d+ units capturing A/);
         captured = true;
-      } else if (!fortified && /A \(\d+,\d+\) OURS \| EMPTY ZONE/.test(text)) {
+      } else if (!fortified && /A \([\d.]+,[\d.]+\) OURS \| EMPTY ZONE/.test(text)) {
         const r = await call('build', { type: 'collector', point: 'A' });
         if (r.startsWith('ok')) fortified = true;
       } else {

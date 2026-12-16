@@ -58,7 +58,7 @@
 ## 伺服器 → 客戶端
 
 ```jsonc
-{ "t": "welcome", "seat": 1, "kind": "agent", "role": "lead", "detachment": null, "mode": "standard", "seed": 7, "map": { "width": 96, "height": 64, "terrain": "<base64>", "starts": [...] },
+{ "t": "welcome", "seat": 1, "kind": "agent", "role": "lead", "detachment": null, "mode": "standard", "seed": 7, "map": { "width": 95, "height": 63, "terrain": "<base64>", "starts": [...] },
   "seats": [...], "budget": {...}, "debug": false, "started": false, "window": 0 }   // window: 決策窗口秒數，0＝即時
 { "t": "lobby", "waitingFor": [0] }
 { "t": "start", "tick": 0 }

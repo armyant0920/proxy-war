@@ -92,9 +92,14 @@ function clampY(state: GameState, y: number): number {
   return Math.max(0.5, Math.min(state.map.height - 0.5, y));
 }
 
-/** Spread a group around a target so units do not fight over one spot. */
+/**
+ * Spread a group around a target so units do not fight over one spot. The
+ * grid is laid out as seen from the player's own side (rotated for the second
+ * player), so mirrored orders give mirrored spots.
+ */
 function formation(
   state: GameState,
+  pid: PlayerId,
   units: Unit[],
   x: number,
   y: number,
@@ -102,14 +107,14 @@ function formation(
 ): { x: number; y: number }[] {
   const n = units.length;
   const cols = Math.ceil(Math.sqrt(n));
-  const spacing = 0.9;
+  const spacing = pid === 1 ? -0.9 : 0.9;
   return units.map((_, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
     let ox = (col - (cols - 1) / 2) * spacing;
     let oy = (row - (Math.ceil(n / cols) - 1) / 2) * spacing;
     const d = Math.sqrt(ox * ox + oy * oy);
-    if (d > maxRadius) {
+    if (d > maxRadius && d > 0) {
       ox = (ox / d) * maxRadius;
       oy = (oy / d) * maxRadius;
     }
@@ -142,7 +147,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!isNum(cmd.x) || !isNum(cmd.y)) return reject('BAD_ARGS');
       const units = ownUnits(state, pid, cmd.unitIds);
       if (!units.length) return reject('NO_UNITS');
-      const spots = formation(state, units, clampX(state, cmd.x), clampY(state, cmd.y));
+      const spots = formation(state, pid, units, clampX(state, cmd.x), clampY(state, cmd.y));
       units.forEach((u, i) => {
         const s = spots[i]!;
         u.order = { type: cmd.type, x: s.x, y: s.y };
@@ -173,7 +178,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (cp.owner === pid && cp.progressOwner === pid && cp.progress >= CAPTURE.max) return reject('ALREADY_OWNED');
       // Every enemy building in the zone must be destroyed first (the point then turns neutral).
       if (cp.owner !== null && cp.owner !== pid && zoneBuildings(state, cp.id, cp.owner).length) return reject('FORTIFIED');
-      const spots = formation(state, units, cp.x, cp.y, CAPTURE.radius - 0.6);
+      const spots = formation(state, pid, units, cp.x, cp.y, CAPTURE.radius - 0.6);
       units.forEach((u, i) => {
         const s = spots[i]!;
         u.order = { type: 'capture', pointId: cp.id, x: s.x, y: s.y };

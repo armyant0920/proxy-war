@@ -82,7 +82,7 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
   const r = def.radius * 0.9;
   const needPath = !u.path || !u.pathGoal || dist(u.pathGoal.x, u.pathGoal.y, goal.x, goal.y) > 1;
   if (needPath && u.repathCooldown === 0) {
-    u.path = findPath(state, u, goal, def.radius);
+    u.path = findPath(state, u, goal, def.radius, u.owner === 1);
     u.pathIndex = 0;
     u.pathGoal = { x: goal.x, y: goal.y };
     u.repathCooldown = REPATH_COOLDOWN;
@@ -113,7 +113,7 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
     // Re-path around it, keeping the progress counters so a goal the body
     // cannot reach still ends in "arrived" instead of trying forever.
     if (u.repathCooldown === 0) {
-      const p = findPath(state, u, goal, def.radius);
+      const p = findPath(state, u, goal, def.radius, u.owner === 1);
       if (p) {
         u.path = p;
         u.pathIndex = 0;
@@ -129,6 +129,22 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
       u.path = null;
       u.pathGoal = null;
       return true;
+    }
+    // Spend what is left of this tick's step on the next leg, so arriving at a
+    // waypoint costs no time. Without this, floating-point rounding decided
+    // whether a unit lost a whole tick at a corner, and mirrored units (same
+    // move, different absolute coordinates) drifted apart.
+    const left = step - d;
+    const next = u.path[u.pathIndex]!;
+    const dn = dist(u.x, u.y, next.x, next.y);
+    if (left > 0 && dn > 0) {
+      const k = Math.min(1, left / dn);
+      const cx = u.x + (next.x - u.x) * k;
+      const cy = u.y + (next.y - u.y) * k;
+      if (canOccupy(state, u.x, u.y, cx, cy, r)) {
+        u.x = cx;
+        u.y = cy;
+      }
     }
   }
   // Progress check against the end of the path: crowds and corners must not
@@ -154,8 +170,14 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
   return false;
 }
 
-/** Targeting, movement and attacks for every unit, in id order. */
+/**
+ * Targeting, movement and attacks for every unit, in id order. Damage lands at
+ * the end of the tick, so every unit that fires this tick fires, even one
+ * killed by a unit processed before it: who gets the lower id (the first player
+ * on ties) must not decide an even fight.
+ */
 export function updateUnits(state: GameState): void {
+  const hits: { target: { hp: number }; damage: number }[] = [];
   for (const u of state.units) {
     if (u.hp <= 0) continue;
     const def = UNITS[u.type];
@@ -194,7 +216,7 @@ export function updateUnits(state: GameState): void {
         u.path = null;
         u.pathGoal = null;
         if (u.cooldown === 0) {
-          target.hp -= 'tx' in target ? def.damage * (def.vsBuildings ?? 1) : def.damage;
+          hits.push({ target, damage: 'tx' in target ? def.damage * (def.vsBuildings ?? 1) : def.damage });
           u.cooldown = def.cooldown;
           u.lastCombat = state.tick;
           if (!('tx' in target)) target.lastCombat = state.tick;
@@ -242,6 +264,7 @@ export function updateUnits(state: GameState): void {
       }
     }
   }
+  for (const h of hits) h.target.hp -= h.damage;
 }
 
 /** Push overlapping units apart a little each tick. */

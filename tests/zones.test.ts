@@ -151,13 +151,15 @@ describe('medic station', () => {
 });
 
 describe('map', () => {
-  it('is 96x64 with 9 point-symmetric points, each with open ground around it', () => {
+  it('is 95x63 (odd: the center is a tile) with 9 point-symmetric points on tile centers, each with open ground around it', () => {
     const m = generateMap(11);
-    expect([m.width, m.height]).toEqual([96, 64]);
+    expect([m.width, m.height]).toEqual([95, 63]);
     expect(m.points.length).toBe(9);
     for (const p of m.points) {
       const q = mirror(m, p);
       expect(m.points.some((r) => r.x === q.x && r.y === q.y)).toBe(true);
+      expect(p.x % 1).toBe(0.5);
+      expect(p.y % 1).toBe(0.5);
       for (let y = Math.floor(p.y) - 2; y < Math.floor(p.y) + 2; y++)
         for (let x = Math.floor(p.x) - 2; x < Math.floor(p.x) + 2; x++) expect(m.terrain[y * m.width + x]).toBe(0);
     }

@@ -1,5 +1,5 @@
 import { lineWalkable } from './geometry';
-import { bodyFits, nearestWalkable, tileWalkable } from './map';
+import { bodyFits, nearestTile, nearestWalkable, tileWalkable } from './map';
 import type { GameState, Vec } from './types';
 
 const SQRT2 = Math.SQRT2;
@@ -7,19 +7,31 @@ const DIRS: readonly [number, number, number][] = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
   [1, 1, SQRT2], [1, -1, SQRT2], [-1, 1, SQRT2], [-1, -1, SQRT2],
 ];
+/** The same directions as seen from the other side of a point-symmetric map. */
+const DIRS_MIRRORED: readonly [number, number, number][] = DIRS.map(([dx, dy, c]) => [-dx, -dy, c]);
 
-/** Min-heap keyed by (f, h, index) for deterministic ordering. */
+type Node = { i: number; f: number; h: number; dev: number };
+
+/**
+ * Min-heap keyed by (f, h, dev, index). `dev` (distance from the straight
+ * start-goal line) breaks the many exact ties of a grid in favour of the
+ * straightest path. Unlike the tile index it does not depend on which way the
+ * map is oriented, so two mirrored units get mirrored paths (fair sides).
+ */
 class Heap {
-  private items: { i: number; f: number; h: number }[] = [];
+  private items: Node[] = [];
+  /** Last resort tie-break by tile index; reversed for the mirrored side. */
+  constructor(private readonly flip: boolean) {}
   get size(): number {
     return this.items.length;
   }
-  private less(a: { i: number; f: number; h: number }, b: { i: number; f: number; h: number }): boolean {
+  private less(a: Node, b: Node): boolean {
     if (a.f !== b.f) return a.f < b.f;
     if (a.h !== b.h) return a.h < b.h;
-    return a.i < b.i;
+    if (a.dev !== b.dev) return a.dev < b.dev;
+    return this.flip ? a.i > b.i : a.i < b.i;
   }
-  push(item: { i: number; f: number; h: number }): void {
+  push(item: Node): void {
     const a = this.items;
     a.push(item);
     let k = a.length - 1;
@@ -30,7 +42,7 @@ class Heap {
       k = p;
     }
   }
-  pop(): { i: number; f: number; h: number } {
+  pop(): Node {
     const a = this.items;
     const top = a[0]!;
     const last = a.pop()!;
@@ -64,7 +76,7 @@ function octile(ax: number, ay: number, bx: number, by: number): number {
  * line-of-sight, or null when unreachable. If the goal tile is blocked, the
  * nearest walkable tile is used instead.
  */
-export function findPath(state: GameState, from: Vec, to: Vec, radius: number): Vec[] | null {
+export function findPath(state: GameState, from: Vec, to: Vec, radius: number, mirrored = false): Vec[] | null {
   const { width, height } = state.map;
   let goal = nearestWalkable(state, to.x, to.y);
   if (!goal) return null;
@@ -73,10 +85,14 @@ export function findPath(state: GameState, from: Vec, to: Vec, radius: number): 
   if (!bodyFits(state, goal.x, goal.y, radius)) goal = { x: Math.floor(goal.x) + 0.5, y: Math.floor(goal.y) + 0.5 };
   if (lineWalkable(state, from.x, from.y, goal.x, goal.y, radius)) return [goal];
 
-  const sx = Math.floor(from.x);
-  const sy = Math.floor(from.y);
-  const gx = Math.floor(goal.x);
-  const gy = Math.floor(goal.y);
+  // Start and goal tiles: the tile under the position, or for a position on a
+  // tile edge the touching tile nearest the map center (mirror-consistent).
+  const st = nearestTile(state, from.x, from.y, () => true)!;
+  const gt = nearestTile(state, goal.x, goal.y, (x, y) => tileWalkable(state, x, y))!;
+  const sx = st.tx;
+  const sy = st.ty;
+  const gx = gt.tx;
+  const gy = gt.ty;
   const n = width * height;
   const g = new Float64Array(n).fill(Infinity);
   const came = new Int32Array(n).fill(-1);
@@ -84,8 +100,13 @@ export function findPath(state: GameState, from: Vec, to: Vec, radius: number): 
   const start = sy * width + sx;
   const goalI = gy * width + gx;
   g[start] = 0;
-  const open = new Heap();
-  open.push({ i: start, f: octile(sx, sy, gx, gy), h: octile(sx, sy, gx, gy) });
+  // `mirrored` (the second player) resolves the remaining exact ties the way
+  // the first player would on the rotated map, so both sides path alike.
+  const open = new Heap(mirrored);
+  const dirs = mirrored ? DIRS_MIRRORED : DIRS;
+  // Twice the area of the triangle (start, goal, tile): proportional to its distance from the line.
+  const dev = (x: number, y: number) => Math.abs((x - sx) * (gy - sy) - (y - sy) * (gx - sx));
+  open.push({ i: start, f: octile(sx, sy, gx, gy), h: octile(sx, sy, gx, gy), dev: 0 });
 
   let found = false;
   while (open.size) {
@@ -98,7 +119,7 @@ export function findPath(state: GameState, from: Vec, to: Vec, radius: number): 
     }
     const x = i % width;
     const y = (i - x) / width;
-    for (const [dx, dy, cost] of DIRS) {
+    for (const [dx, dy, cost] of dirs) {
       const nx = x + dx;
       const ny = y + dy;
       if (!tileWalkable(state, nx, ny)) continue;
@@ -110,7 +131,7 @@ export function findPath(state: GameState, from: Vec, to: Vec, radius: number): 
         g[j] = ng;
         came[j] = i;
         const h = octile(nx, ny, gx, gy);
-        open.push({ i: j, f: ng + h, h });
+        open.push({ i: j, f: ng + h, h, dev: dev(nx, ny) });
       }
     }
   }

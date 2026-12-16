@@ -14,7 +14,8 @@
 3. **所有控制都走指令（`Command`）。** 人類 UI、腳本 bot、LLM 代理都只能送指令，由 `applyCommand` 驗證。沒有任何捷徑可以直接改狀態。
 4. **客戶端只能看 `observe(state, playerId)` 的結果。** 不准讀原始 `GameState` 來畫畫面（除錯模式的「全圖」開關例外，且必須明確標示）。這條規則是之後伺服器權威與防作弊的基礎。
 5. 數值（單位、建築、經濟、預算）集中在 `src/sim/config.ts`，不要散落在邏輯裡。
-6. **代理只能經過 `Gateway`**（`src/gateway/gateway.ts`）：觀察與指令都要扣預算。伺服器內建 bot 也一樣。協定變更要同步更新 `docs/protocol.md`。
+6. **雙方公平**：地圖是點對稱的，模擬和 bot 裡任何「平手時選哪一個」的規則都不能依賴絕對方向或 id 先後（例如依 y、x 排序、整數座標落在格線上再取 floor）。需要時用「離地圖中心近」或對第二位玩家反轉。改動移動、尋路、戰鬥、地圖生成後，`tests/symmetry.test.ts` 必須通過。
+7. **代理只能經過 `Gateway`**（`src/gateway/gateway.ts`）：觀察與指令都要扣預算。伺服器內建 bot 也一樣。協定變更要同步更新 `docs/protocol.md`。
 
 ## 工作流程
 
