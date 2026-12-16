@@ -1,5 +1,7 @@
 import type { ObsBuilding, Observation, ObsUnit } from '../sim/index';
-import { UNITS } from '../sim/index';
+import {
+  unitDef,
+} from '../sim/index';
 
 export const PLAYER_COLORS = ['#4da3ff', '#ff6b57', '#ffd34d', '#7cdb6b'];
 export const PLAYER_NAMES = ['藍軍', '紅軍', '黃軍', '綠軍'];
@@ -56,7 +58,7 @@ export function pickEntity(
   let best: ObsUnit | undefined;
   let bestD = Infinity;
   for (const u of obs.units) {
-    const r = UNITS[u.type].radius + 0.25;
+    const r = unitDef(obs, u.type).radius + 0.25;
     const d = Math.hypot(u.x - wx, u.y - wy);
     if (d <= r && d < bestD) {
       best = u;

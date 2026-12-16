@@ -1,6 +1,7 @@
 import { createGame, step, type Command, type GameMap, type GameState } from '../src/sim/index';
 import { createUnit } from '../src/sim/entities';
-import { CAPTURE, type UnitType } from '../src/sim/config';
+import { type UnitType } from '../src/sim/config';
+import { CAPTURE } from './defaults';
 
 /**
  * Open 40x20 test map. HQ 0 at the left, HQ 1 at the right, one capture

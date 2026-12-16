@@ -1,14 +1,11 @@
 import './style.css';
 import {
-  BUILDINGS,
-  BUILD_RADIUS,
-  ZONE_RADIUS,
+  unitDef,
+  buildingDef,
+  skillDef,
+  heroDef,
   TICK_RATE,
   UNEXPLORED,
-  UNITS,
-  HEROES,
-  SKILLS,
-  TALENTS,
   createGame,
   observe,
   step,
@@ -20,6 +17,7 @@ import {
   type ObsBuilding,
   type ObsPoint,
   type UnitType,
+  type Content,
   type HeroId,
   type Stance,
 } from '../sim/index';
@@ -34,6 +32,7 @@ import {
   applyTrailing,
   makeReplay,
   parseReplay,
+  replayContent,
   replayCompatible,
   type LoggedCommand,
   type ReplayFile,
@@ -139,9 +138,9 @@ class App {
   lastGroupKey = { t: 0, n: -1 };
   helpShown = false;
 
-  start(seed: number): void {
+  start(seed: number, content?: Content): void {
     this.seed = seed;
-    this.state = createGame({ seed });
+    this.state = createGame({ seed, content });
     this.pid = 0;
     this.selection.clear();
     this.groups.clear();
@@ -227,7 +226,7 @@ class App {
   }
 
   centerOnHq(): void {
-    const hq = this.obs.buildings.find((b) => b.owner === this.pid && b.type === 'hq');
+    const hq = this.obs.buildings.find((b) => b.owner === this.pid && b.type === this.obs.content.hq);
     if (hq) this.camera.centerOn(hq.tx + hq.w / 2 + 6, hq.ty + hq.h / 2);
     this.camera.clamp(this.obs.map.width, this.obs.map.height);
   }
@@ -376,20 +375,20 @@ class App {
   // ---- build placement (client-side preview from observation only) ----
   ghost(): Ghost | null {
     if (this.mode.kind !== 'build') return null;
-    const def = BUILDINGS[this.mode.type];
+    const def = buildingDef(this.obs, this.mode.type);
     const w = this.camera.toWorld(this.mouse.x, this.mouse.y);
     const tx = Math.round(w.x - def.w / 2);
     const ty = Math.round(w.y - def.h / 2);
     // Where it may go: our points' zones, and (except collectors) around our HQ.
     const anchors = [
-      ...(BUILDINGS[this.mode.type].collector ? [] : this.obs.buildings.filter((b) => b.owner === this.pid && b.type === 'hq').map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2, r: BUILD_RADIUS }))),
-      ...this.obs.points.filter((p) => p.owner === this.pid).map((p) => ({ x: p.x, y: p.y, r: ZONE_RADIUS })),
+      ...(buildingDef(this.obs, this.mode.type).collector ? [] : this.obs.buildings.filter((b) => b.owner === this.pid && b.type === this.obs.content.hq).map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2, r: this.obs.content.buildRadius }))),
+      ...this.obs.points.filter((p) => p.owner === this.pid).map((p) => ({ x: p.x, y: p.y, r: this.obs.content.zoneRadius })),
     ];
     return { type: this.mode.type, tx, ty, ok: this.placementOk(this.mode.type, tx, ty, anchors), anchors };
   }
 
   placementOk(type: BuildingType, tx: number, ty: number, anchors: { x: number; y: number; r: number }[]): boolean {
-    const def = BUILDINGS[type];
+    const def = buildingDef(this.obs, type);
     const { width, height, terrain } = this.obs.map;
     if (tx < 0 || ty < 0 || tx + def.w > width || ty + def.h > height) return false;
     for (let y = ty; y < ty + def.h; y++)
@@ -403,7 +402,7 @@ class App {
     if (def.collector) {
       // One per point: not in the zone of a point that already has our collector.
       const zone = this.obs.points
-        .filter((p) => p.owner === this.pid && Math.hypot(p.x - c.x, p.y - c.y) <= ZONE_RADIUS)
+        .filter((p) => p.owner === this.pid && Math.hypot(p.x - c.x, p.y - c.y) <= this.obs.content.zoneRadius)
         .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y) || a.id - b.id)[0];
       if (!zone || this.obs.buildings.some((b) => b.owner === this.pid && b.type === 'collector' && b.pointId === zone.id)) return false;
     }
@@ -600,7 +599,7 @@ class App {
       case 'w': {
         const b = this.selectedBuilding();
         if (b && b.owner === this.pid) {
-          const t = BUILDINGS[b.type].produces[lower === 'q' ? 0 : 1];
+          const t = buildingDef(this.obs, b.type).produces[lower === 'q' ? 0 : 1];
           if (t) this.produce(b.id, t);
         }
         break;
@@ -648,7 +647,7 @@ class App {
   }
 
   beginBuild(type: BuildingType): void {
-    if (this.obs.resources < BUILDINGS[type].cost) {
+    if (this.obs.resources < buildingDef(this.obs, type).cost) {
       this.toast(REASON_TEXT.NOT_ENOUGH_RESOURCES);
       return;
     }
@@ -735,7 +734,7 @@ class App {
       this.toast(`這個重播是 ${file.build ?? '舊'} 版錄的，規則已經改了（目前 ${BUILD}），無法正確重現`);
       return;
     }
-    this.start(file.seed);
+    this.start(file.seed, replayContent(file));
     this.playback = { file, cursor: new ReplayCursor(file) };
     this.notes = file.notes ?? [];
     this.pid = file.pid ?? 0;
@@ -760,7 +759,7 @@ class App {
       const { pid, speed } = this;
       const cam = { x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom };
       const file = pb.file;
-      this.start(file.seed);
+      this.start(file.seed, replayContent(file));
       this.playback = { file, cursor: new ReplayCursor(file) };
       this.notes = file.notes ?? [];
       Object.assign(this, { pid, speed });
@@ -909,7 +908,7 @@ class App {
       <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
       <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
-      ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${UNITS[o.hero.id].name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
+      ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${unitDef(this.obs, o.hero.id).name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
       <span class="stat" title="有收入的據點（已蓋好據點建築）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（${n} 個還沒有收入）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     const controls = `
       <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
@@ -949,14 +948,14 @@ class App {
     const o = this.obs;
     const b = this.selectedBuilding();
     if (b) {
-      const def = BUILDINGS[b.type];
+      const def = buildingDef(this.obs, b.type);
       const own = b.owner === this.pid;
       let h = `<h4 style="color:${playerColor(b.owner)}">${def.name}${own ? '' : `（${PLAYER_NAMES[b.owner]}）`}</h4>`;
       h += `<div class="row">耐久 ${Math.ceil(b.hp ?? 0)} / ${def.hp}</div>`;
       if (b.complete === false) h += `<div class="row">建造中 ${Math.floor((b.buildProgress ?? 0) * 100)}%<span class="bar"><i data-bar style="width:${(b.buildProgress ?? 0) * 100}%"></i></span></div>`;
       if (own && b.queue) {
         if (b.queue.length) {
-          h += `<div class="row queue">佇列：${b.queue.map((t) => `<span>${UNITS[t].name}</span>`).join('')}
+          h += `<div class="row queue">佇列：${b.queue.map((t) => `<span>${unitDef(this.obs, t).name}</span>`).join('')}
             <span class="bar"><i data-bar style="width:${(b.produceProgress ?? 0) * 100}%"></i></span></div>`;
         } else if (b.complete) h += `<div class="row dim">佇列空。右鍵地面設定集結點。</div>`;
       }
@@ -965,7 +964,7 @@ class App {
     const units = o.units.filter((u) => this.selection.has(u.id));
     if (units.length === 1) {
       const u = units[0]!;
-      const def = UNITS[u.type];
+      const def = unitDef(this.obs, u.type);
       return `<h4 style="color:${playerColor(u.owner)}">${def.name}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
         ${u.heroLevel ? `<div class="row">英雄 ${u.heroLevel} 級</div>` : ''}
         <div class="row">生命 ${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${STANCE_TEXT[u.stance ?? 'defensive']!.name}` : ''}${u.detachment ? `　分隊 ${escapeHtml(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
@@ -974,7 +973,7 @@ class App {
     if (units.length > 1) {
       const counts = new Map<UnitType, number>();
       for (const u of units) counts.set(u.type, (counts.get(u.type) ?? 0) + 1);
-      return `<h4>已選取 ${units.length} 個單位</h4>${[...counts].map(([t, n]) => `<span class="chip">${UNITS[t].name} × ${n}</span>`).join('')}`;
+      return `<h4>已選取 ${units.length} 個單位</h4>${[...counts].map(([t, n]) => `<span class="chip">${unitDef(this.obs, t).name} × ${n}</span>`).join('')}`;
     }
     const dets = this.visibleDetachments();
     const detHtml = dets.length
@@ -994,8 +993,8 @@ class App {
     if (o.heroPick) {
       const left = Math.max(0, Math.ceil((o.heroPick.until - o.tick) / TICK_RATE));
       for (const id of o.heroPick.options) {
-        const skills = HEROES[id].skills.map((s) => SKILLS[s]!.name).join('、');
-        out.push(`<button data-action="pickHero" data-t="${id}" class="hero">選英雄：${UNITS[id].name}<br><small>${skills}・${left} 秒內</small></button>`);
+        const skills = heroDef(this.obs, id).skills.map((s) => skillDef(this.obs, s).name).join('、');
+        out.push(`<button data-action="pickHero" data-t="${id}" class="hero">選英雄：${unitDef(this.obs, id).name}<br><small>${skills}・${left} 秒內</small></button>`);
       }
       return out;
     }
@@ -1003,12 +1002,12 @@ class App {
     if (!h) return out;
     if (h.talentChoice)
       h.talentChoice.forEach((t, i) => {
-        const d = TALENTS[t]!;
+        const d = this.obs.content.talents[t]!;
         out.push(`<button data-action="talent" data-v="${i}" class="hero" title="${escapeHtml(d.text)}">天賦：${d.name}<br><small>${escapeHtml(TALENT_TEXT[t] ?? d.text)}</small></button>`);
       });
     h.skills.forEach((s, i) => {
       const key = i === 0 ? 'E' : 'R';
-      const state = h.unitId === null ? `復活 ${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒` : !s.unlocked ? `${SKILLS[s.id]!.unlock} 級解鎖` : s.readyIn > 0 ? `冷卻 ${Math.ceil(s.readyIn / TICK_RATE)} 秒` : '可用';
+      const state = h.unitId === null ? `復活 ${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒` : !s.unlocked ? `${skillDef(this.obs, s.id).unlock} 級解鎖` : s.readyIn > 0 ? `冷卻 ${Math.ceil(s.readyIn / TICK_RATE)} 秒` : '可用';
       const able = h.unitId !== null && s.unlocked && s.readyIn === 0;
       out.push(`<button data-action="skill" data-v="${i}" class="hero ${this.mode.kind === 'skill' && this.mode.slot === i ? 'on' : ''}" title="${escapeHtml(SKILL_TEXT[s.id] ?? '')}" ${able ? '' : 'disabled'}>${s.name} <small>(${key})</small><br><small>${state}</small></button>`);
     });
@@ -1020,8 +1019,8 @@ class App {
     const b = this.selectedBuilding();
     const parts: string[] = [];
     if (b && b.owner === this.pid && b.complete) {
-      BUILDINGS[b.type].produces.forEach((t, i) => {
-        const def = UNITS[t];
+      buildingDef(this.obs, b.type).produces.forEach((t, i) => {
+        const def = unitDef(this.obs, t);
         const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < 5;
         parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" ${can ? '' : 'disabled'}>
           ${def.name} <small>(${i === 0 ? 'Q' : 'W'})</small><br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
@@ -1044,7 +1043,7 @@ class App {
       ['medic', 'M', '治療附近離開戰鬥 3 秒以上的己方單位'],
       ['barracks', 'B', '生產步槍兵、重裝兵'],
     ] as const) {
-      const d = BUILDINGS[t];
+      const d = buildingDef(this.obs, t);
       const able = o.resources >= d.cost && (t !== 'collector' || ownsPoint);
       parts.push(`<button data-action="build" data-t="${t}" title="${tip}" class="${this.mode.kind === 'build' && this.mode.type === t ? 'on' : ''}" ${able ? '' : 'disabled'}>
         ${d.name} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);

@@ -1,4 +1,5 @@
-import { CAPTURE, IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE, UNITS } from './config';
+import { unitDef } from './defs';
+import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
 import { canOccupy, nearestFreeSpot, pointWalkable } from './map';
@@ -23,18 +24,18 @@ function visibleTo(state: GameState, e: Unit | Building, pid: number): boolean {
 }
 
 /** How far a unit without an explicit attack order looks for enemies on its own (depends on stance). */
-function idleAcquireRadius(u: Unit): number {
-  const def = UNITS[u.type];
+function idleAcquireRadius(state: GameState, u: Unit): number {
+  const def = unitDef(state, u.type);
   if (u.stance === 'aggressive') return def.sight;
   if (u.stance === 'hold') return def.range;
   return Math.max(def.range + IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN);
 }
 
 /** How far it will chase such a target before giving up. */
-function idleLeash(u: Unit): number {
+function idleLeash(state: GameState, u: Unit): number {
   if (u.stance === 'aggressive') return Infinity; // until it loses sight
-  if (u.stance === 'hold') return UNITS[u.type].range; // never chases
-  return idleAcquireRadius(u) + 3;
+  if (u.stance === 'hold') return unitDef(state, u.type).range; // never chases
+  return idleAcquireRadius(state, u) + 3;
 }
 
 /** Skirmishers (ranged only) step back while reloading when an enemy gets this close (fraction of range). */
@@ -78,7 +79,7 @@ function aimPoint(u: Unit, target: Unit | Building): Vec {
 
 /** Advance one tick toward goal. Returns true when the goal is reached (or unreachable). */
 function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
-  const def = UNITS[u.type];
+  const def = unitDef(state, u.type);
   const step = unitStats(state, u).speed / TICK_RATE;
   const r = def.radius * 0.9;
   const needPath = !u.path || !u.pathGoal || dist(u.pathGoal.x, u.pathGoal.y, goal.x, goal.y) > 1;
@@ -181,7 +182,7 @@ export function updateUnits(state: GameState): void {
   const hits: { target: Unit | Building; damage: number; from: Unit }[] = [];
   for (const u of state.units) {
     if (u.hp <= 0) continue;
-    const def = UNITS[u.type];
+    const def = unitDef(state, u.type);
     const st = unitStats(state, u);
     // A charging hero (skill "dash") does nothing else until it connects.
     if (u.dash && dashStep(state, u, (x, y) => canOccupy(state, u.x, u.y, x, y, def.radius * 0.9))) continue;
@@ -201,14 +202,14 @@ export function updateUnits(state: GameState): void {
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && !visibleTo(state, target, u.owner)) target = undefined;
     const holding = u.order.type === 'idle' || u.order.type === 'capture';
-    if (target && holding && edgeDistance(u, target) > idleLeash(u)) target = undefined;
+    if (target && holding && edgeDistance(u, target) > idleLeash(state, u)) target = undefined;
     if (!target) {
       if (u.targetId !== null) resetMotion(u);
       u.targetId = null;
       if (u.order.type === 'attack') u.order = { type: 'idle' };
     }
     if (!target && (holding || u.order.type === 'attackMove')) {
-      target = acquire(state, u, holding ? idleAcquireRadius(u) : def.sight);
+      target = acquire(state, u, holding ? idleAcquireRadius(state, u) : def.sight);
       if (target) {
         u.targetId = target.id;
         resetMotion(u);
@@ -266,7 +267,7 @@ export function updateUnits(state: GameState): void {
       // spot (that made pairs on one spot jitter forever). Capture progress is
       // handled in updateCapture.
       const cp = state.points.find((p) => p.id === (u.order as { pointId: number }).pointId);
-      const settled = !u.path && cp !== undefined && dist(u.x, u.y, cp.x, cp.y) <= CAPTURE.radius - 0.5;
+      const settled = !u.path && cp !== undefined && dist(u.x, u.y, cp.x, cp.y) <= state.content.capture.radius - 0.5;
       if (!settled && (u.path || dist(u.x, u.y, u.order.x, u.order.y) > 0.3)) {
         if (moveToward(state, u, u.order)) resetMotion(u);
       }
@@ -280,10 +281,10 @@ export function separateUnits(state: GameState): void {
   const us = state.units.filter((u) => u.hp > 0);
   for (let i = 0; i < us.length; i++) {
     const a = us[i]!;
-    const ra = UNITS[a.type].radius;
+    const ra = unitDef(state, a.type).radius;
     for (let j = i + 1; j < us.length; j++) {
       const b = us[j]!;
-      const r = ra + UNITS[b.type].radius;
+      const r = ra + unitDef(state, b.type).radius;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       if (Math.abs(dx) >= r || Math.abs(dy) >= r) continue;
@@ -311,7 +312,7 @@ export function separateUnits(state: GameState): void {
         a.x = ax;
         a.y = ay;
       }
-      if (canOccupy(state, b.x, b.y, bx, by, UNITS[b.type].radius * 0.9)) {
+      if (canOccupy(state, b.x, b.y, bx, by, unitDef(state, b.type).radius * 0.9)) {
         b.x = bx;
         b.y = by;
       }

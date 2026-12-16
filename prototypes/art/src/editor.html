@@ -1,0 +1,63 @@
+<style>
+#editor{background:#1a1d23;border-top:1px solid var(--line);padding:26px 0 40px}
+#editor h2{font-size:clamp(24px,3vw,32px)}
+#editor .lead{color:var(--dim);margin:4px 0 18px;max-width:70ch}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);gap:22px}
+@media(max-width:900px){.ed{grid-template-columns:minmax(0,1fr)}}
+.ed h3{font-size:16px;color:var(--gold);margin:0 0 8px}
+.ed select,.ed button{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 12px;font-size:16px;cursor:pointer}
+.ed .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+.ed canvas{display:block;image-rendering:pixelated;background:#c8b07a;border-radius:6px;max-width:100%}
+#ed-strip{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#ed-strip button{padding:4px;min-height:0;background:#c8b07a;border:2px solid transparent}
+#ed-strip button[aria-pressed=true]{border-color:var(--gold)}
+#ed-strip canvas{width:48px;height:48px;background:none}
+#ed-parts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#ed-parts button{font-size:14px;min-height:36px;padding:4px 10px}
+#ed-parts button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#ed-grid{cursor:crosshair;touch-action:none;background-image:linear-gradient(45deg,#2a2d34 25%,transparent 25%,transparent 75%,#2a2d34 75%),linear-gradient(45deg,#2a2d34 25%,#22252b 25%,#22252b 75%,#2a2d34 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+#ed-pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px;margin-bottom:12px}
+#ed-pal button{min-height:40px;padding:0;border:2px solid #000;border-radius:6px;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000}
+#ed-pal button[aria-pressed=true]{outline:3px solid var(--gold);outline-offset:1px}
+#ed-json{width:100%;height:120px;background:#111317;color:#cfcac0;border:1px solid var(--line);border-radius:8px;font:13px/1.4 ui-monospace,monospace;padding:8px}
+.ed .hint{color:var(--dim);font-size:14px;margin:6px 0 0}
+#ed-file{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<section id="editor" hidden>
+  <div class="wrap">
+    <h2>像素精靈編輯器</h2>
+    <p class="lead">改的是正在播放的那場戰鬥。選一個兵種與動作，點下方的零件來編輯；同一個零件被多個畫格共用，改一次全部跟著變。顏色 T／t／L 是隊伍色，藍紅兩隊自動套用。</p>
+    <div class="ed">
+      <div>
+        <h3>預覽</h3>
+        <div class="row">
+          <select id="ed-sprite" aria-label="兵種"></select>
+          <select id="ed-anim" aria-label="動作"></select>
+          <button id="ed-team">紅隊</button>
+        </div>
+        <canvas id="ed-prev" width="32" height="28" style="width:224px;height:196px"></canvas>
+        <div id="ed-strip"></div>
+      </div>
+      <div>
+        <h3>零件</h3>
+        <div id="ed-parts"></div>
+        <canvas id="ed-grid" width="320" height="320"></canvas>
+        <p class="hint" id="ed-info"></p>
+      </div>
+      <div>
+        <h3>顏色與工具</h3>
+        <div id="ed-pal"></div>
+        <div class="row">
+          <button id="ed-undo">復原</button>
+          <button id="ed-pick" aria-pressed="false">取色</button>
+          <label class="row" style="margin:0"><button id="ed-import" type="button">從圖片匯入</button><input id="ed-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+          <button id="ed-reset">還原預設</button>
+        </div>
+        <p class="hint">匯入會把圖片縮到這個零件的大小，每個點換成調色盤裡最接近的顏色，透明處留空。AI 生成的角色圖可以這樣進來再手修。</p>
+        <h3 style="margin-top:14px">匯出</h3>
+        <textarea id="ed-json" readonly aria-label="精靈 JSON"></textarea>
+        <div class="row" style="margin-top:8px"><button id="ed-copy">複製這個兵種的 JSON</button><span class="hint" id="ed-copied"></span></div>
+      </div>
+    </div>
+  </div>
+</section>

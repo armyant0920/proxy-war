@@ -1,4 +1,4 @@
-import { BUILDINGS } from './config';
+
 import { nextRandom, randomInt } from './rng';
 import type { GameMap, GameState, Vec } from './types';
 
@@ -19,8 +19,7 @@ export function mirror(map: { width: number; height: number }, p: Vec): Vec {
  * capture points are kept clear, and the map is regenerated until every
  * point and both HQs are connected.
  */
-export function generateMap(seed: number, width = MAP_W, height = MAP_H): GameMap {
-  const hq = BUILDINGS.hq;
+export function generateMap(seed: number, width = MAP_W, height = MAP_H, hq: { w: number; h: number } = { w: 3, h: 3 }): GameMap {
   const start0: Vec = { x: 4, y: Math.floor(height / 2) - 1 };
   const start1: Vec = { x: width - start0.x - hq.w, y: height - start0.y - hq.h };
   // Points sit on tile centers so their mirror is a tile center too (a whole

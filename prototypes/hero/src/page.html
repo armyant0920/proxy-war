@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>proxy-war 英雄精緻範本</title>
+<meta name="claude:search" content="即時戰略遊戲 proxy-war 的英雄單位指揮官，分別用像素與 WebGPU 3D 做出的精緻範本。可切換待機、行走、開槍、集結號令四個動作與藍紅隊伍色；像素版可顯示骨架與遊戲內實際大小，3D 版可拖曳旋轉與縮放。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#121418;--panel:#1d2027;--line:#2d313a;--ink:#ece9e2;--dim:#a7a49c;--gold:#ffc83d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+h1,h2,h3{line-height:1.15;margin:0}
+code{overflow-wrap:anywhere;font-size:.9em;background:#262a32;padding:1px 5px;border-radius:4px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:22px 0 14px}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(28px,4vw,42px);font-weight:900}
+header p{margin:6px 0 0;color:var(--dim);max-width:62ch}
+.seg{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px;flex-wrap:wrap}
+.seg button{border:0;background:none;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer;color:var(--dim);font-weight:700}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>英雄精緻範本：指揮官</h1>
+      <p>同一位英雄、同四個動作，分別用像素與 3D 做到「合理範圍內」最細。不是戰鬥重播，只展示單位本身。</p>
+    </div>
+    <div class="seg" id="tabs">
+      <button id="tab-pixel" data-k="pixel" aria-pressed="true">像素</button>
+      <button id="tab-gpu" data-k="gpu" aria-pressed="false">3D（WebGPU）</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.stage{background:#0b0c0f;border-block:1px solid var(--line)}
+.stage .box{position:relative;max-width:1240px;margin:0 auto;height:min(68vh,620px)}
+#px,#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#px{image-rendering:pixelated;object-fit:contain}
+.mini{position:absolute;right:16px;bottom:16px;display:flex;gap:14px;align-items:end;background:rgba(18,20,24,.85);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--dim)}
+.mini canvas{display:block;image-rendering:pixelated;background:#a99064}
+.mini figure{margin:0;text-align:center}
+.msg{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+.hint{position:absolute;left:16px;bottom:14px;color:var(--dim);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px 0}
+.bar button{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+.bar button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.bar .sep{width:1px;height:28px;background:var(--line)}
+</style>
+<section class="stage">
+  <div class="box" id="box">
+    <canvas id="px"></canvas>
+    <canvas id="gl" hidden></canvas>
+    <div class="mini" id="mini">
+      <figure><canvas id="m1" width="64" height="64" style="width:32px;height:32px"></canvas><figcaption>遊戲內</figcaption></figure>
+      <figure><canvas id="m2" width="64" height="64" style="width:64px;height:64px"></canvas><figcaption>2 倍</figcaption></figure>
+    </div>
+    <span class="hint" id="hint" hidden>拖曳旋轉、滾輪縮放</span>
+    <div class="msg" id="msg"></div>
+  </div>
+</section>
+<div class="wrap">
+  <div class="bar">
+    <div class="seg" id="acts">
+      <button data-a="idle" aria-pressed="true">待機</button>
+      <button data-a="walk" aria-pressed="false">行走</button>
+      <button data-a="attack" aria-pressed="false">開槍</button>
+      <button data-a="cast" aria-pressed="false">集結號令</button>
+    </div>
+    <span class="sep"></span>
+    <button id="team">換紅隊</button>
+    <button id="bones" aria-pressed="false">顯示骨架</button>
+    <button id="flip" aria-pressed="false">轉向</button>
+    <button id="auto" aria-pressed="true" hidden>自動旋轉</button>
+  </div>
+</div>
+
+<style>
+.notes{padding:18px 0 48px}
+.notes .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px 36px}
+.notes h2{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
+.notes h3{font-size:17px;color:var(--gold);margin:0 0 6px}
+.notes p,.notes li{color:#d6d2c9}
+.notes ul{padding-inline-start:1.2em;margin:6px 0}
+.notes .lead{color:var(--dim);max-width:72ch;margin:0 0 18px}
+[data-pane]{display:none}[data-pane].on{display:block}
+</style>
+<section class="notes">
+  <div class="wrap">
+    <div data-pane="pixel" class="on">
+      <h2>像素：骨架帶動的像素零件</h2>
+      <p class="lead">這次不是一格一格手寫，而是 2D 骨架（髖、脊椎、頭、四肢、披風三節）帶動零件，每一幀在 64×64 的格子上重新算出像素，用五階色帶打光，再自動描邊、加上臉、鈕扣、帽徽這些手點的細節。</p>
+      <div class="grid">
+        <div>
+          <h3>細節</h3>
+          <ul>
+            <li>光從左上來：每個零件依形狀分到 2～4 階亮度，邊緣用同色系最暗的一階描邊，受光那側淡一階。</li>
+            <li>前後零件交界自動壓暗，手臂、腿和身體不會糊成一團。</li>
+            <li>每秒 12 格，保留像素動畫的節奏感；動作之間用緩動，不會一格跳一格。</li>
+            <li>右下角是遊戲裡的實際大小：細節越多，縮小後越需要取捨。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>對編輯與擴充</h3>
+          <ul>
+            <li>換隊伍色、換帽子、換武器都只是換零件的顏色或形狀，動作不用重畫。</li>
+            <li>新動作是一組骨架角度，不是新的一堆圖。AI 寫得出角度，也看得懂。</li>
+            <li>極限：真正手繪的像素畫在臉部和衣褶會更有個性；正面和背面需要另一組零件排列。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div data-pane="gpu">
+      <h2>3D：分層骨架加次級動作</h2>
+      <p class="lead">上一版僵硬，是因為每個零件是硬塊、只做直線擺動。這版改成髖 → 脊椎 → 胸 → 頭、肩 → 上臂 → 前臂 → 手、髖 → 大腿 → 小腿 → 腳的分層骨架，動作有緩動和回彈，再加上會被風吹動的布料披風、跟著腿擺的大衣下襬和呼吸。</p>
+      <div class="grid">
+        <div>
+          <h3>細節</h3>
+          <ul>
+            <li>模型全用程式產生：旋轉體做身體與帽子，圓角方塊做靴子與手槍，沒有任何外部檔案。</li>
+            <li>線性空間打光、高光、邊緣光、軟陰影（5×5 取樣）、色調映射，金屬和布料有不同粗糙度。</li>
+            <li>開槍有槍口火光、煙、拋殼；集結號令有光環、光柱與粒子。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>極限與成本</h3>
+          <ul>
+            <li>零件之間是關節球接起來，不是蒙皮網格；臉和衣服摺痕做不到建模軟體的程度。</li>
+            <li>要更像真正的遊戲角色，得匯入建模工具或 AI 生成的模型和骨架動畫，管線會複雜很多。</li>
+            <li>需要支援 WebGPU 的瀏覽器。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<script>
+/*COMMON*/
+/*PIXEL*/
+/*GPU*/
+/*APP*/
+</script>
+</body>
+</html>

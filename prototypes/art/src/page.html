@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>proxy-war 美術範本</title>
+<meta name="claude:search" content="即時戰略遊戲 proxy-war 的三個美術方向範本：向量幾何、像素、WebGPU 3D。三個分頁播放同一場據點攻防小戰鬥，可切換視野、血條、全圖與近看。像素分頁附帶可直接修改的精靈編輯器，能從圖片匯入並匯出 JSON。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#15171c;--panel:#1e2128;--line:#2e323b;--ink:#ece9e2;--dim:#a7a49c;--blue:#2f7cf6;--red:#ef4836;--gold:#ffc83d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+h1,h2,h3{line-height:1.15;margin:0}
+code{overflow-wrap:anywhere;font-size:.9em;background:#262a32;padding:1px 5px;border-radius:4px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:22px 0 14px}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(28px,4vw,42px);font-weight:900;letter-spacing:.01em}
+header p{margin:6px 0 0;color:var(--dim);max-width:60ch}
+.tabs{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:5px;flex-wrap:wrap}
+.tabs button{border:0;background:none;border-radius:8px;padding:10px 16px;min-height:44px;cursor:pointer;color:var(--dim);font-weight:700}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+</style>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>美術方向範本</h1>
+      <p>同一場據點攻防，三種畫法。紅軍進攻藍軍據點：集結號令、衝鋒、砲擊都會出現。每 26 秒重播一次。</p>
+    </div>
+    <div class="tabs" role="tablist" id="tabs">
+      <button role="tab" id="tab-vector" aria-selected="true" data-k="vector">向量幾何</button>
+      <button role="tab" id="tab-pixel" aria-selected="false" data-k="pixel">像素</button>
+      <button role="tab" id="tab-gpu" aria-selected="false" data-k="gpu">3D（WebGPU）</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.stage{position:relative;background:#0e1014;border-block:1px solid var(--line)}
+.stage .box{position:relative;max-width:1240px;margin:0 auto;aspect-ratio:16/9;max-height:72vh;width:100%}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pix{image-rendering:pixelated}
+.msg{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 0}
+.bar button{background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer;font-weight:500}
+.bar label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer;color:var(--dim)}
+.bar input[type=checkbox]{width:20px;height:20px;accent-color:var(--gold)}
+.bar input[type=range]{width:120px;accent-color:var(--gold)}
+.time{font-variant-numeric:tabular-nums;color:var(--dim);margin-inline-start:auto}
+.legend{display:flex;gap:14px;color:var(--dim);font-size:14px}
+.legend b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:6px;vertical-align:-1px}
+</style>
+<section class="stage">
+  <div class="box" id="box">
+    <canvas id="cv"></canvas>
+    <canvas id="pix" hidden></canvas>
+    <canvas id="gl" hidden></canvas>
+    <canvas id="ov" hidden></canvas>
+    <div class="msg" id="msg"></div>
+  </div>
+</section>
+<div class="wrap">
+  <div class="bar">
+    <button id="play">暫停</button>
+    <button id="again">重播</button>
+    <button id="zoom">看全圖</button>
+    <label><input type="checkbox" id="fog" checked> 戰爭迷霧（藍軍視角）</label>
+    <label><input type="checkbox" id="bars" checked> 血條</label>
+    <label>速度 <input type="range" id="speed" min="0.25" max="2" step="0.25" value="1"></label>
+    <span class="legend"><span><b style="background:var(--blue)"></b>藍軍守</span><span><b style="background:var(--red)"></b>紅軍攻</span></span>
+    <span class="time" id="time">0.0 秒</span>
+  </div>
+</div>
+
+<style>
+.notes{padding:18px 0 40px}
+.notes .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 34px}
+.notes h2{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
+.notes h3{font-size:17px;margin:0 0 6px;color:var(--gold)}
+.notes p,.notes li{color:#d6d2c9;font-size:16px}
+.notes ul{padding-inline-start:1.2em;margin:6px 0}
+.notes .lead{color:var(--dim);max-width:70ch;margin:0 0 18px}
+.meter{display:grid;grid-template-columns:7.5em 1fr;gap:6px 12px;align-items:center;font-size:15px;color:var(--dim)}
+.meter i{display:block;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--gold) var(--v),#2a2e36 var(--v))}
+[data-pane]{display:none}[data-pane].on{display:block}
+</style>
+<section class="notes">
+  <div class="wrap">
+    <div data-pane="vector" class="on">
+      <h2>向量幾何</h2>
+      <p class="lead">全部用程式畫：圓、多邊形、線條、漸層。每種單位的外觀只是一小組數字（形狀、大小、武器長度、英雄標記），沒有任何圖檔。</p>
+      <div class="grid">
+        <div>
+          <h3>做法</h3>
+          <ul>
+            <li>單位：隊伍色底形＋淺色核心＋白邊，一眼分出敵我與兵種；面向用武器方向表示。</li>
+            <li>動作：走路上下起伏、開火後座與槍口火光、被打閃白、陣亡壓扁變成殘骸。</li>
+            <li>效果：曳光、砲彈拋物線、爆炸與衝擊波、預警圈倒數、集結光環、衝鋒殘影、治療加號。</li>
+            <li>迷霧：每格一個像素的遮罩，放大時平滑，邊緣自然柔和。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>對編輯器與 AI</h3>
+          <ul>
+            <li>外觀直接放進內容包：<code>{"shape":"hex","size":1.25,"gun":0.75}</code>。AI 寫得出來、改得動，人用滑桿就能調。</li>
+            <li>加新兵種的成本最低；縮放到任何大小都清楚，戰況一眼看懂，適合「看 AI 打仗」。</li>
+            <li>缺點：角色感最弱，風格要靠配色與動態撐。</li>
+          </ul>
+        </div>
+        <div class="meter">
+          <span>加兵種成本</span><i style="--v:92%"></i>
+          <span>戰況清楚</span><i style="--v:95%"></i>
+          <span>角色魅力</span><i style="--v:45%"></i>
+          <span>AI 能自己做</span><i style="--v:95%"></i>
+          <span>效能</span><i style="--v:90%"></i>
+        </div>
+      </div>
+    </div>
+    <div data-pane="pixel">
+      <h2>像素</h2>
+      <p class="lead">做法和桌面寵物一樣：調色盤＋零件＋動畫軌。每個單位由頭、身體、腿、武器等零件組成，改一個零件，所有用到它的動作一起變。隊伍色是調色盤上的兩個位置，同一張圖自動變藍或紅。</p>
+      <div class="grid">
+        <div>
+          <h3>做法</h3>
+          <ul>
+            <li>16×16（重裝與英雄 20×20）精靈，待機、走路、攻擊、陣亡四組動作。</li>
+            <li>地形是 16×16 的格子，用抖動點陣做出質感；岩石依鄰格自動畫出邊緣與陰影。</li>
+            <li>迷霧用棋盤格點陣，保留像素感。</li>
+            <li>下方的編輯器直接改正在播放的這場戰鬥。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>對編輯器與 AI</h3>
+          <ul>
+            <li>精靈就是 JSON 文字陣列，AI 讀得懂也能畫，只是畫得好看需要人調。</li>
+            <li>AI 生成的圖片可以從「從圖片匯入」進來：自動縮成格子、轉成調色盤顏色，再手修。</li>
+            <li>缺點：每個新兵種都要畫四組動作；解析度固定，縮小看全圖時細節會糊在一起。</li>
+          </ul>
+        </div>
+        <div class="meter">
+          <span>加兵種成本</span><i style="--v:55%"></i>
+          <span>戰況清楚</span><i style="--v:72%"></i>
+          <span>角色魅力</span><i style="--v:85%"></i>
+          <span>AI 能自己做</span><i style="--v:60%"></i>
+          <span>效能</span><i style="--v:95%"></i>
+        </div>
+      </div>
+    </div>
+    <div data-pane="gpu">
+      <h2>3D（WebGPU）</h2>
+      <p class="lead">和 WebGPUProject 一樣：WGSL 著色器、全部模型用程式組出來（方塊、圓柱、球體拼成士兵與建築），沒有外部素材。陰影貼圖、霧、自發光特效都是即時算的。</p>
+      <div class="grid">
+        <div>
+          <h3>做法</h3>
+          <ul>
+            <li>一個實例化（instancing）管線畫所有物件，一次繪製上千個零件。</li>
+            <li>太陽方向的陰影貼圖，單位、建築、岩石都投影。</li>
+            <li>戰爭迷霧是一張每格一個像素的貼圖，在著色器裡把看不到的地方壓暗。</li>
+            <li>文字與血條疊在上面的 2D 畫布。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>對編輯器與 AI</h3>
+          <ul>
+            <li>外觀是「零件清單」：<code>[{"mesh":"cylinder","size":[0.3,0.5],"at":[0,0.4]}]</code>，AI 寫得出來，編輯器可以拖拉。</li>
+            <li>要真正好看的 3D 模型需要建模工具或 AI 生成模型，匯入流程比 2D 複雜。</li>
+            <li>缺點：需要支援 WebGPU 的瀏覽器；開發與除錯成本最高。</li>
+          </ul>
+        </div>
+        <div class="meter">
+          <span>加兵種成本</span><i style="--v:60%"></i>
+          <span>戰況清楚</span><i style="--v:78%"></i>
+          <span>角色魅力</span><i style="--v:70%"></i>
+          <span>AI 能自己做</span><i style="--v:70%"></i>
+          <span>效能</span><i style="--v:65%"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!--EDITOR-->
+
+<script>
+/*SCENE*/
+/*VECTOR*/
+/*PIXELDATA*/
+/*PIXEL*/
+/*GPU*/
+/*EDITORJS*/
+/*APP*/
+</script>
+</body>
+</html>

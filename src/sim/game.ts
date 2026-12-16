@@ -1,4 +1,6 @@
-import { DEFAULT_MODE, ECONOMY, MODES, START_UNITS } from './config';
+import { DEFAULT_CONTENT } from '../content';
+import type { Content } from '../content/types';
+import { DEFAULT_MODE, MODES } from './config';
 import { applyCommand, type Command, type CommandResult } from './commands';
 import { createBuilding, createUnit, removeBuildingFootprint, spawnPointFor } from './entities';
 import { updateCapture, updateConstruction, updateIncome, updateProduction, zoneBuildings } from './economy';
@@ -17,22 +19,27 @@ export interface GameOptions {
   mode?: string;
   /** Heroes on (default). Off: nobody gets one unless a pickHero order is given. */
   heroes?: boolean;
+  /** Game content (default: content/default.json). */
+  content?: Content;
 }
 
 export function createGame(opts: GameOptions): GameState {
-  const map = opts.map ?? generateMap(opts.seed);
+  const content = opts.content ?? DEFAULT_CONTENT;
+  const hqDef = content.buildings[content.hq]!;
+  const map = opts.map ?? generateMap(opts.seed, undefined, undefined, hqDef);
   const n = map.width * map.height;
   const mode = opts.mode ?? DEFAULT_MODE;
   if (!MODES[mode]) throw new Error(`unknown mode ${mode}`);
   const state: GameState = {
     mode,
+    content,
     tick: 0,
     seed: opts.seed,
     rngState: opts.seed | 0,
     nextId: 1,
     map,
     occupancy: new Int32Array(n),
-    players: map.starts.map((_, id) => ({ id, resources: ECONOMY.startResources, alive: true, hero: null })),
+    players: map.starts.map((_, id) => ({ id, resources: content.economy.startResources, alive: true, hero: null })),
     units: [],
     buildings: [],
     points: [],
@@ -49,10 +56,10 @@ export function createGame(opts: GameOptions): GameState {
     state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0 });
   }
   map.starts.forEach((s, pid) => {
-    const hq = createBuilding(state, pid, 'hq', s.x, s.y, true);
+    const hq = createBuilding(state, pid, content.hq, s.x, s.y, true);
     const toward = { x: map.width / 2, y: map.height / 2 };
     const p = spawnPointFor(state, hq, toward);
-    START_UNITS.forEach((t, i) => {
+    state.content.startUnits.forEach((t, i) => {
       // Spread across the HQ's front, each on a spot the body fits.
       // The second player's line is created in mirrored order, so unit k of
       // one side is the mirror image of unit k of the other.
@@ -115,7 +122,7 @@ function cleanup(state: GameState): void {
   state.buildings = state.buildings.filter((b) => b.hp > 0);
   for (const p of state.players) {
     if (!p.alive) continue;
-    const hasHq = state.buildings.some((b) => b.owner === p.id && b.type === 'hq');
+    const hasHq = state.buildings.some((b) => b.owner === p.id && b.type === state.content.hq);
     if (!hasHq) p.alive = false;
   }
   const alive = state.players.filter((p) => p.alive);

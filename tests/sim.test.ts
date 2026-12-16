@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  BUILDINGS,
-  CAPTURE,
-  ECONOMY,
-  UNITS,
-  createGame,
-  hashState,
-  observe,
-  step,
-  type Command,
-} from '../src/sim/index';
+import { createGame, hashState, observe, step, type Command } from '../src/sim/index';
+import { BUILDINGS, CAPTURE, ECONOMY, UNITS } from './defaults';
 import { findPath } from '../src/sim/pathfinding';
 import { lineWalkable } from '../src/sim/geometry';
 import { generateMap } from '../src/sim/map';

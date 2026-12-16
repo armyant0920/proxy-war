@@ -1,4 +1,4 @@
-import type { BuildingType, HeroId, SkillParams, Stance, UnitType } from './config';
+import type { BuildingType, Content, HeroId, SkillParams, Stance, UnitType } from './config';
 
 export type PlayerId = number;
 export type EntityId = number;
@@ -50,6 +50,8 @@ export interface Unit {
   stance: Stance;
   /** Detachment this unit belongs to; null = under the side's lead. */
   detachment: EntityId | null;
+  /** Body radius (from its type; kept here so geometry needs no content lookup). */
+  radius: number;
   /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
   lastCombat: number;
   /** Timed effects from skills (sorted by skill name; one per skill). */
@@ -167,6 +169,8 @@ export interface ShotEvent {
 
 export interface GameState {
   mode: string;
+  /** The game's content (units, buildings, heroes, economy...), fixed for the whole game. */
+  content: Content;
   tick: number;
   seed: number;
   rngState: number;

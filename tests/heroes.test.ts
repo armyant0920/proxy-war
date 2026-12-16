@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { HERO_RULES, SKILLS, TALENTS, UNITS, createGame, observe, step, unitStats, type GameState } from '../src/sim/index';
+import { createGame, observe, step, unitStats, type GameState } from '../src/sim/index';
+import { HERO_RULES, SKILLS, TALENTS, UNITS } from './defaults';
 import { addUnit, cmd, run, testGame } from './helpers';
 import { briefing, rulesText } from '../src/mcp/situation';
 

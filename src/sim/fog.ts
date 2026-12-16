@@ -1,4 +1,5 @@
-import { BUILDINGS, UNITS } from './config';
+import { unitDef, buildingDef } from './defs';
+
 import { buildingCenter } from './geometry';
 import type { Building, GameState, PlayerId } from './types';
 
@@ -29,12 +30,12 @@ export function updateFog(state: GameState): void {
   }
   for (const u of state.units) {
     if (u.hp <= 0) continue;
-    reveal(state.vision[u.owner]!, width, height, u.x, u.y, UNITS[u.type].sight);
+    reveal(state.vision[u.owner]!, width, height, u.x, u.y, unitDef(state, u.type).sight);
   }
   for (const b of state.buildings) {
     if (b.hp <= 0) continue;
     const c = buildingCenter(b);
-    reveal(state.vision[b.owner]!, width, height, c.x, c.y, BUILDINGS[b.type].sight + Math.max(b.w, b.h) / 2);
+    reveal(state.vision[b.owner]!, width, height, c.x, c.y, buildingDef(state, b.type).sight + Math.max(b.w, b.h) / 2);
   }
   // Building memory: remember what is seen, forget what is seen to be gone.
   for (const p of state.players) {

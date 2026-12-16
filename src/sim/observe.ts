@@ -1,4 +1,6 @@
-import { BUILDINGS, CAPTURE, ECONOMY, HERO_IDS, HERO_RULES, HEROES, SKILLS, UNITS, type BuildingType, type HeroId, type SkillTarget, type Stance, type UnitType } from './config';
+import type { Content } from '../content/types';
+import { unitDef, buildingDef, skillDef, heroDef } from './defs';
+import { type BuildingType, type HeroId, type SkillTarget, type Stance, type UnitType } from './config';
 import { heroOf, maxHp, pendingTalents, skillNumbers } from './heroes';
 import { incomePerSecond, zoneBuildings } from './economy';
 import { populationOf } from './entities';
@@ -95,6 +97,8 @@ export interface ObsPoint {
 }
 
 export interface Observation {
+  /** The game's content (same for everyone, fixed for the game). Not sent each tick over the wire. */
+  content: Content;
   tick: number;
   playerId: PlayerId;
   over: boolean;
@@ -134,7 +138,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (u.hp <= 0) continue;
     if (!unitVisibleTo(state, u, pid)) continue;
     const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u) };
-    if (UNITS[u.type].hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
+    if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.owner === pid) {
       o.order = { ...u.order };
@@ -150,7 +154,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
   for (const b of state.buildings) {
     if (b.hp <= 0) continue;
     if (!buildingVisibleTo(state, b, pid)) continue;
-    const def = BUILDINGS[b.type];
+    const def = buildingDef(state, b.type);
     const o: ObsBuilding = {
       id: b.id, type: b.type, owner: b.owner, tx: b.tx, ty: b.ty, w: b.w, h: b.h,
       maxHp: def.hp, visible: true, hp: b.hp, complete: b.complete,
@@ -160,7 +164,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (b.owner === pid) {
       o.queue = [...b.queue];
       const head = b.queue[0];
-      o.produceProgress = head ? b.produceProgress / UNITS[head].buildTime : 0;
+      o.produceProgress = head ? b.produceProgress / unitDef(state, head).buildTime : 0;
       o.rally = b.rally ? { ...b.rally } : null;
     }
     buildings.push(o);
@@ -168,19 +172,20 @@ export function observe(state: GameState, pid: PlayerId): Observation {
   }
   for (const m of state.memory[pid]!.values()) {
     if (seen.has(m.id)) continue;
-    buildings.push({ ...m, maxHp: BUILDINGS[m.type].hp, visible: false });
+    buildings.push({ ...m, maxHp: buildingDef(state, m.type).hp, visible: false });
   }
   buildings.sort((a, b) => a.id - b.id);
 
   const pop = populationOf(state, pid);
   return {
+    content: state.content,
     tick: state.tick,
     playerId: pid,
     over: state.over,
     winner: state.winner,
     resources: player.resources,
     incomePerSec: incomePerSecond(state, pid),
-    pop: { used: pop.used, queued: pop.queued, cap: ECONOMY.popCap },
+    pop: { used: pop.used, queued: pop.queued, cap: state.content.economy.popCap },
     map: {
       width: state.map.width,
       height: state.map.height,
@@ -192,9 +197,9 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     buildings,
     points: state.points.map((p) => ({
       id: p.id, x: p.x, y: p.y, owner: p.owner, progressOwner: p.progressOwner,
-      progress: p.progress / CAPTURE.max,
+      progress: p.progress / state.content.capture.max,
       fortified: p.owner !== null && zoneBuildings(state, p.id, p.owner).length > 0,
-      paying: p.owner !== null && zoneBuildings(state, p.id, p.owner).some((b) => b.complete && BUILDINGS[b.type].collector),
+      paying: p.owner !== null && zoneBuildings(state, p.id, p.owner).some((b) => b.complete && buildingDef(state, b.type).collector),
     })),
     detachments: state.detachments
       .filter((d) => d.owner === pid)
@@ -211,7 +216,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     ),
     heroesOn: state.heroes,
     hero: observeHero(state, pid),
-    heroPick: state.heroes && !player.hero ? { options: [...HERO_IDS], until: HERO_RULES.autoPickAt } : null,
+    heroPick: state.heroes && !player.hero ? { options: [...state.content.heroIds], until: state.content.heroRules.autoPickAt } : null,
     strikes: state.strikes
       .filter((s) => s.owner === pid || pointVisibleTo(state, s.x, s.y, pid))
       .map((s) => ({ x: s.x, y: s.y, radius: s.radius, landsIn: s.at - state.tick, owner: s.owner, friendlyFire: s.friendlyFire })),
@@ -221,20 +226,20 @@ export function observe(state: GameState, pid: PlayerId): Observation {
 function observeHero(state: GameState, pid: PlayerId): ObsHero | null {
   const h = state.players[pid]?.hero;
   if (!h) return null;
-  const next = HERO_RULES.levels[h.level];
+  const next = state.content.heroRules.levels[h.level];
   return {
     id: h.id,
     level: h.level,
     xp: h.xp,
     nextXp: next ?? null,
     talents: [...h.talents],
-    talentChoice: pendingTalents(h),
+    talentChoice: pendingTalents(state, h),
     unitId: h.unitId,
     respawnIn: h.respawnAt !== null ? Math.max(0, h.respawnAt - state.tick) : null,
-    skills: HEROES[h.id].skills.map((id, slot) => {
-      const def = SKILLS[id]!;
+    skills: heroDef(state, h.id).skills.map((id, slot) => {
+      const def = skillDef(state, id);
       return {
-        id, name: def.name, target: def.target, range: skillNumbers(h, id).range,
+        id, name: def.name, target: def.target, range: skillNumbers(state, h, id).range,
         unlocked: h.level >= def.unlock, readyIn: Math.max(0, h.readyAt[slot]! - state.tick),
       };
     }),

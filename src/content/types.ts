@@ -1,0 +1,180 @@
+// Game content: everything a designer (person or AI) changes without touching
+// code. Two shapes of the same data:
+//  - ContentSource: the JSON file (content/*.json). Times in SECONDS.
+//  - Content: what the simulation reads, compiled from a source. Times in TICKS.
+// Ids (unit types, buildings, skills...) are plain strings defined by the content.
+
+export type UnitType = string;
+export type BuildingType = string;
+export type HeroId = string;
+
+export interface UnitDef {
+  name: string;
+  hp: number;
+  damage: number;
+  range: number; // edge-to-edge attack range
+  cooldown: number; // ticks between attacks (seconds in the source)
+  speed: number; // tiles per second
+  sight: number;
+  radius: number;
+  cost: number;
+  buildTime: number; // ticks (seconds in the source)
+  pop: number;
+  /** Damage multiplier when it hits a building (default 1). */
+  vsBuildings?: number;
+  /** Multiplier on damage it takes from towers (default 1). */
+  fromTowers?: number;
+  /** A hero body: never produced, no pop, grows with its player's hero record. */
+  hero?: boolean;
+}
+
+export interface BuildingDef {
+  name: string;
+  hp: number;
+  w: number;
+  h: number;
+  sight: number;
+  cost: number;
+  buildTime: number; // ticks (seconds in the source)
+  produces: UnitType[];
+  /** Can players place it with a build order (the HQ cannot). */
+  buildable: boolean;
+  /** Only inside the zone of a point you own, at most one per point; makes the point pay. */
+  collector?: boolean;
+  /** Wins and loses the game: a side without one is out. */
+  main?: boolean;
+  /** Shoots enemy units on its own (edge-to-edge range, like units). */
+  attack?: { damage: number; range: number; cooldown: number };
+  /** Heals own units nearby that have been out of combat for `calm` ticks. */
+  heal?: { radius: number; perSecond: number; calm: number };
+}
+
+/**
+ * A skill is one effect kind with a flat bag of numbers; talents change those
+ * numbers. Kinds the engine knows:
+ *  - buff:   everyone of ours within `radius` of the caster (0 = the caster
+ *            only) gets the modifiers for `duration`.
+ *  - strike: after `delay`, `damage` to every unit within `radius` of the
+ *            target point (`friendlyFire` 1: ours too); buildings take `buildingMult`.
+ *  - dash:   charge an enemy unit at `speedMult` x speed; `damage` on contact.
+ */
+export type SkillKind = 'buff' | 'strike' | 'dash';
+export type SkillTarget = 'self' | 'point' | 'unit';
+export interface SkillParams {
+  radius?: number;
+  duration?: number; // ticks (seconds in the source)
+  damageMult?: number;
+  speedMult?: number;
+  damageTakenMult?: number;
+  regen?: number; // hp per second while the buff lasts
+  burnRadius?: number;
+  burnDps?: number;
+  delay?: number; // ticks (seconds in the source)
+  damage?: number;
+  friendlyFire?: number;
+  buildingMult?: number;
+}
+export interface SkillDef {
+  name: string;
+  /** One line for players and agents (English: agents read it). */
+  text: string;
+  kind: SkillKind;
+  target: SkillTarget;
+  range: number;
+  cooldown: number; // ticks (seconds in the source)
+  /** Hero level that unlocks it. */
+  unlock: number;
+  p: SkillParams;
+}
+
+/** A talent adds to or multiplies numbers of the hero ('hero') or of one of its skills (skill id). */
+export interface TalentDef {
+  name: string;
+  text: string;
+  mods: { on: string; key: string; add?: number; mul?: number }[];
+}
+
+export interface HeroDef {
+  /** Skills in slot order. */
+  skills: string[];
+  /** Talent choices offered at these levels: [option A, option B]. */
+  talents: Record<number, [string, string]>;
+}
+
+export interface HeroRules {
+  /** Total XP needed for each level (index = level - 1). */
+  levels: number[];
+  /** Per level above 1: hp and damage grow by this fraction of the base. */
+  growth: number;
+  xpRadius: number;
+  xpPerCost: number;
+  heroBase: number;
+  heroPerLevel: number;
+  respawnBase: number; // ticks (seconds in the source)
+  respawnPerLevel: number; // ticks (seconds in the source)
+  autoPickAt: number; // ticks (seconds in the source)
+  dashMax: number; // ticks (seconds in the source)
+}
+
+export interface Economy {
+  startResources: number;
+  baseIncomePerSec: number;
+  pointIncomePerSec: number;
+  popCap: number;
+  maxQueue: number;
+}
+
+export interface CaptureRules {
+  radius: number;
+  /** Progress needed (ticks of one unit). */
+  max: number;
+  /** At most this many units speed it up. */
+  maxRatePerTick: number;
+}
+
+export interface Content {
+  id: string;
+  name: string;
+  version: number;
+  economy: Economy;
+  capture: CaptureRules;
+  /** Most buildings may go up within this distance of the HQ... */
+  buildRadius: number;
+  /** ...or anywhere within this distance of a point you own. */
+  zoneRadius: number;
+  startUnits: UnitType[];
+  units: Record<UnitType, UnitDef>;
+  buildings: Record<BuildingType, BuildingDef>;
+  skills: Record<string, SkillDef>;
+  talents: Record<string, TalentDef>;
+  heroes: Record<HeroId, HeroDef>;
+  heroRules: HeroRules;
+  /** Hero ids in pick order (the first is the default). */
+  heroIds: HeroId[];
+  /** The building type that is a side's HQ (main: true). */
+  hq: BuildingType;
+  /** Stable hash of the source; replays record it. */
+  hash: string;
+  /** The source it was compiled from (replays of non-default content carry it). */
+  source: ContentSource;
+}
+
+/** The JSON file: like Content, with times in seconds and capture speed in plain terms. */
+export interface ContentSource {
+  $schema?: string;
+  id: string;
+  name: string;
+  version: number;
+  notes?: string;
+  economy: Economy;
+  capture: { radius: number; oneUnitSeconds: number; maxUnits: number };
+  buildRadius: number;
+  zoneRadius: number;
+  startUnits: UnitType[];
+  units: Record<string, UnitDef>;
+  buildings: Record<string, BuildingDef>;
+  skills: Record<string, SkillDef>;
+  talents: Record<string, TalentDef>;
+  heroes: Record<string, HeroDef>;
+  heroRules: HeroRules;
+}

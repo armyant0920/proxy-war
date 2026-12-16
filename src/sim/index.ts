@@ -7,3 +7,5 @@ export { hashState } from './hash';
 export { UNEXPLORED, EXPLORED, VISIBLE } from './fog';
 export { pendingTalents, skillNumbers, unitStats, maxHp } from './heroes';
 export type { ObsHero, ObsStrike } from './observe';
+export { unitDef, buildingDef, skillDef, heroDef } from './defs';
+export { DEFAULT_CONTENT, DEFAULT_SOURCE, compileContent, validateContent } from '../content';

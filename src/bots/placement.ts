@@ -1,4 +1,4 @@
-import { BUILDINGS, UNEXPLORED, type BuildingType, type Observation, type Vec } from '../sim/index';
+import { buildingDef, UNEXPLORED, type BuildingType, type Observation, type Vec } from '../sim/index';
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -11,7 +11,7 @@ const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
  * The server still validates the order (canPlaceBuilding).
  */
 export function findSpot(obs: Observation, type: BuildingType, anchor: Vec, radius: number, aim: Vec): { tx: number; ty: number } | null {
-  const def = BUILDINGS[type];
+  const def = buildingDef(obs, type);
   const { width, height, terrain } = obs.map;
   let best: { tx: number; ty: number; score: number } | null = null;
   for (let ty = Math.floor(anchor.y - radius - def.h); ty <= anchor.y + radius; ty++)

@@ -53,14 +53,14 @@
 
 據點建設（v0.9 起，取代 v0.8 的 `fortify`）：一律用 `build`，`buildingType` 可為 `barracks`、`collector`、`tower`、`medic`。建築中心要在己方據點 7 格內（`ZONE_RADIUS`），或主堡 9 格內（採集點不行）；每個據點一座採集點，第二座回 `COLLECTOR_EXISTS`。對範圍內還有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。
 
-英雄（v0.11 起）：`{ "type": "pickHero", "hero": "commander" | "vanguard" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0 | 1, "x"?, "y"?, "targetId"? }`（拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
+英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0 | 1, "x"?, "y"?, "targetId"? }`（拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
 
 指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
 
 ## 伺服器 → 客戶端
 
 ```jsonc
-{ "t": "welcome", "seat": 1, "kind": "agent", "role": "lead", "detachment": null, "mode": "standard", "seed": 7, "map": { "width": 95, "height": 63, "terrain": "<base64>", "starts": [...] },
+{ "t": "welcome", "seat": 1, "kind": "agent", "role": "lead", "detachment": null, "mode": "standard", "seed": 7, "map": { "width": 95, "height": 63, "terrain": "<base64>", "starts": [...], "content": { ...內容包（v0.12 起）... } },
   "seats": [...], "budget": {...}, "debug": false, "started": false, "window": 0 }   // window: 決策窗口秒數，0＝即時
 { "t": "lobby", "waitingFor": [0] }
 { "t": "start", "tick": 0 }
@@ -79,7 +79,7 @@
 
 與 `src/sim/observe.ts` 的 `Observation` 相同，但：
 - `vision` 是 base64 的位元組陣列（每格 0 未探索、1 已探索、2 目前可見），列優先，寬度為地圖寬。
-- 不含靜態地圖（在 `welcome.map`）。
+- 不含靜態地圖與內容包（都在 `welcome.map`；內容包格式見 `docs/content.md`）。單位、建築的 `type` 和英雄 id 是內容包裡的 id，不再是固定清單。
 - 據點（`points[]`）多兩個公開欄位：`fortified`（擁有者在範圍內有建築，不能被佔）、`paying`（範圍內的採集點已完工）。建築本身跟其他建築一樣受戰爭迷霧限制；蓋在據點範圍內的建築帶 `pointId`。
 - agent 收到的觀察多一個 `budget`：目前可用的指令數與觀察數。
 
