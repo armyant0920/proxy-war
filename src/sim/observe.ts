@@ -1,5 +1,5 @@
 import { BUILDINGS, CAPTURE, ECONOMY, UNITS, type BuildingType, type Stance, type UnitType } from './config';
-import { incomePerSecond } from './economy';
+import { incomePerSecond, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
 import type { EntityId, GameState, Order, PlayerId, ShotEvent, Vec } from './types';
@@ -45,7 +45,7 @@ export interface ObsBuilding {
   queue?: UnitType[];
   produceProgress?: number; // 0..1 for queue[0]
   rally?: Vec | null;
-  /** Outposts: the point it stands on. */
+  /** The point whose zone it stands in. */
   pointId?: EntityId | null;
 }
 
@@ -56,9 +56,9 @@ export interface ObsPoint {
   owner: PlayerId | null;
   progressOwner: PlayerId | null;
   progress: number; // 0..1
-  /** An outpost stands on it (public, like the owner); its type and hp come with the building if you can see it. */
+  /** The owner has buildings in its zone, so it cannot be captured (public, like the owner). The buildings themselves are under fog. */
   fortified: boolean;
-  /** True when it pays income to its owner (outpost complete). Public. */
+  /** It pays its owner: a finished collector stands in the zone. Public. */
   paying: boolean;
 }
 
@@ -152,8 +152,8 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     points: state.points.map((p) => ({
       id: p.id, x: p.x, y: p.y, owner: p.owner, progressOwner: p.progressOwner,
       progress: p.progress / CAPTURE.max,
-      fortified: p.outpostId !== null,
-      paying: p.outpostId !== null && state.buildings.some((b) => b.id === p.outpostId && b.hp > 0 && b.complete),
+      fortified: p.owner !== null && zoneBuildings(state, p.id, p.owner).length > 0,
+      paying: p.owner !== null && zoneBuildings(state, p.id, p.owner).some((b) => b.complete && BUILDINGS[b.type].collector),
     })),
     detachments: state.detachments
       .filter((d) => d.owner === pid)

@@ -1,7 +1,7 @@
 import { DEFAULT_MODE, ECONOMY, MODES, START_UNITS } from './config';
 import { applyCommand, type Command, type CommandResult } from './commands';
 import { createBuilding, createUnit, removeBuildingFootprint, spawnPointFor } from './entities';
-import { updateCapture, updateConstruction, updateIncome, updateProduction } from './economy';
+import { updateCapture, updateConstruction, updateIncome, updateProduction, zoneBuildings } from './economy';
 import { updateFog } from './fog';
 import { generateMap, nearestFreeSpot } from './map';
 import type { GameMap, GameState, PlayerId } from './types';
@@ -41,7 +41,7 @@ export function createGame(opts: GameOptions): GameState {
     over: false,
   };
   for (const p of map.points) {
-    state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0, outpostId: null });
+    state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0 });
   }
   map.starts.forEach((s, pid) => {
     const hq = createBuilding(state, pid, 'hq', s.x, s.y, true);
@@ -91,10 +91,9 @@ function cleanup(state: GameState): void {
   for (const b of state.buildings) {
     if (b.hp > 0) continue;
     removeBuildingFootprint(state, b);
-    // A destroyed outpost leaves its point neutral.
+    // When the owner's last building in a point's zone falls, the point turns neutral.
     const cp = b.pointId !== null ? state.points.find((p) => p.id === b.pointId) : undefined;
-    if (cp && cp.outpostId === b.id) {
-      cp.outpostId = null;
+    if (cp && cp.owner === b.owner && !zoneBuildings(state, cp.id, b.owner).some((x) => x.hp > 0)) {
       cp.owner = null;
       cp.progressOwner = null;
       cp.progress = 0;

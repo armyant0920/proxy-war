@@ -2,12 +2,12 @@ import './style.css';
 import {
   BUILDINGS,
   BUILD_RADIUS,
+  ZONE_RADIUS,
   TICK_RATE,
   UNEXPLORED,
   UNITS,
   createGame,
   observe,
-  outpostFootprint,
   step,
   type BuildingType,
   type Command,
@@ -16,7 +16,6 @@ import {
   type Observation,
   type ObsBuilding,
   type ObsPoint,
-  type OutpostType,
   type UnitType,
   type Stance,
 } from '../sim/index';
@@ -49,7 +48,7 @@ const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
 const opponentName = (o: Opponent): string => (o === 'lead' ? '主代理＋分隊' : o ? `${STYLES[o]!.name} bot` : '無 AI');
 
 
-type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType } | { kind: 'fortify'; type: OutpostType };
+type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType };
 
 document.getElementById('app')!.innerHTML = `
   <div id="topbar"></div>
@@ -371,38 +370,21 @@ class App {
   }
 
   // ---- build placement (client-side preview from observation only) ----
-  /** Our fully captured points with no outpost yet: where a fortify order can go. */
-  fortifiable(): ObsPoint[] {
-    return this.obs.points.filter((p) => p.owner === this.pid && p.progress >= 1 && !p.fortified);
-  }
-
-  /** Fortify mode: the ghost snaps to the nearest point we can fortify. */
-  fortifyTarget(): ObsPoint | null {
-    const w = this.camera.toWorld(this.mouse.x, this.mouse.y);
-    const pts = this.fortifiable().sort((a, b) => Math.hypot(a.x - w.x, a.y - w.y) - Math.hypot(b.x - w.x, b.y - w.y));
-    return pts[0] ?? null;
-  }
-
   ghost(): Ghost | null {
-    if (this.mode.kind === 'fortify') {
-      const p = this.fortifyTarget();
-      if (!p) return null;
-      const { tx, ty } = outpostFootprint(p);
-      return { type: this.mode.type, tx, ty, ok: this.obs.resources >= BUILDINGS[this.mode.type].cost, anchors: [] };
-    }
     if (this.mode.kind !== 'build') return null;
     const def = BUILDINGS[this.mode.type];
     const w = this.camera.toWorld(this.mouse.x, this.mouse.y);
     const tx = Math.round(w.x - def.w / 2);
     const ty = Math.round(w.y - def.h / 2);
+    // Where it may go: our points' zones, and (except collectors) around our HQ.
     const anchors = [
-      ...this.obs.buildings.filter((b) => b.owner === this.pid && b.type === 'hq').map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 })),
-      ...this.obs.points.filter((p) => p.owner === this.pid && p.fortified).map((p) => ({ x: p.x, y: p.y })),
+      ...(BUILDINGS[this.mode.type].collector ? [] : this.obs.buildings.filter((b) => b.owner === this.pid && b.type === 'hq').map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2, r: BUILD_RADIUS }))),
+      ...this.obs.points.filter((p) => p.owner === this.pid).map((p) => ({ x: p.x, y: p.y, r: ZONE_RADIUS })),
     ];
     return { type: this.mode.type, tx, ty, ok: this.placementOk(this.mode.type, tx, ty, anchors), anchors };
   }
 
-  placementOk(type: BuildingType, tx: number, ty: number, anchors: { x: number; y: number }[]): boolean {
+  placementOk(type: BuildingType, tx: number, ty: number, anchors: { x: number; y: number; r: number }[]): boolean {
     const def = BUILDINGS[type];
     const { width, height, terrain } = this.obs.map;
     if (tx < 0 || ty < 0 || tx + def.w > width || ty + def.h > height) return false;
@@ -414,7 +396,14 @@ class App {
     for (const b of this.obs.buildings)
       if (tx < b.tx + b.w && tx + def.w > b.tx && ty < b.ty + b.h && ty + def.h > b.ty) return false;
     const c = { x: tx + def.w / 2, y: ty + def.h / 2 };
-    return anchors.some((a) => Math.hypot(a.x - c.x, a.y - c.y) <= BUILD_RADIUS) && this.obs.resources >= def.cost;
+    if (def.collector) {
+      // One per point: not in the zone of a point that already has our collector.
+      const zone = this.obs.points
+        .filter((p) => p.owner === this.pid && Math.hypot(p.x - c.x, p.y - c.y) <= ZONE_RADIUS)
+        .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y) || a.id - b.id)[0];
+      if (!zone || this.obs.buildings.some((b) => b.owner === this.pid && b.type === 'collector' && b.pointId === zone.id)) return false;
+    }
+    return anchors.some((a) => Math.hypot(a.x - c.x, a.y - c.y) <= a.r) && this.obs.resources >= def.cost;
   }
 
   // ---- input ----
@@ -432,12 +421,6 @@ class App {
         const g = this.ghost()!;
         this.send({ type: 'build', buildingType: g.type, tx: g.tx, ty: g.ty });
         if (!e.shiftKey) this.mode = { kind: 'normal' };
-        return;
-      }
-      if (this.mode.kind === 'fortify') {
-        const p = this.fortifyTarget();
-        if (p) this.send({ type: 'fortify', pointId: p.id, outpostType: this.mode.type });
-        if (!e.shiftKey) this.setMode({ kind: 'normal' });
         return;
       }
       if (this.mode.kind === 'attackMove') {
@@ -586,11 +569,14 @@ class App {
       case 'b':
         this.beginBuild('barracks');
         break;
+      case 'c':
+        this.beginBuild('collector');
+        break;
       case 't':
-        this.beginFortify('tower');
+        this.beginBuild('tower');
         break;
       case 'm':
-        this.beginFortify('medic');
+        this.beginBuild('medic');
         break;
       case 'q':
       case 'w': {
@@ -621,18 +607,6 @@ class App {
       return;
     }
     this.setMode({ kind: 'build', type });
-  }
-
-  beginFortify(type: OutpostType): void {
-    if (!this.fortifiable().length) {
-      this.toast('沒有可以建設的據點：要先完全佔領一個還沒有建築的據點');
-      return;
-    }
-    if (this.obs.resources < BUILDINGS[type].cost) {
-      this.toast(REASON_TEXT.NOT_ENOUGH_RESOURCES);
-      return;
-    }
-    this.setMode({ kind: 'fortify', type });
   }
 
   produce(buildingId: number, t: UnitType): void {
@@ -960,7 +934,7 @@ class App {
           .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
           .join('')}</div>`
       : '';
-    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點後蓋防禦塔或醫療站（T／M）才有收入，摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
+    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點後在範圍內蓋採集點（C）才有收入，再用防禦塔（T）、醫療站（M）保護它；摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
       <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
   }
 
@@ -985,14 +959,17 @@ class App {
       for (const [k, v] of Object.entries(STANCE_TEXT))
         parts.push(`<button data-action="stance" data-v="${k}" title="${v.tip}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${v.name}</button>`);
     }
-    const bdef = BUILDINGS.barracks;
-    parts.push(`<button data-action="build" data-t="barracks" class="${this.mode.kind === 'build' ? 'on' : ''}" ${o.resources >= bdef.cost ? '' : 'disabled'}>
-      建造${bdef.name} <small>(B)</small><br><small>${bdef.cost} 資源・${bdef.buildTime / TICK_RATE} 秒</small></button>`);
-    const canFortify = this.fortifiable().length > 0;
-    for (const [t, key, what] of [['tower', 'T', '射程 6，重裝兵打得到它'], ['medic', 'M', '治療脫離戰鬥 3 秒的單位']] as const) {
+    const ownsPoint = o.points.some((p) => p.owner === this.pid);
+    for (const [t, key, tip] of [
+      ['collector', 'C', '據點唯一的收入來源，每個據點一座，只能蓋在己方據點範圍內'],
+      ['tower', 'T', '自動攻擊射程內的敵人；重裝兵受到的傷害只有 40%'],
+      ['medic', 'M', '治療附近離開戰鬥 3 秒以上的己方單位'],
+      ['barracks', 'B', '生產步槍兵、重裝兵'],
+    ] as const) {
       const d = BUILDINGS[t];
-      parts.push(`<button data-action="fortify" data-t="${t}" title="${what}" class="${this.mode.kind === 'fortify' && this.mode.type === t ? 'on' : ''}" ${canFortify && o.resources >= d.cost ? '' : 'disabled'}>
-        據點蓋${d.name} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
+      const able = o.resources >= d.cost && (t !== 'collector' || ownsPoint);
+      parts.push(`<button data-action="build" data-t="${t}" title="${tip}" class="${this.mode.kind === 'build' && this.mode.type === t ? 'on' : ''}" ${able ? '' : 'disabled'}>
+        ${d.name} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
     }
     return parts.join('');
   }
@@ -1107,9 +1084,6 @@ class App {
       }
       case 'build':
         this.beginBuild(el.dataset.t as BuildingType);
-        break;
-      case 'fortify':
-        this.beginFortify(el.dataset.t as OutpostType);
         break;
     }
   }

@@ -28,7 +28,7 @@ export interface Ghost {
   tx: number;
   ty: number;
   ok: boolean;
-  anchors: { x: number; y: number }[];
+  anchors: { x: number; y: number; r: number }[];
 }
 
 export interface RenderInput {
@@ -175,7 +175,7 @@ export class Renderer {
       for (const a of r.ghost.anchors) {
         const s = cam.toScreen(a.x, a.y);
         ctx.beginPath();
-        ctx.arc(s.x, s.y, BUILD_RADIUS * z, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, a.r * z, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
@@ -199,7 +199,7 @@ export class Renderer {
       ctx.font = `bold ${Math.max(10, 0.9 * z)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText({ hq: '主', barracks: '兵', tower: '塔', medic: '醫' }[b.type], s.x + w / 2, s.y + h / 2 + 1);
+      ctx.fillText({ hq: '主', barracks: '兵', collector: '採', tower: '塔', medic: '醫' }[b.type], s.x + w / 2, s.y + h / 2 + 1);
       ctx.restore();
       // Tower range / heal radius when selected (measured from the building's edge).
       const reachR = BUILDINGS[b.type].attack?.range ?? BUILDINGS[b.type].heal?.radius;

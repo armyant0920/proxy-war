@@ -33,7 +33,7 @@ export function generateMap(seed: number, width = MAP_W, height = MAP_H): GameMa
   const clearZones: { x: number; y: number; r: number }[] = [
     { x: start0.x + hq.w / 2, y: start0.y + hq.h / 2, r: 6 },
     { x: start1.x + hq.w / 2, y: start1.y + hq.h / 2, r: 6 },
-    ...points.map((p) => ({ x: p.x, y: p.y, r: 3.5 })),
+    ...points.map((p) => ({ x: p.x, y: p.y, r: 4.5 })),
   ];
 
   for (let attempt = 0; attempt < 50; attempt++) {
