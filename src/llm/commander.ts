@@ -1,0 +1,138 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
+import type { Connector } from '../net/channel';
+import { chat, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
+
+// An LLM commander that runs anywhere JavaScript runs (here: the browser).
+// It uses exactly the MCP tools Claude Desktop would get, through an
+// in-memory MCP client, so the same Gateway budgets and decision windows apply.
+
+export interface LogEntry {
+  at: number;
+  kind: 'say' | 'tool' | 'result' | 'error' | 'info';
+  text: string;
+}
+export type CommanderStatus = 'starting' | 'thinking' | 'acting' | 'waiting' | 'over' | 'stopped' | 'error';
+
+/** Tool calls in one decision window before we end the turn for the model. */
+const MAX_CALLS_PER_TURN = 16;
+/** Tools the browser commander leaves out: one LLM commands the whole side. */
+const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 'disband_detachment']);
+
+const BROWSER_NOTE = `You play in real time with decision windows: the game pauses while you think. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event to end your turn. Keep turns short — at most a handful of tool calls.`;
+
+export class Commander {
+  status: CommanderStatus = 'starting';
+  log: LogEntry[] = [];
+  tokens = { input: 0, output: 0 };
+  turns = 0;
+  private abort = new AbortController();
+  private client: Client | null = null;
+  private link: GameLink;
+  private reports: string[] = [];
+
+  constructor(
+    private cfg: LlmConfig,
+    connector: Connector,
+    seat: number,
+    private onUpdate: () => void,
+  ) {
+    this.link = new GameLink(connector, seat, `llm:${cfg.model || cfg.provider}`);
+  }
+
+  stop(): void {
+    if (this.status === 'stopped') return;
+    this.status = 'stopped';
+    this.abort.abort();
+    this.link.close();
+    this.onUpdate();
+  }
+
+  private get stopped(): boolean {
+    return this.status === 'stopped';
+  }
+
+  private note(kind: LogEntry['kind'], text: string): void {
+    this.log.push({ at: Date.now(), kind, text });
+    if (this.log.length > 400) this.log.splice(0, this.log.length - 400);
+    this.onUpdate();
+  }
+  private set(s: CommanderStatus): void {
+    if (this.status === 'stopped') return;
+    this.status = s;
+    this.onUpdate();
+  }
+
+  private async call(name: string, args: Record<string, unknown> = {}): Promise<{ text: string; error: boolean }> {
+    const r = await this.client!.callTool({ name, arguments: args });
+    const text = (r.content as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n');
+    return { text, error: !!r.isError };
+  }
+
+  async run(): Promise<void> {
+    try {
+      const mcp = createMcpServer(this.link);
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      this.client = new Client({ name: 'proxy-war-browser', version: '1' });
+      await Promise.all([mcp.connect(a), this.client.connect(b)]);
+      const tools: ToolSpec[] = (await this.client.listTools()).tools
+        .filter((t) => !SKIP.has(t.name))
+        .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as Record<string, unknown> }));
+      const rules = (await this.call('get_rules')).text;
+      const system = `${INSTRUCTIONS}\n\n${BROWSER_NOTE}\n\n# Rules (from get_rules)\n${rules}`;
+      this.note('info', `已連上對局，${tools.length} 個工具可用`);
+      let msgs: Msg[] = [{ role: 'user', text: `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\nGive your first orders, then call wait_for_event.` }];
+      let callsThisTurn = 0;
+      while (!this.stopped && !this.link.over) {
+        this.set('thinking');
+        const reply = await chat(this.cfg, system, msgs, tools, this.abort.signal);
+        if (reply.usage) { this.tokens.input += reply.usage.input; this.tokens.output += reply.usage.output; }
+        if (reply.text) this.note('say', reply.text);
+        msgs.push({ role: 'assistant', text: reply.text, calls: reply.calls });
+        let next: string | null = null;
+        if (!reply.calls.length) {
+          // The model ended its turn without saying so; end it for it.
+          next = (await this.call('wait_for_event')).text;
+        } else {
+          this.set('acting');
+          const results: Extract<Msg, { role: 'tool' }>['results'] = [];
+          for (const c of reply.calls) {
+            if (this.stopped) return;
+            if (c.name === 'wait_for_event') {
+              this.set('waiting');
+              const r = await this.call(c.name, c.args);
+              results.push({ id: c.id, name: c.name, text: r.text });
+              next = r.text;
+              continue;
+            }
+            callsThisTurn++;
+            this.note('tool', `${c.name} ${JSON.stringify(c.args)}`);
+            if (c.name === 'report' && typeof c.args.summary === 'string') this.reports.push(c.args.summary);
+            const r = await this.call(c.name, c.args);
+            if (r.error) this.note('error', `${c.name}：${r.text.slice(0, 200)}`);
+            results.push({ id: c.id, name: c.name, text: r.text, error: r.error });
+          }
+          msgs.push({ role: 'tool', results });
+          if (next === null && callsThisTurn >= MAX_CALLS_PER_TURN) {
+            this.note('info', `這一輪已下 ${callsThisTurn} 個指令，替它結束回合`);
+            next = (await this.call('wait_for_event')).text;
+          }
+        }
+        if (next !== null) {
+          // New decision window: start a fresh, short conversation so the context stays small.
+          this.turns++;
+          callsThisTurn = 0;
+          const recent = this.reports.slice(-3).map((r) => `- ${r}`).join('\n');
+          msgs = [{ role: 'user', text: `New decision window.\n${next}${recent ? `\n\nYour recent reports (your own earlier read of the game):\n${recent}` : ''}\n\nGive your orders, then call wait_for_event.` }];
+        }
+      }
+      if (this.link.over) this.set('over');
+      if (this.link.over) this.note('info', `對局結束，勝方：${this.link.over.winner === null ? '平手' : this.link.over.winner === this.link.seat ? 'LLM' : '對手'}`);
+    } catch (e) {
+      if (this.stopped || (e as Error).name === 'AbortError') return;
+      this.note('error', (e as Error).message + (e instanceof LlmError && e.hint ? `\n${e.hint}` : ''));
+      this.set('error');
+    }
+  }
+}

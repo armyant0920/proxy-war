@@ -25,6 +25,10 @@ import {
 import { applyCommand } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { MapEditor } from '../editor/map-editor';
+import { Commander } from '../llm/commander';
+import { DEFAULTS, type LlmConfig, type Provider } from '../llm/providers';
+import { memoryConnector, type Connector } from '../net/channel';
+import { Room } from '../server/room';
 import type { MapSource } from '../maps/format';
 import { LocalAgents, type LocalSide } from '../bots/local';
 import { STYLES } from '../bots/scripted';
@@ -65,6 +69,7 @@ document.getElementById('app')!.innerHTML = `
     <div id="toasts"></div>
     <div id="replaybar"></div>
     <div id="notes"></div>
+    <div id="llmpanel" hidden></div>
     <div id="overlay"><div class="card"></div></div>
   </div>
   <div id="bottom">
@@ -88,6 +93,7 @@ const overlayCard = overlay.querySelector('.card') as HTMLElement;
 const debugBanner = $('debugbanner');
 const replayBar = $('replaybar');
 const notesEl = $('notes');
+const llmPanel = $('llmpanel');
 replayBar.innerHTML = `
   <span class="tag">重播中</span>
   <button data-action="pause" id="rbPlay"></button>
@@ -228,9 +234,14 @@ class App {
   /** Switch to online mode: connect to the server that served this page. */
   goOnline(info: ServerInfo): void {
     this.serverInfo = info;
+    this.goRemote(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  }
+
+  /** Play through a host: the server that served this page, or a Room in this page (local LLM match). */
+  goRemote(target: string | Connector, role: 'human' | 'spectator' = 'human'): void {
     this.playback = null;
     this.local = null;
-    this.remote = new RemoteLink(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`, {
+    this.remote = new RemoteLink(target, {
       onReject: (reason) => this.toast(reasonText(reason)),
       onReplay: (r) => this.showExport(r),
       onError: (reason, detail) => this.toast(reason === 'NO_SEAT' ? '伺服器上沒有空的人類座位' : `伺服器：${reason} ${detail ?? ''}`),
@@ -241,10 +252,107 @@ class App {
         this.needCenter = true;
         overlay.classList.remove('show');
         this.lobbyShown = '';
-        this.toast(`已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
+        this.toast(this.llm ? (this.remote!.spectator ? '觀戰：腳本 bot 對 LLM' : `LLM 對戰開始，你是 ${PLAYER_NAMES[this.pid]}`) : `已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
       },
-      onClose: () => this.toast('與伺服器的連線中斷，請重新整理頁面'),
+      onClose: () => { if (!this.llm) this.toast('與伺服器的連線中斷，請重新整理頁面'); },
+    }, role);
+  }
+
+  // ---- LLM match in this page: a Room runs here, the LLM plays through the same MCP tools and Gateway ----
+  llm: { room: Room; commander: Commander; cfg: LlmConfig; vs: 'human' | 'bot' } | null = null;
+
+  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot', windowSec: number): void {
+    this.leaveLlmMatch(false);
+    const style = this.opponent === 'rush' ? 'rush' : 'balanced';
+    const room = new Room({
+      seats: [vs === 'human' ? { kind: 'human' } : { kind: 'bot', style }, { kind: 'agent' }],
+      seed: this.seed,
+      content: this.state.content,
+      map: this.customMap,
+      debug: true,
+      window: windowSec,
+      windowTimeoutMs: 10 * 60 * 1000,
     });
+    const commander = new Commander(cfg, memoryConnector(room, '本機對局'), 1, () => this.renderLlmPanel());
+    this.llm = { room, commander, cfg, vs };
+    this.goRemote(memoryConnector(room, '本機對局'), vs === 'bot' ? 'spectator' : 'human');
+    void commander.run();
+    this.renderLlmPanel();
+  }
+
+  leaveLlmMatch(restart = true): void {
+    if (!this.llm) return;
+    const { room, commander } = this.llm;
+    this.llm = null;
+    commander.stop();
+    room.stop();
+    this.remote?.close();
+    this.remote = null;
+    llmPanel.hidden = true;
+    if (restart) this.start(this.seed, undefined, this.customMap);
+  }
+
+  private llmLogShown = '';
+  renderLlmPanel(): void {
+    const l = this.llm;
+    if (!l) { llmPanel.hidden = true; return; }
+    llmPanel.hidden = false;
+    const c = l.commander;
+    const st: Record<string, string> = { starting: '連線中', thinking: '思考中…', acting: '下令中', waiting: '回合結束，遊戲進行中', over: '對局結束', stopped: '已停止', error: '發生錯誤' };
+    const head = `<div class="head"><b>LLM（${PLAYER_NAMES[1]}）</b> <span class="dim">${esc(l.cfg.model)}</span>
+      <span class="llm-st llm-${c.status}">${st[c.status] ?? c.status}</span>
+      <span class="grow"></span><button data-action="llmLeave">結束 LLM 對戰</button></div>
+      <div class="dim">第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}／輸出 ${c.tokens.output.toLocaleString()}${l.vs === 'human' ? '・這是對手的思考，測試用' : ''}</div>`;
+    const rows = c.log.slice(-40).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('');
+    const key = head + rows;
+    if (key === this.llmLogShown) return;
+    this.llmLogShown = key;
+    llmPanel.innerHTML = head + `<div class="llm-log">${rows}</div>`;
+    const log = llmPanel.querySelector('.llm-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  openLlmDialog(): void {
+    const saved = loadLlmSettings();
+    overlayCard.innerHTML = `<h3>LLM 對戰</h3>
+      <p class="dim">LLM 透過和 Claude Desktop 一樣的工具、預算與決策窗口下場（藍軍是你或腳本 bot，LLM 是紅軍）。請求從這個瀏覽器直接送出，API key 只存在這台電腦。<br>
+      claude.ai 的 artifact 禁止連外，要在下載的單檔 HTML 或 <code>npm run dev</code> 裡用。</p>
+      <table class="llm-form">
+        <tr><td>供應商</td><td><select id="llmProv"><option value="anthropic">Anthropic API</option><option value="openai">OpenAI 相容（Ollama、LM Studio、OpenAI…）</option></select></td></tr>
+        <tr><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
+        <tr><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"></td></tr>
+        <tr><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
+        <tr><td>對手</td><td><label><input type="radio" name="llmVs" value="human" checked> 你親自對 LLM</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot 對 LLM（你觀戰）</label></td></tr>
+        <tr><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
+      </table>
+      <p class="dim">本機 LLM 要允許跨網域請求，例如 Ollama 啟動前設定 <code>OLLAMA_ORIGINS=*</code>；LM Studio 在伺服器設定裡開啟 CORS。地圖用目前這張${this.customMap?.file ? `（${esc(this.customMap.file.name)}）` : ''}。</p>
+      <p><button data-action="llmGo">開始</button> <button data-action="closeOverlay">取消</button></p>`;
+    overlay.classList.add('show');
+    const $$ = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
+    const prov = $$<HTMLSelectElement>('llmProv');
+    const fill = (p: Provider, keep: boolean) => {
+      const s = saved[p];
+      $$<HTMLInputElement>('llmUrl').value = keep && s?.baseUrl ? s.baseUrl : DEFAULTS[p].baseUrl;
+      $$<HTMLInputElement>('llmModel').value = keep && s?.model ? s.model : DEFAULTS[p].model;
+      $$<HTMLInputElement>('llmKey').value = s?.apiKey ?? '';
+      $$<HTMLInputElement>('llmRemember').checked = !!s?.apiKey;
+    };
+    prov.value = saved.last ?? 'anthropic';
+    fill(prov.value as Provider, true);
+    prov.onchange = () => fill(prov.value as Provider, true);
+  }
+
+  private llmGo(): void {
+    const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
+    const provider = q<HTMLSelectElement>('llmProv').value as Provider;
+    const cfg: LlmConfig = { provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), model: q<HTMLInputElement>('llmModel').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim() };
+    if (!cfg.baseUrl || !cfg.model) return this.toast('請填網址和模型');
+    if (provider === 'anthropic' && !cfg.apiKey) return this.toast('Anthropic API 需要 API key');
+    const win = Math.max(5, Math.min(60, Number(q<HTMLInputElement>('llmWin').value) || 15));
+    const vs = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value as 'human' | 'bot';
+    saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked);
+    overlay.classList.remove('show');
+    this.startLlmMatch(cfg, vs, win);
   }
 
   /** The only data the client draws from. Debug "reveal all" is the single marked exception. */
@@ -260,6 +368,7 @@ class App {
 
   send(cmd: Command): void {
     if (this.remote) {
+      if (this.remote.spectator) return this.toast('觀戰中，不能下令');
       this.remote.send(cmd);
       return;
     }
@@ -949,6 +1058,7 @@ class App {
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
       ${this.remote ? '' : '<button data-action="mapEditor" title="畫地形、放據點、對稱編輯，做好直接試玩">地圖編輯器</button>'}
+      ${this.remote ? '' : '<button data-action="llm" title="讓 LLM 當紅軍：Anthropic API 或本機 LLM">LLM 對戰…</button>'}
       <button data-action="help">說明 (H)</button>`;
     if (stats !== this.hudParts.stats) {
       this.hudParts.stats = stats;
@@ -1118,6 +1228,15 @@ class App {
         this.centerOnHq();
         this.toast(`現在操控：${PLAYER_NAMES[this.pid]}`);
         break;
+      case 'llm':
+        this.openLlmDialog();
+        break;
+      case 'llmGo':
+        this.llmGo();
+        break;
+      case 'llmLeave':
+        this.leaveLlmMatch();
+        break;
       case 'mapEditor':
         this.openEditor();
         break;
@@ -1244,7 +1363,7 @@ rbSlider.addEventListener('change', () => {
   app.seeking = false;
   app.seek(Number(rbSlider.value));
 });
-for (const el of [topbar, commands, overlay, replayBar]) {
+for (const el of [topbar, commands, overlay, replayBar, llmPanel]) {
   el.addEventListener('mousedown', (e) => {
     const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {
@@ -1288,3 +1407,20 @@ requestAnimationFrame(app.frame);
 void detectServer().then((info) => {
   if (info) app.goOnline(info);
 });
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string }>> & { last?: Provider };
+function loadLlmSettings(): LlmSaved {
+  try { return JSON.parse(localStorage.getItem('pw-llm') ?? '{}') as LlmSaved; } catch { return {}; }
+}
+function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean): void {
+  try {
+    const s = loadLlmSettings();
+    s[p] = { baseUrl: c.baseUrl, model: c.model, ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
+    s.last = p;
+    localStorage.setItem('pw-llm', JSON.stringify(s));
+  } catch { /* no storage */ }
+}

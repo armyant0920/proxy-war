@@ -4,7 +4,7 @@ import { mapFromSource, mapRulesFor, validateMap, type MapSource } from '../maps
 import type { GameMap } from '../sim/types';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.14.0';
+export const BUILD = '0.15.0';
 /**
  * Version of the simulation rules. Replays play back only on the same rules;
  * bump it whenever a change makes the same commands give a different game

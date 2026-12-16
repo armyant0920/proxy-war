@@ -2,6 +2,7 @@ import type { ReplayFile } from '../bots/replay';
 import type { NoteEntry } from '../gateway/notes';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
+import { wsConnector, type Channel, type Connector } from '../net/channel';
 import type { Command, Observation } from '../sim/index';
 
 export interface ServerInfo {
@@ -32,7 +33,7 @@ export async function detectServer(): Promise<ServerInfo | null> {
  * keeps the latest observation the server pushed for our seat.
  */
 export class RemoteLink {
-  private ws: WebSocket;
+  private ch: Channel;
   private nextId = 1;
   map: WireMap | null = null;
   private terrain: Uint8Array | undefined;
@@ -52,12 +53,14 @@ export class RemoteLink {
   connected = false;
   /** Decision-log entries the server sent for our side (every side when revealing in --debug). */
   notes: NoteEntry[] = [];
+  /** We only watch (welcome said so). */
+  spectator = false;
   welcomeSeen(): boolean {
     return this.seat >= 0;
   }
 
   constructor(
-    url: string,
+    target: string | Connector,
     private handlers: {
       onReject: (reason: string) => void;
       onReplay: (r: ReplayFile) => void;
@@ -65,21 +68,31 @@ export class RemoteLink {
       onWelcome: () => void;
       onClose: () => void;
     },
+    /** Watch instead of play (local LLM matches with a bot on our side). */
+    readonly role: 'human' | 'spectator' = 'human',
   ) {
-    this.ws = new WebSocket(url);
-    this.ws.onopen = () => {
-      this.connected = true;
-      this.raw({ t: 'hello', role: 'human' });
-    };
-    this.ws.onclose = () => {
-      this.connected = false;
-      this.handlers.onClose();
-    };
-    this.ws.onmessage = (e) => this.receive(JSON.parse(String(e.data)) as ServerMessage);
+    const connect = typeof target === 'string' ? wsConnector(target) : target;
+    this.ch = connect({
+      open: () => {
+        this.connected = true;
+        this.raw({ t: 'hello', role: this.role });
+      },
+      close: () => {
+        this.connected = false;
+        this.handlers.onClose();
+      },
+      error: () => {},
+      message: (m) => this.receive(m),
+    });
   }
 
   private raw(m: ClientMessage): void {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
+    if (this.connected) this.ch.send(m);
+  }
+
+  /** Leave the game (local LLM matches end this way). */
+  close(): void {
+    this.ch.close();
   }
 
   send(command: Command): void {
@@ -99,6 +112,7 @@ export class RemoteLink {
         this.terrain = b64ToBytes(m.map.terrain);
         this.seats = m.seats;
         this.debug = m.debug;
+        this.spectator = !!m.spectator;
         this.started = m.started;
         this.over = null;
         this.obs = null;
