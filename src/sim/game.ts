@@ -7,6 +7,7 @@ import { generateMap, nearestFreeSpot } from './map';
 import type { GameMap, GameState, PlayerId } from './types';
 import { separateUnits, updateUnits } from './units';
 import { updateStructures } from './structures';
+import { awardXp, heroDied, updateHeroes } from './heroes';
 
 export interface GameOptions {
   seed: number;
@@ -14,6 +15,8 @@ export interface GameOptions {
   map?: GameMap;
   /** Key of MODES (default 'standard'). */
   mode?: string;
+  /** Heroes on (default). Off: nobody gets one unless a pickHero order is given. */
+  heroes?: boolean;
 }
 
 export function createGame(opts: GameOptions): GameState {
@@ -29,11 +32,13 @@ export function createGame(opts: GameOptions): GameState {
     nextId: 1,
     map,
     occupancy: new Int32Array(n),
-    players: map.starts.map((_, id) => ({ id, resources: ECONOMY.startResources, alive: true })),
+    players: map.starts.map((_, id) => ({ id, resources: ECONOMY.startResources, alive: true, hero: null })),
     units: [],
     buildings: [],
     points: [],
     detachments: [],
+    strikes: [],
+    heroes: opts.heroes ?? true,
     vision: map.starts.map(() => new Uint8Array(n)),
     memory: map.starts.map(() => new Map()),
     events: [],
@@ -77,6 +82,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateIncome(state);
   updateConstruction(state);
   updateProduction(state);
+  updateHeroes(state);
   updateUnits(state);
   updateStructures(state);
   separateUnits(state);
@@ -87,7 +93,12 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
 }
 
 function cleanup(state: GameState): void {
+  // Heroes near the fallen earn XP first (a hero that died this tick earns nothing).
+  for (const u of state.units) if (u.hp <= 0) awardXp(state, u);
+  for (const b of state.buildings) if (b.hp <= 0) awardXp(state, b);
+  for (const u of state.units) if (u.hp <= 0) heroDied(state, u);
   state.units = state.units.filter((u) => u.hp > 0);
+  for (const u of state.units) if (u.dash && !state.units.some((t) => t.id === u.dash!.targetId)) u.dash = null;
   // A side that is gone keeps no detachments.
   state.detachments = state.detachments.filter((d) => state.players[d.owner]?.alive !== false);
   for (const b of state.buildings) {

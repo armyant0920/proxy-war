@@ -50,3 +50,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 #notes .note.report .kind { color: #8dd0ff; }
 #notes .note .order { font-size: 12px; color: #8f957f; margin-top: 2px; }
 #notes .note .text { margin-top: 2px; line-height: 1.45; }
+#commands button.hero { border-color: #c9a73b; }
+#commands button.hero:not(:disabled) { background: #3a331a; }
+#topbar .hero-stat b { color: #ffd65a; }

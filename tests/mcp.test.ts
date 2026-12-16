@@ -37,7 +37,7 @@ describe('MCP bridge', () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
-        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules',
+        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'choose_talent', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules', 'pick_hero', 'use_skill',
         'get_situation', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
@@ -54,7 +54,12 @@ describe('MCP bridge', () => {
     // first group, throw everything else at the enemy base.
     let captured = false;
     let fortified = false;
+    expect(text).toMatch(/HERO: not picked yet/);
+    expect(await call('pick_hero', { hero: 'commander' })).toMatch(/^ok/);
+    let rallied = 0;
     for (let i = 0; i < 600 && !/GAME OVER/.test(text); i++) {
+      if (/1\. rally \(self\) READY/.test(text) && (await call('use_skill', { skill: 1 })).startsWith('ok')) rallied++;
+      if (/TALENT CHOICE waiting/.test(text)) expect(await call('choose_talent', { option: 1 })).toMatch(/^ok|ACTION_BUDGET/);
       const hq = /hq#(\d+) at .*produces/.exec(text)?.[1];
       if (hq && !/queue: /.test(text)) await call('produce', { building_id: Number(hq), unit_type: 'rifleman', count: 2 });
       if (!captured) {
@@ -72,6 +77,7 @@ describe('MCP bridge', () => {
     expect(text).toMatch(/GAME OVER/);
     expect(srv.room.state.over).toBe(true);
     expect(fortified).toBe(true);
+    expect(rallied).toBeGreaterThan(0);
   }, 180_000);
 
   it('reports bad references and refused orders clearly', async () => {

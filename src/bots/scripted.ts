@@ -4,6 +4,9 @@ import {
   TICK_RATE,
   UNITS,
   ZONE_RADIUS,
+  SKILLS,
+  TALENTS,
+  type HeroId,
   type BuildingType,
   type Command,
   type ObsBuilding,
@@ -33,6 +36,9 @@ export interface BotStyle {
   barracksAt: number;
   /** The defence it adds to a point once the collector is up. */
   defense: 'tower' | 'medic';
+  /** Hero it picks, and which talent option it always takes (0 or 1). */
+  hero: HeroId;
+  talent: number;
 }
 
 export const STYLES: Record<string, BotStyle> = {
@@ -44,6 +50,8 @@ export const STYLES: Record<string, BotStyle> = {
     mix: ['rifleman', 'rifleman', 'assault'],
     barracksAt: 45,
     defense: 'tower',
+    hero: 'commander',
+    talent: 0,
   },
   rush: {
     name: '速攻',
@@ -53,6 +61,8 @@ export const STYLES: Record<string, BotStyle> = {
     mix: ['assault', 'rifleman'],
     barracksAt: Infinity,
     defense: 'medic',
+    hero: 'vanguard',
+    talent: 1,
   },
 };
 
@@ -60,6 +70,8 @@ const MAX_BARRACKS = 3;
 const FLOAT_LIMIT = 500;
 /** Idle units this close to a point we do not own will take it, on top of planned captures. */
 const OPPORTUNISTIC_RANGE = 4;
+/** The hero walks home below this share of hp. */
+const HERO_RETREAT_HP = 0.3;
 /** Idle units below this share of hp walk to a medic station of ours, if there is one. */
 const RETREAT_HP = 0.5;
 const RETREAT_MAX_DIST = 30;
@@ -108,6 +120,9 @@ export class ScriptedBot implements Controller {
     const home = center(hq);
     const mapMid = { x: obs.map.width / 2, y: obs.map.height / 2 };
     const used = new Set<number>();
+
+    // H. Hero: pick, take talents, use skills by simple rules.
+    cmds.push(...this.heroOrders(obs, mine, enemies, home, used));
 
     // 0. Points first: a collector makes a point pay; then one defence beside it.
     let resources = obs.resources;
@@ -280,6 +295,58 @@ export class ScriptedBot implements Controller {
   }
 
   /** First legal barracks spot near the HQ, leaning toward the map center, with a gap around the HQ. */
+  private heroOrders(obs: Observation, mine: ObsUnit[], enemies: ObsUnit[], home: Vec, used: Set<number>): Command[] {
+    const out: Command[] = [];
+    if (obs.heroPick) {
+      out.push({ type: 'pickHero', hero: this.style.hero, note: `規則：${this.style.name}風格固定選${UNITS[this.style.hero].name}` });
+      return out;
+    }
+    const h = obs.hero;
+    if (!h) return out;
+    if (h.talentChoice) {
+      const t = h.talentChoice[this.style.talent]!;
+      out.push({ type: 'chooseTalent', option: this.style.talent, note: `規則：天賦固定選第 ${this.style.talent + 1} 個（${TALENTS[t]?.name ?? t}）` });
+    }
+    const me = mine.find((u) => u.id === h.unitId);
+    if (!me) return out;
+    // Badly hurt: walk home and stay out of the army.
+    if (me.hp < me.maxHp * HERO_RETREAT_HP) {
+      used.add(me.id);
+      if (d(me, home) > 6 && me.order?.type !== 'move')
+        out.push({ type: 'move', unitIds: [me.id], x: home.x + 3, y: home.y, note: `規則：英雄血量低於 ${HERO_RETREAT_HP * 100}%，回主堡` });
+      return out;
+    }
+    h.skills.forEach((sk, slot) => {
+      if (!sk.unlocked || sk.readyIn > 0) return;
+      const def = SKILLS[sk.id]!;
+      const near = (r: number, of: Vec, who: ObsUnit[]) => who.filter((u) => d(u, of) <= r);
+      if (def.kind === 'buff' && (def.p.radius ?? 0) > 0) {
+        const allies = near(def.p.radius!, me, mine).length - 1;
+        if (allies >= 3 && near(8, me, enemies).length >= 2)
+          out.push({ type: 'useSkill', slot, note: `規則：${allies} 名友軍在旁、敵人逼近，施放${def.name}` });
+      } else if (def.kind === 'buff') {
+        if (near(5, me, enemies).length >= 2 && me.hp < me.maxHp * 0.7)
+          out.push({ type: 'useSkill', slot, note: `規則：被圍攻且血量低於 70%，施放${def.name}` });
+      } else if (def.kind === 'strike') {
+        const r = def.p.radius ?? 0;
+        let best: { c: ObsUnit; n: number } | null = null;
+        for (const c of enemies) {
+          if (d(c, me) > sk.range) continue;
+          const n = near(r, c, enemies).length;
+          if (near(r + 1, c, mine).length > 0) continue; // would hit our own
+          if (!best || n > best.n || (n === best.n && c.id < best.c.id)) best = { c, n };
+        }
+        if (best && best.n >= 3)
+          out.push({ type: 'useSkill', slot, x: best.c.x, y: best.c.y, note: `規則：${best.n} 名敵人聚在一起且附近沒有友軍，施放${def.name}` });
+      } else if (def.kind === 'dash') {
+        const t = [...enemies].filter((e) => d(e, me) <= sk.range).sort((a, b) => d(a, me) - d(b, me) || a.id - b.id)[0];
+        if (t && me.hp > me.maxHp * 0.5)
+          out.push({ type: 'useSkill', slot, targetId: t.id, note: `規則：血量足夠，${def.name}最近的敵人` });
+      }
+    });
+    return out;
+  }
+
   private findBuildSpot(obs: Observation, hq: ObsBuilding, to: Vec): Vec | null {
     const home = center(hq);
     const spot = findSpot(obs, 'barracks', home, BUILD_RADIUS, toward(home, to, 5));

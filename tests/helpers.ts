@@ -16,7 +16,7 @@ export function testMap(walls: [number, number][] = [], points = [{ x: 20, y: 10
 
 /** Game on the test map with the starting units removed. */
 export function testGame(walls: [number, number][] = [], points?: { x: number; y: number }[]): GameState {
-  const s = createGame({ seed: 1, map: testMap(walls, points) });
+  const s = createGame({ seed: 1, map: testMap(walls, points), heroes: false });
   s.units = [];
   return s;
 }

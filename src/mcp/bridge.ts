@@ -11,7 +11,7 @@ import { BUILD } from '../bots/replay';
 import { findSpot, toward } from '../bots/placement';
 import type { ClientMessage, ServerMessage } from '../gateway/protocol';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
-import { BUILD_RADIUS, BUILDINGS, ECONOMY, STANCES, ZONE_RADIUS, TICK_RATE, UNITS, type Command, type Observation, type BuildingType, type Stance, type UnitType } from '../sim/index';
+import { BUILD_RADIUS, BUILDINGS, ECONOMY, HERO_IDS, HERO_RULES, HEROES, STANCES, ZONE_RADIUS, type HeroId, TICK_RATE, UNITS, type Command, type Observation, type BuildingType, type Stance, type UnitType } from '../sim/index';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 import { asciiMap, briefing, diffEvents, fmtTime, pointLabel, rulesText } from './situation';
 
@@ -225,7 +225,7 @@ You can only command units of your detachment. Refer to them by id, group label 
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time. Write them in the language the user talks to you in.`;
 
 const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
-Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
+Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop; hero: pick_hero, use_skill, choose_talent); then call wait_for_event and repeat until the game is over.
 Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …); a captured point pays only after you build a collector in its zone.
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
@@ -509,6 +509,43 @@ export function createMcpServer(link: GameLink): McpServer {
         if (tx === undefined || ty === undefined) return 'give point, or both x and y';
         const r = await link.command(withWhy({ type: 'build', buildingType: a.type, tx, ty }, a.why));
         return r === 'ok' ? `ok: ${a.type} going up in ${where}` : `${a.type} in ${where} → ${r}`;
+      }),
+    );
+
+    server.registerTool(
+      'pick_hero',
+      {
+        description: `Pick your side's hero (once, within the first ${HERO_RULES.autoPickAt / TICK_RATE}s; otherwise ${HERO_IDS[0]} is given). It appears at your hq. Options: ${HERO_IDS.map((id) => `${id} (${HEROES[id].skills.join(' + ')})`).join(', ')}. See get_rules for stats, skills and talents.`,
+        inputSchema: { hero: z.enum(HERO_IDS as [HeroId, ...HeroId[]]), why: whySchema },
+      },
+      guard(async (a: { hero: HeroId; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'pickHero', hero: a.hero }, a.why));
+        return r === 'ok' ? `ok: ${a.hero} is coming out of the hq` : `pick_hero → ${r}`;
+      }),
+    );
+
+    server.registerTool(
+      'use_skill',
+      {
+        description:
+          'Cast one of your hero\'s skills: skill 1 or 2 (see get_situation for which is READY). Self skills need no target; point skills need x,y (within range; a strike lands after a delay and may hit your own units); unit skills need target_id (an enemy unit). Costs one order.',
+        inputSchema: { skill: z.number().int().min(1).max(2), x: z.number().optional(), y: z.number().optional(), target_id: z.number().int().optional(), why: whySchema },
+      },
+      guard(async (a: { skill: number; x?: number; y?: number; target_id?: number; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'useSkill', slot: a.skill - 1, x: a.x, y: a.y, targetId: a.target_id }, a.why));
+        return r === 'ok' ? `ok: skill ${a.skill} cast` : `use_skill ${a.skill} → ${r}`;
+      }),
+    );
+
+    server.registerTool(
+      'choose_talent',
+      {
+        description: 'Take talent option 1 or 2 when your hero has a talent choice waiting (get_situation shows both). Costs one order.',
+        inputSchema: { option: z.number().int().min(1).max(2), why: whySchema },
+      },
+      guard(async (a: { option: number; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'chooseTalent', option: a.option - 1 }, a.why));
+        return r === 'ok' ? `ok: talent ${a.option} taken` : `choose_talent → ${r}`;
       }),
     );
 

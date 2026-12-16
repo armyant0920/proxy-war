@@ -8,6 +8,8 @@ import {
   STANCES,
   UNITS,
   ZONE_RADIUS,
+  HEROES,
+  type HeroId,
   type BuildingType,
   type Stance,
   type UnitType,
@@ -16,6 +18,7 @@ import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
 import { zoneBuildings } from './economy';
+import { chooseTalent, pendingTalents, pickHero, useSkill } from './heroes';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
@@ -35,6 +38,10 @@ export type CommandBody =
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
   | { type: 'setRally'; buildingId: EntityId; x: number; y: number }
   | { type: 'setStance'; unitIds: EntityId[]; stance: Stance }
+  /** Heroes: pick one (once; the hero appears at the HQ), cast a skill slot, take a talent option (0 or 1). */
+  | { type: 'pickHero'; hero: HeroId }
+  | { type: 'useSkill'; slot: number; x?: number; y?: number; targetId?: EntityId }
+  | { type: 'chooseTalent'; option: number }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
   | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
   | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
@@ -72,6 +79,13 @@ export type RejectReason =
   | 'SHARE_EXCEEDED'
   | 'NO_DETACHMENT'
   | 'COLLECTOR_EXISTS'
+  | 'BAD_HERO'
+  | 'ALREADY_PICKED'
+  | 'NO_HERO'
+  | 'HERO_DEAD'
+  | 'SKILL_LOCKED'
+  | 'ON_COOLDOWN'
+  | 'NO_TALENT_PENDING'
   | 'FORTIFIED';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
@@ -231,6 +245,21 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const b = createBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty, false);
       b.pointId = r.zone ?? null;
       return { ok: true };
+    }
+    case 'pickHero': {
+      if (player.hero) return reject('ALREADY_PICKED');
+      if (typeof cmd.hero !== 'string' || !HEROES[cmd.hero]) return reject('BAD_HERO');
+      return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
+    }
+    case 'useSkill': {
+      if (!Number.isInteger(cmd.slot)) return reject('BAD_ARGS');
+      const err = useSkill(state, pid, cmd.slot, { x: cmd.x, y: cmd.y, unitId: cmd.targetId });
+      return err ? reject(err) : { ok: true };
+    }
+    case 'chooseTalent': {
+      if (!player.hero) return reject('NO_HERO');
+      if (!pendingTalents(player.hero)) return reject('NO_TALENT_PENDING');
+      return chooseTalent(state, pid, cmd.option) ? { ok: true } : reject('BAD_ARGS');
     }
     case 'setStance': {
       if (!STANCES.includes(cmd.stance)) return reject('BAD_STANCE');

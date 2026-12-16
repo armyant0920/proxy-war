@@ -44,6 +44,8 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     stance: 'defensive',
     detachment: null,
     lastCombat: NO_COMBAT,
+    buffs: [],
+    dash: null,
   };
   state.units.push(u);
   return u;

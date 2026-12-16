@@ -259,7 +259,7 @@ export class Gateway {
     }
     this.queue.push({ player: c.pid, command });
     if (typeof command.note === 'string' && command.note.trim()) {
-      this.log(c, 'order', command.note.trim().slice(0, NOTES.maxOrderNote), describeCommand(command, this.state));
+      this.log(c, 'order', command.note.trim().slice(0, NOTES.maxOrderNote), describeCommand(command, this.state, c.pid));
     }
     return { ok: true };
   }

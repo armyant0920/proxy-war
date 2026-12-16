@@ -1,4 +1,5 @@
-import { BUILDINGS, CAPTURE, ECONOMY, UNITS, type BuildingType, type Stance, type UnitType } from './config';
+import { BUILDINGS, CAPTURE, ECONOMY, HERO_IDS, HERO_RULES, HEROES, SKILLS, UNITS, type BuildingType, type HeroId, type SkillTarget, type Stance, type UnitType } from './config';
+import { heroOf, maxHp, pendingTalents, skillNumbers } from './heroes';
 import { incomePerSecond, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
@@ -17,6 +18,37 @@ export interface ObsUnit {
   targetId?: EntityId | null;
   stance?: Stance;
   detachment?: EntityId | null;
+  /** Heroes: level (seen by anyone who sees the hero). */
+  heroLevel?: number;
+  /** Skill effects on it right now (skill ids). */
+  buffs?: string[];
+}
+
+/** Your own hero (never the enemy's progress). */
+export interface ObsHero {
+  id: HeroId;
+  level: number;
+  xp: number;
+  /** XP total for the next level; null at the top level. */
+  nextXp: number | null;
+  talents: string[];
+  /** Two talent ids to choose from, when a choice is waiting. */
+  talentChoice: [string, string] | null;
+  /** The hero unit, or null while it is dead. */
+  unitId: EntityId | null;
+  /** Ticks until it comes back (while dead). */
+  respawnIn: number | null;
+  skills: { id: string; name: string; target: SkillTarget; range: number; unlocked: boolean; readyIn: number }[];
+}
+
+/** A strike on its way down that you can see (yours always). */
+export interface ObsStrike {
+  x: number;
+  y: number;
+  radius: number;
+  landsIn: number;
+  owner: PlayerId;
+  friendlyFire: boolean;
 }
 
 export interface ObsDetachment {
@@ -82,6 +114,13 @@ export interface Observation {
   detachments: ObsDetachment[];
   mode: string;
   events: ShotEvent[];
+  /** Heroes are on in this game. */
+  heroesOn: boolean;
+  /** Your hero, once picked. */
+  hero: ObsHero | null;
+  /** Heroes you can still pick from, and until which tick (then the first is given to you). Empty once picked. */
+  heroPick: { options: HeroId[]; until: number } | null;
+  strikes: ObsStrike[];
 }
 
 /**
@@ -94,7 +133,9 @@ export function observe(state: GameState, pid: PlayerId): Observation {
   for (const u of state.units) {
     if (u.hp <= 0) continue;
     if (!unitVisibleTo(state, u, pid)) continue;
-    const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: UNITS[u.type].hp };
+    const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u) };
+    if (UNITS[u.type].hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
+    if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.owner === pid) {
       o.order = { ...u.order };
       o.targetId = u.targetId;
@@ -168,5 +209,34 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     events: state.events.filter(
       (e) => pointVisibleTo(state, e.x1, e.y1, pid) || pointVisibleTo(state, e.x2, e.y2, pid),
     ),
+    heroesOn: state.heroes,
+    hero: observeHero(state, pid),
+    heroPick: state.heroes && !player.hero ? { options: [...HERO_IDS], until: HERO_RULES.autoPickAt } : null,
+    strikes: state.strikes
+      .filter((s) => s.owner === pid || pointVisibleTo(state, s.x, s.y, pid))
+      .map((s) => ({ x: s.x, y: s.y, radius: s.radius, landsIn: s.at - state.tick, owner: s.owner, friendlyFire: s.friendlyFire })),
+  };
+}
+
+function observeHero(state: GameState, pid: PlayerId): ObsHero | null {
+  const h = state.players[pid]?.hero;
+  if (!h) return null;
+  const next = HERO_RULES.levels[h.level];
+  return {
+    id: h.id,
+    level: h.level,
+    xp: h.xp,
+    nextXp: next ?? null,
+    talents: [...h.talents],
+    talentChoice: pendingTalents(h),
+    unitId: h.unitId,
+    respawnIn: h.respawnAt !== null ? Math.max(0, h.respawnAt - state.tick) : null,
+    skills: HEROES[h.id].skills.map((id, slot) => {
+      const def = SKILLS[id]!;
+      return {
+        id, name: def.name, target: def.target, range: skillNumbers(h, id).range,
+        unlocked: h.level >= def.unlock, readyIn: Math.max(0, h.readyAt[slot]! - state.tick),
+      };
+    }),
   };
 }

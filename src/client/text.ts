@@ -24,6 +24,13 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   SHARE_EXCEEDED: '分給分隊的預算加起來不能超過 100%',
   NO_DETACHMENT: '找不到這個分隊',
   COLLECTOR_EXISTS: '這個據點已經有採集點了（每個據點一座）',
+  BAD_HERO: '沒有這位英雄',
+  ALREADY_PICKED: '已經選過英雄了',
+  NO_HERO: '還沒有英雄',
+  HERO_DEAD: '英雄陣亡中，等復活',
+  SKILL_LOCKED: '技能還沒解鎖（需要更高等級）',
+  ON_COOLDOWN: '技能冷卻中',
+  NO_TALENT_PENDING: '現在沒有可選的天賦',
   FORTIFIED: '敵方在這個據點範圍內還有建築，要全部打掉才能佔',
 };
 
@@ -71,6 +78,8 @@ export const HELP_HTML = `
 <tr><td>A ＋ 左鍵</td><td>攻擊移動（沿路遇敵會交戰）</td></tr>
 <tr><td>S</td><td>停止</td></tr>
 <tr><td>B</td><td>建造兵營（左鍵放置，右鍵／Esc 取消）</td></tr>
+<tr><td>E / R</td><td>英雄技能 1／2（指定地點或敵人的技能：按下後左鍵點目標）</td></tr>
+<tr><td>F</td><td>選取英雄並移動鏡頭</td></tr>
 <tr><td>C / T / M</td><td>蓋採集點／防禦塔／醫療站（左鍵放置；要蓋在己方據點範圍內，塔和醫療站也可以蓋在主堡附近）</td></tr>
 <tr><td>Q / W</td><td>選中建築時生產第 1 / 2 種單位</td></tr>
 <tr><td>Ctrl＋1~9 / 1~9</td><td>編隊 / 選取編隊</td></tr>
@@ -81,7 +90,30 @@ export const HELP_HTML = `
 <tr><td>小地圖</td><td>左鍵移動鏡頭，右鍵下移動指令；按 A 後左鍵＝攻擊移動</td></tr>
 </table>
 <p>勝利條件：摧毀敵方主堡。用右鍵點據點中心下達佔領指令，單位會進圈停下佔領（圈內有敵人時進度凍結）。佔領後可以在據點範圍（建造時會顯示範圍圈）內蓋建築：<b>採集點</b>是據點唯一的收入來源（每點一座、很脆弱），<b>防禦塔</b>、<b>醫療站</b>、兵營用來保護它。敵方據點範圍內的建築要全部打掉才能佔；自己最後一座被打掉，據點回到中立。重裝兵和防禦塔射程相同，但重裝兵受到防禦塔的傷害只有 40%；突擊兵對建築傷害 1.5 倍；醫療站只治療離開戰鬥 3 秒以上的單位。</p>
+<p>英雄：開局 30 秒內在下方按鈕選一位（沒選會自動給指揮官）。英雄附近的敵人陣亡會給經驗，升級變強；2、4、6 級各選一個天賦。E／R 放技能，F 選取英雄。陣亡後在主堡倒數復活，等級和天賦保留。</p>
 <p>移動指令會無視敵人直接走過去；要邊走邊打請用攻擊移動。</p>
 <p class="dim">「匯出／重播…」：複製這一局（回報問題用），或貼上之前的對局從頭觀看；看完可接手繼續玩。</p>
 <p class="dim">上方「對手」切換敵方 bot 風格（穩健／速攻／無 AI）；「觀戰」讓我方也交給 bot。「切換操控方」可改操作另一方。</p>
 `;
+
+/** Skill and talent descriptions for the UI (the data's own text is English, for agents). */
+export const SKILL_TEXT: Record<string, string> = {
+  rally: '周圍 6 格內的己方單位攻擊 +30%、移動 +20%，持續 6 秒',
+  artillery: '指定 10 格內一點，1.5 秒後落彈，半徑 2.5 內不分敵我 120 傷害',
+  charge: '衝向 7 格內的一個敵方單位，撞到時造成 60 傷害',
+  guard: '6 秒內受到的傷害減半',
+};
+export const TALENT_TEXT: Record<string, string> = {
+  rally_wide: '號令範圍 +3',
+  rally_mend: '號令期間單位每秒回 5 血',
+  arty_fast: '砲擊冷卻 −15 秒',
+  arty_wide: '砲擊半徑 +1',
+  cmd_range: '英雄射程 +1.5',
+  rally_shield: '號令期間單位受到的傷害 −20%',
+  charge_fast: '衝鋒冷卻 −5 秒',
+  charge_hard: '衝鋒傷害 +40',
+  guard_thorns: '堅守期間周圍 3 格敵人每秒受 15 傷害',
+  guard_long: '堅守時間 +3 秒',
+  van_hp: '生命上限 +25%',
+  van_leech: '攻擊時吸血 20%',
+};

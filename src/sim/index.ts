@@ -5,3 +5,5 @@ export { applyCommand, canPlaceBuilding, type Command, type CommandBody, type Co
 export { observe, type Observation, type ObsUnit, type ObsBuilding, type ObsPoint, type ObsDetachment } from './observe';
 export { hashState } from './hash';
 export { UNEXPLORED, EXPLORED, VISIBLE } from './fog';
+export { pendingTalents, skillNumbers, unitStats, maxHp } from './heroes';
+export type { ObsHero, ObsStrike } from './observe';

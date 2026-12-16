@@ -1,6 +1,7 @@
 import {
   BUILDINGS,
   BUILD_RADIUS,
+  TICK_RATE,
   CAPTURE,
   UNITS,
   VISIBLE,
@@ -13,7 +14,8 @@ import {
 import { Camera, playerColor, SELECT_COLOR } from './view';
 
 export interface Effect {
-  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark';
+  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast';
+  r?: number;
   x1: number;
   y1: number;
   x2: number;
@@ -67,6 +69,10 @@ export class Renderer {
 
   addShots(events: ShotEvent[], obs: Observation, now: number): void {
     for (const e of events) {
+      if (e.blast) {
+        this.effects.push({ kind: 'blast', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 500, r: e.blast });
+        continue;
+      }
       const shooter = obs.units.find((u) => u.id === e.shooterId) ?? obs.buildings.find((b) => b.id === e.shooterId);
       this.effects.push({
         kind: e.melee ? 'melee' : 'shot',
@@ -273,11 +279,38 @@ export class Renderer {
           else ctx.lineTo(px, py);
         }
         ctx.closePath();
+      } else if (def.hero) {
+        // Heroes: a star, so they stand out from the squads.
+        for (let k = 0; k < 10; k++) {
+          const a = -Math.PI / 2 + (k * Math.PI) / 5;
+          const rr = k % 2 === 0 ? rad * 1.5 : rad * 0.7;
+          const px = s.x + Math.cos(a) * rr;
+          const py = s.y + Math.sin(a) * rr;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
       } else {
         ctx.rect(s.x - rad, s.y - rad, rad * 2, rad * 2);
       }
       ctx.fill();
       ctx.stroke();
+      if (u.buffs?.length) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,214,90,0.8)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, rad * 1.7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (u.heroLevel && z >= 10) {
+        ctx.font = `bold ${Math.max(9, 0.45 * z)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#0b0d0a';
+        ctx.fillText(String(u.heroLevel), s.x, s.y + 1);
+      }
       if (u.hp < u.maxHp || r.selection.has(u.id)) {
         bar(ctx, s.x - rad - 2, s.y - rad - 6, rad * 2 + 4, 3, u.hp / u.maxHp, col);
       }
@@ -292,6 +325,25 @@ export class Renderer {
         ctx.fillStyle = '#f4f1c9';
         ctx.fillText(det, s.x, s.y - rad - 7);
       }
+    }
+
+    // Strikes on their way down: a warning circle that fills as it lands.
+    for (const st of obs.strikes ?? []) {
+      const c = cam.toScreen(st.x, st.y);
+      const total = 1.5 * TICK_RATE;
+      const k = Math.max(0, Math.min(1, 1 - st.landsIn / total));
+      ctx.save();
+      ctx.strokeStyle = '#ff5a4e';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, st.radius * z, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255,90,78,${0.12 + 0.25 * k})`;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, st.radius * z * k, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Effects.
@@ -309,6 +361,11 @@ export class Renderer {
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
+      } else if (e.kind === 'blast') {
+        ctx.fillStyle = '#ffb347';
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, (e.r ?? 1) * z * (1.2 - 0.4 * k), 0, Math.PI * 2);
+        ctx.fill();
       } else if (e.kind === 'melee') {
         ctx.fillStyle = '#fff1a8';
         ctx.beginPath();
