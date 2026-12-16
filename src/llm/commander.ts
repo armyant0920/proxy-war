@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
+import { fmtTime } from '../mcp/situation';
 import type { Connector } from '../net/channel';
 import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
 
@@ -10,7 +11,7 @@ import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } f
 
 export interface LogEntry {
   at: number;
-  kind: 'say' | 'think' | 'tool' | 'result' | 'error' | 'info';
+  kind: 'say' | 'think' | 'tool' | 'result' | 'error' | 'info' | 'turn';
   text: string;
 }
 export type CommanderStatus = 'starting' | 'thinking' | 'acting' | 'waiting' | 'over' | 'stopped' | 'error';
@@ -98,9 +99,13 @@ export class Commander {
         .filter((t) => !SKIP.has(t.name))
         .map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema as Record<string, unknown> }));
       const rules = (await this.call('get_rules')).text;
-      const system = `${INSTRUCTIONS}\n\n${BROWSER_NOTE}\n\n# Rules (from get_rules)\n${rules}`;
+      const lang = this.cfg.language?.trim();
+      const langNote = lang ? `\n\nWrite the "why" of your orders and your reports in ${lang}; the people watching read them in that language. Tool names and arguments stay as they are.` : '';
+      const system = `${INSTRUCTIONS}\n\n${BROWSER_NOTE}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
       this.note('info', `已連上對局，${tools.length} 個工具可用`);
       let msgs: Msg[] = [{ role: 'user', text: `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\nGive your first orders, then call wait_for_event.` }];
+      this.turns = 1;
+      this.note('turn', `第 1 輪・${fmtTime(this.link.tick)}`);
       let callsThisTurn = 0;
       while (!this.stopped && !this.link.over) {
         this.set('thinking');
@@ -150,6 +155,7 @@ export class Commander {
           // New decision window: start a fresh, short conversation so the context stays small.
           this.turns++;
           callsThisTurn = 0;
+          this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
           const recent = this.reports.slice(-3).map((r) => `- ${r}`).join('\n');
           msgs = [{ role: 'user', text: `New decision window.\n${next}${recent ? `\n\nYour recent reports (your own earlier read of the game):\n${recent}` : ''}\n\nGive your orders, then call wait_for_event.` }];
         }

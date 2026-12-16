@@ -22,9 +22,10 @@ import {
   type HeroId,
   type Stance,
 } from '../sim/index';
-import { applyCommand } from '../sim/index';
+import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { MapEditor } from '../editor/map-editor';
+import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
 import { DEFAULTS, listModels, LlmError, type LlmConfig, type Provider } from '../llm/providers';
 import { memoryConnector, type Connector } from '../net/channel';
@@ -151,13 +152,33 @@ class App {
   /** A map loaded from a map file (editor or import); undefined = generate from the seed. */
   customMap: GameMap | undefined = undefined;
   private editor: MapEditor | null = null;
+  /** Content from the content editor or a replay; undefined = the default pack. Kept across restarts. */
+  customContent: Content | undefined = undefined;
+  private contentEditor: ContentEditor | null = null;
   private pausedBeforeEditor = false;
+
+  openContentEditor(): void {
+    this.contentEditor ??= new ContentEditor(
+      () => this.state.content,
+      () => this.customMap,
+      (content) => {
+        this.start((Math.random() * 1e9) | 0, content, this.customMap);
+        this.paused = false;
+        this.toast(`試玩內容：${content.name}`);
+      },
+      () => { this.paused = this.pausedBeforeEditor; },
+      (msg) => this.toast(msg),
+    );
+    this.pausedBeforeEditor = this.paused;
+    this.paused = true;
+    this.contentEditor.open();
+  }
 
   openEditor(): void {
     this.editor ??= new MapEditor(
       () => this.state.content,
       (map) => {
-        this.start((Math.random() * 1e9) | 0, undefined, map);
+        this.start((Math.random() * 1e9) | 0, this.customContent, map);
         this.paused = false;
         this.toast(`試玩地圖：${map.file?.name ?? ''}`);
       },
@@ -173,6 +194,7 @@ class App {
   start(seed: number, content?: Content, map?: GameMap): void {
     this.seed = seed;
     this.customMap = map;
+    this.customContent = content && content.hash !== DEFAULT_CONTENT.hash ? content : undefined;
     this.state = createGame({ seed, content, map });
     this.pid = 0;
     this.selection.clear();
@@ -292,7 +314,7 @@ class App {
     this.remote?.close();
     this.remote = null;
     llmPanel.hidden = true;
-    if (restart) this.start(this.seed, undefined, this.customMap);
+    if (restart) this.start(this.seed, this.customContent, this.customMap);
   }
 
   private llmLogShown = '';
@@ -328,6 +350,7 @@ class App {
         <tr><td>最大輸出</td><td><input id="llmMax" type="number" min="512" max="65536" step="512" style="width:6em"> token（思考型模型要給多一點）　逾時 <input id="llmTimeout" type="number" min="30" max="1800" style="width:5em"> 秒</td></tr>
         <tr id="llmThinkRow"><td>思考</td><td><select id="llmThink"><option value="">端點預設</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select> <span class="dim">關閉送 enable_thinking=false（Qwen3 等）；低／中／高送 reasoning_effort。有沒有生效看面板有無灰色思考。</span></td></tr>
         <tr><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
+        <tr><td>回報語言</td><td><input id="llmLang" size="16" placeholder="留空＝不指定"> <span class="dim">指令理由與戰況回報用的語言，例如 繁體中文、English、日本語。只是要求，模型不一定照做。</span></td></tr>
         <tr><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
       </table>
       <p class="dim">本機 LLM 要允許跨網域請求，例如 Ollama 啟動前設定 <code>OLLAMA_ORIGINS=*</code>；LM Studio 在伺服器設定裡開啟 CORS。地圖用目前這張${this.customMap?.file ? `（${esc(this.customMap.file.name)}）` : ''}。</p>
@@ -345,6 +368,7 @@ class App {
       $$<HTMLInputElement>('llmTimeout').value = String(s?.timeoutSec ?? 300);
       $$<HTMLInputElement>('llmExtra').value = s?.extra ?? '';
       $$<HTMLSelectElement>('llmThink').value = s?.thinking ?? '';
+      $$<HTMLInputElement>('llmLang').value = s?.language ?? '繁體中文';
       $$<HTMLElement>('llmThinkRow').hidden = p !== 'openai';
       $$<HTMLInputElement>('llmBlueModel').value = s?.blueModel ?? '';
     };
@@ -386,6 +410,7 @@ class App {
       provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), model: q<HTMLInputElement>('llmModel').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim(),
       maxTokens: Math.max(512, Number(q<HTMLInputElement>('llmMax').value) || 8192), timeoutMs: Math.max(30, Number(q<HTMLInputElement>('llmTimeout').value) || 300) * 1000, retries: 2, extra,
       thinking: provider === 'openai' ? ((q<HTMLSelectElement>('llmThink').value || undefined) as LlmConfig['thinking']) : undefined,
+      language: q<HTMLInputElement>('llmLang').value.trim(),
     };
     if (!cfg.baseUrl || !cfg.model) return this.toast('請填網址和模型');
     if (provider === 'anthropic' && !cfg.apiKey) return this.toast('Anthropic API 需要 API key');
@@ -1100,6 +1125,7 @@ class App {
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
       <button data-action="newMap">新地圖</button>
       ${this.remote ? '' : '<button data-action="mapEditor" title="畫地形、放據點、對稱編輯，做好直接試玩">地圖編輯器</button>'}
+      ${this.remote ? '' : `<button data-action="contentEditor" title="改單位、建築、英雄、技能、天賦與經濟；可以用 bot 對戰比較改動的影響"${this.customContent ? ' class="on"' : ''}>內容編輯器${this.customContent ? `：${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}` : ''}</button>`}
       ${this.remote ? '' : '<button data-action="llm" title="讓 LLM 當紅軍：Anthropic API 或本機 LLM">LLM 對戰…</button>'}
       <button data-action="help">說明 (H)</button>`;
     if (stats !== this.hudParts.stats) {
@@ -1199,9 +1225,10 @@ class App {
     if (b && b.owner === this.pid && b.complete) {
       buildingDef(this.obs, b.type).produces.forEach((t, i) => {
         const def = unitDef(this.obs, t);
-        const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < 5;
+        const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < o.content.economy.maxQueue;
+        const key = ['Q', 'W'][i];
         parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" ${can ? '' : 'disabled'}>
-          ${def.name} <small>(${i === 0 ? 'Q' : 'W'})</small><br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
+          ${def.name}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
@@ -1285,14 +1312,17 @@ class App {
       case 'mapEditor':
         this.openEditor();
         break;
+      case 'contentEditor':
+        this.openContentEditor();
+        break;
       case 'newMap':
         if (this.remote) this.remote.control('restart');
-        else this.start((Math.random() * 1e9) | 0);
+        else this.start((Math.random() * 1e9) | 0, this.customContent);
         overlay.classList.remove('show');
         break;
       case 'restart':
         if (this.remote) this.remote.control('restart', this.seed);
-        else this.start(this.seed, undefined, this.customMap);
+        else this.start(this.seed, this.customContent, this.customMap);
         overlay.classList.remove('show');
         break;
       case 'notes':
@@ -1322,7 +1352,7 @@ class App {
         this.takeOver();
         break;
       case 'exitPlayback':
-        this.start(this.seed, undefined, this.customMap);
+        this.start(this.seed, this.customContent, this.customMap);
         this.toast('已離開重播');
         break;
       case 'closeOverlay':
@@ -1457,14 +1487,14 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string; thinking?: string }>> & { last?: Provider };
+type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string; thinking?: string; language?: string }>> & { last?: Provider };
 function loadLlmSettings(): LlmSaved {
   try { return JSON.parse(localStorage.getItem('pw-llm') ?? '{}') as LlmSaved; } catch { return {}; }
 }
 function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean, more: { extra: string; blueModel: string }): void {
   try {
     const s = loadLlmSettings();
-    s[p] = { baseUrl: c.baseUrl, model: c.model, maxTokens: c.maxTokens, timeoutSec: Math.round((c.timeoutMs ?? 300_000) / 1000), extra: more.extra, blueModel: more.blueModel, thinking: c.thinking, ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
+    s[p] = { baseUrl: c.baseUrl, model: c.model, maxTokens: c.maxTokens, timeoutSec: Math.round((c.timeoutMs ?? 300_000) / 1000), extra: more.extra, blueModel: more.blueModel, thinking: c.thinking, language: c.language ?? '', ...(rememberKey && c.apiKey ? { apiKey: c.apiKey } : {}) };
     s.last = p;
     localStorage.setItem('pw-llm', JSON.stringify(s));
   } catch { /* no storage */ }

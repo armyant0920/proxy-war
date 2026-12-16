@@ -4,12 +4,13 @@
 
 所有 AI 都只能透過固定上限的觀察與行動介面作戰，再強的算力也不能換成暴力操作，只能換成更好的策略。
 
-> 開發代號，正式名稱待定。目前進度：瀏覽器 LLM 對戰（v0.15）與地圖編輯器（v0.14）待驗收；下一步內容資料編輯器（M6b）。
+> 開發代號，正式名稱待定。目前進度：內容編輯器（v0.16）、瀏覽器 LLM 對戰（v0.15）、地圖編輯器（v0.14）待驗收。
 
 ## 目前功能（v0.15.0）
 
 - 向量風格畫面：單位照碰撞半徑畫、依能力決定外形；開火、受擊、陣亡、爆炸特效；柔和的迷霧邊緣
 - 瀏覽器裡的 LLM 對戰：不用 Node，填 Anthropic API key 或本機 LLM（Ollama、LM Studio…）網址，LLM 用和 MCP 相同的工具、預算與決策窗口當紅軍；可親自對戰、看腳本 bot 對 LLM，或 LLM 對 LLM；支援思考型模型（`docs/mcp.md`）
+- 內容編輯器：表單改單位、建築、英雄、技能、天賦與經濟，和預設比較、即時驗證、複製刪除、JSON 匯入匯出、一鍵試玩；「影響測試」讓 bot 用預設與修改後的內容各打一組比較（`docs/content.md`）
 - 地圖檔與地圖編輯器：畫地形、放據點、對稱編輯、即時驗證（連通、鏡像、據點圈）、匯入匯出、一鍵試玩；`npm run map:validate`；伺服器 `--map`；重播帶自訂地圖（`docs/maps.md`）
 - 種子產生的點對稱地圖（95×63、9 個據點），岩石地形
 - 三種單位：步槍兵（遠程）、突擊兵（近戰）、重裝兵（重型遠程）
@@ -46,6 +47,7 @@
 | `npm run build:single` | 單檔試玩版 `dist-single/index.html` |
 | `npm run replay -- replay.json` | 從重播檔重建對局 |
 | `npm run content:validate` | 檢查內容包 |
+| `npm run balance -- 10 --content 檔案.json` | bot 對戰調查（可指定內容包、`--map` 地圖） |
 | `npm run map:validate` | 檢查 `maps/` 下的地圖 |
 | `npm run map:new -- --seed 5 --out maps/x.json` | 從種子產生一張地圖當起點 |
 | `npm run server -- --p0 human --p1 bot:balanced` | 權威伺服器，瀏覽器開 http://localhost:8787 |
