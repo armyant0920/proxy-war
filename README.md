@@ -4,9 +4,9 @@
 
 所有 AI 都只能透過固定上限的觀察與行動介面作戰，再強的算力也不能換成暴力操作，只能換成更好的策略。
 
-> 開發代號，正式名稱待定。目前進度：M1b（腳本 bot）待驗收。
+> 開發代號，正式名稱待定。目前進度：M2（權威伺服器與代理閘道）待驗收。
 
-## 目前功能（v0.3.3 / M1b）
+## 目前功能（v0.4.0 / M2）
 
 - 種子產生的點對稱地圖，岩石地形
 - 三種單位：步槍兵（遠程）、突擊兵（近戰）、重裝兵（重型遠程）
@@ -14,6 +14,7 @@
 - 據點佔領經濟（明確佔領指令，佔領越多收入越高）、人口上限
 - 腳本 bot 對手（穩健／速攻），可觀戰 bot 對 bot
 - 無頭對戰執行器：任何 Controller（`decide(observation) → commands`）都能下場
+- 權威伺服器：遊戲只在伺服器跑，客戶端只拿得到自己的視野；AI 代理經 WebSocket 接入，受指令／觀察預算限制（協定見 `docs/protocol.md`）
 - 戰爭迷霧與敵方建築記憶
 - 勝負：摧毀敵方主堡
 - 確定性模擬核心：同種子、同指令 → 同結果
@@ -30,11 +31,14 @@ npm test             # 單元測試
 npm run check        # typecheck + test + build
 npm run build:single # 單檔試玩版 dist-single/index.html
 npm run replay -- replay.json  # 從重播檔重建對局
+npm run server -- --p0 human --p1 bot:balanced   # 權威伺服器，瀏覽器開 http://localhost:8787
+npm run agent -- --seat 1 --style rush            # 用 WebSocket 接上一個代理
 ```
 
 ## 文件
 
 - `docs/design.md` — 設計理念、架構、機制
 - `docs/milestones.md` — 里程碑與完成條件
+- `docs/protocol.md` — 伺服器／代理連線協定
 - `docs/version-history.md` — 版本紀錄
 - `CLAUDE.md` — AI 協作開發規則

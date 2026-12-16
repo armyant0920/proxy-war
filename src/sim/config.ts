@@ -82,3 +82,18 @@ export const START_UNITS: UnitType[] = ['rifleman', 'rifleman', 'rifleman'];
 /** Idle units auto-engage enemies within max(range + this, IDLE_ACQUIRE_MIN). */
 export const IDLE_ACQUIRE_EXTRA = 2;
 export const IDLE_ACQUIRE_MIN = 5;
+
+/**
+ * Gateway budgets, in game time (they refill only while the game runs).
+ * Agents (AI, scripted bots) get a hard budget; humans only an anti-macro cap.
+ * Scripted bots use ~30 APM with at most 8 commands in any 5 s, so the agent
+ * budget does not cripple them but stops brute-force micro.
+ */
+export interface BucketSpec {
+  capacity: number;
+  perSecond: number;
+}
+export const BUDGETS: Record<'agent' | 'human', { commands: BucketSpec; observations: BucketSpec | null }> = {
+  agent: { commands: { capacity: 15, perSecond: 1.5 }, observations: { capacity: 4, perSecond: 2 } },
+  human: { commands: { capacity: 30, perSecond: 10 }, observations: null },
+};

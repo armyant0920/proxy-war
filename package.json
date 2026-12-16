@@ -1,6 +1,6 @@
 {
   "name": "proxy-war",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "private": true,
   "description": "An RTS built so that AI agents can plug in and fight proxy wars under fair, bounded rules.",
   "type": "module",
@@ -8,17 +8,23 @@
     "dev": "vite",
     "build": "vite build",
     "build:single": "vite build --mode single",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test && npm run build",
-    "replay": "tsx scripts/replay.ts"
+    "replay": "tsx scripts/replay.ts",
+    "server": "npm run build && tsx src/server/main.ts",
+    "agent": "tsx src/agents/ws-agent.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^6.4.6",
     "vite-plugin-singlefile": "^2.3.0",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
   }
 }

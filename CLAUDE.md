@@ -13,7 +13,8 @@
 2. **確定性**：模擬只能用 `src/sim/rng.ts` 的種子亂數；數學只用 `+ - * /`、`Math.sqrt`、`Math.floor/ceil/round/abs/min/max`（IEEE 保證一致）。禁止 `Math.random`、`Math.sin/cos/atan2/pow/exp/log`、`Date`。迭代實體時一律依 id 排序，不依賴 Map/物件的插入順序以外的東西。
 3. **所有控制都走指令（`Command`）。** 人類 UI、腳本 bot、LLM 代理都只能送指令，由 `applyCommand` 驗證。沒有任何捷徑可以直接改狀態。
 4. **客戶端只能看 `observe(state, playerId)` 的結果。** 不准讀原始 `GameState` 來畫畫面（除錯模式的「全圖」開關例外，且必須明確標示）。這條規則是之後伺服器權威與防作弊的基礎。
-5. 數值（單位、建築、經濟）集中在 `src/sim/config.ts`，不要散落在邏輯裡。
+5. 數值（單位、建築、經濟、預算）集中在 `src/sim/config.ts`，不要散落在邏輯裡。
+6. **代理只能經過 `Gateway`**（`src/gateway/gateway.ts`）：觀察與指令都要扣預算。伺服器內建 bot 也一樣。協定變更要同步更新 `docs/protocol.md`。
 
 ## 工作流程
 
@@ -29,6 +30,8 @@
 - `npm test` — 單元測試
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
 - `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
+- `npm run server -- --p0 human --p1 bot:balanced [--debug]` — 權威伺服器（`http://localhost:8787`）
+- `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理
 
 ## 除錯回報
 

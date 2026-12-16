@@ -1,6 +1,6 @@
 import { applyCommand, createGame, hashState, step, type Command, type GameState, type QueuedCommand } from '../sim/index';
 
-export const BUILD = '0.3.3';
+export const BUILD = '0.4.0';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
