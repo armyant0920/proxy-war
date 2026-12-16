@@ -19,7 +19,9 @@ import { Camera, playerColor, SELECT_COLOR } from './view';
 // you see touching really is touching.
 
 export interface Effect {
-  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal';
+  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal' | 'pulse' | 'label' | 'spark' | 'streak';
+  /** label: the text (a skill's name). */
+  text?: string;
   r?: number;
   x1: number;
   y1: number;
@@ -178,7 +180,7 @@ export class Renderer {
   /** Clear everything tied to the previous game (new game, replay start). */
   reset(): void {
     this.effects = [];
-    this.face.clear(); this.fired.clear(); this.hit.clear(); this.healedAt.clear();
+    this.face.clear(); this.fired.clear(); this.hit.clear(); this.healedAt.clear(); this.dashLabelAt.clear();
     this.decals = [];
   }
 
@@ -199,6 +201,7 @@ export class Renderer {
     }
     if (prev) {
       this.deaths(prev, obs, now);
+      this.skillCues(prev, obs, now);
       // Healing is not an event; show it where a unit's hp went up.
       const before = new Map(prev.units.map((u) => [u.id, u.hp]));
       for (const u of obs.units) {
@@ -209,6 +212,69 @@ export class Renderer {
       }
     }
     if (this.decals.length > 60) this.decals.splice(0, this.decals.length - 60);
+  }
+
+  /**
+   * Skills leave no events of their own; read them off the observation like healing:
+   * a buff that appeared (an aura pulses out from the hero to its real radius, a self
+   * buff shows on the unit, the skill's name floats up) and a hero suddenly moving far
+   * faster than it can (a dash: a streak and the name).
+   */
+  private skillCues(prev: Observation, obs: Observation, now: number): void {
+    const before = new Map(prev.units.map((u) => [u.id, u]));
+    const skills = obs.content.skills;
+    const pulsed = new Set<string>();
+    for (const u of obs.units) {
+      const had = new Set(before.get(u.id)?.buffs ?? []);
+      for (const s of u.buffs ?? []) {
+        if (had.has(s) || !Object.hasOwn(skills, s)) continue;
+        const def = skills[s]!;
+        this.effects.push({ kind: 'spark', x1: u.x, y1: u.y, x2: 0, y2: 0, owner: u.owner, born: now + ((u.id * 53) % 5) * 40, life: 800 });
+        const key = `${u.owner}:${s}`;
+        if (pulsed.has(key)) continue;
+        pulsed.add(key);
+        const radius = def.p.radius ?? 0;
+        // The caster: the side's hero that has this skill (the unit itself for a self buff).
+        const caster = radius > 0 ? obs.units.find((h) => h.owner === u.owner && obs.content.heroes[h.type]?.skills.includes(s)) ?? u : u;
+        this.effects.push({ kind: 'pulse', x1: caster.x, y1: caster.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 900, r: radius > 0 ? radius : 1.4 });
+        this.effects.push({ kind: 'label', x1: caster.x, y1: caster.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 1500, text: def.name });
+      }
+      // A dash: much faster than the unit's own speed this tick.
+      const p = before.get(u.id);
+      const heroSkills = obs.content.heroes[u.type]?.skills;
+      if (p && heroSkills) {
+        const step = Math.hypot(u.x - p.x, u.y - p.y);
+        const normal = unitDef(obs, u.type).speed / TICK_RATE;
+        if (step > normal * 2 && step < 3) {
+          this.effects.push({ kind: 'streak', x1: p.x, y1: p.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: 420 });
+          if (now - (this.dashLabelAt.get(u.id) ?? -1e9) > 1500) {
+            this.dashLabelAt.set(u.id, now);
+            const dash = heroSkills.find((k) => skills[k]?.kind === 'dash');
+            if (dash) this.effects.push({ kind: 'label', x1: u.x, y1: u.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 1300, text: skills[dash]!.name });
+          }
+        }
+      }
+    }
+  }
+  private dashLabelAt = new Map<number, number>();
+
+  /** Queue on one of our buildings: how many, and the current unit's progress. */
+  private drawQueue(b: Observation['buildings'][number]): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    const s = cam.toScreen(b.tx + b.w, b.ty);
+    const R = Math.max(8, z * 0.38);
+    const x = s.x - R * 0.6, y = s.y + R * 0.6;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15,18,12,0.85)';
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(2, R * 0.22);
+    ctx.beginPath(); ctx.arc(x, y, R - ctx.lineWidth / 2, -Math.PI / 2, -Math.PI / 2 + (b.produceProgress ?? 0) * Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#fff6dc';
+    ctx.font = `700 ${Math.round(R * 1.1)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(b.queue!.length), x, y + 1);
+    ctx.restore();
   }
 
   private debris(x: number, y: number, now: number, power: number, i: number): void {
@@ -405,6 +471,7 @@ export class Renderer {
     }
 
     for (const b of obs.buildings) this.drawBuilding(r, b, now);
+    for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
 
     // Units (interpolated), back to front.
     const prevPos = new Map<number, ObsUnit>();
@@ -648,9 +715,23 @@ export class Renderer {
       ctx.beginPath(); ctx.ellipse(s.x, s.y + rad * 0.15, rad + 4, (rad + 4) * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
     }
     if (u.buffs?.length) {
-      ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.55 + 0.3 * Math.sin(now / 90); ctx.lineWidth = Math.max(1, z * 0.07);
-      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.7, 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = 1;
+      // Damage taken down: a pale shield bubble. Anything else (hits harder, moves faster): a gold glow.
+      const shield = u.buffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) < 1);
+      const boost = u.buffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) >= 1);
+      const pulse = 0.5 + 0.5 * Math.sin(now / 110 + u.id);
+      if (boost) {
+        const g = ctx.createRadialGradient(s.x, s.y, rad * 0.4, s.x, s.y, rad * 2.1);
+        g.addColorStop(0, 'rgba(255,200,61,0.42)'); g.addColorStop(1, 'rgba(255,200,61,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, rad * 2.1, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.6 + 0.35 * pulse; ctx.lineWidth = Math.max(1.5, z * 0.09);
+        ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.75, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (shield) {
+        ctx.fillStyle = 'rgba(160,215,255,0.22)'; ctx.strokeStyle = 'rgba(200,235,255,0.9)';
+        ctx.lineWidth = Math.max(1.5, z * 0.08 + pulse);
+        ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
     }
     if (look.hero) {
       ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(1.5, z * 0.07);
@@ -761,6 +842,39 @@ export class Renderer {
           ctx.fillStyle = (e.seed ?? 0) < 0.5 ? '#3c352c' : '#7d705c';
           const q = Math.max(1.5, z * 0.11);
           ctx.fillRect(sp.x - q / 2, sp.y - q / 2, q, q);
+          break;
+        }
+        case 'pulse': {
+          const tc = team(e.owner), R = (e.r ?? 1) * z * Math.sqrt(a);
+          ctx.globalAlpha = k * 0.9; ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(2, z * 0.16 * k + 1);
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, R, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = k * 0.18; ctx.fillStyle = tc.light;
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, R, 0, Math.PI * 2); ctx.fill();
+          // Where the aura ends: a faint ring at the full radius for the whole pulse.
+          ctx.globalAlpha = k * 0.5; ctx.setLineDash([z * 0.3, z * 0.25]); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, (e.r ?? 1) * z, 0, Math.PI * 2); ctx.stroke();
+          break;
+        }
+        case 'label': {
+          const size = Math.max(13, Math.round(z * 0.55));
+          ctx.globalAlpha = Math.min(1, k * 2.5);
+          ctx.font = `700 ${size}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+          const yy = p1.y - z * (1.1 + a * 0.9);
+          ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(20,18,14,0.85)'; ctx.strokeText(e.text ?? '', p1.x, yy);
+          ctx.fillStyle = C.gold; ctx.fillText(e.text ?? '', p1.x, yy);
+          break;
+        }
+        case 'spark': {
+          const q = Math.max(3, z * 0.16), yy = p1.y - z * (0.7 + a * 0.9);
+          ctx.globalAlpha = k; ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(2, z * 0.08);
+          ctx.beginPath(); ctx.moveTo(p1.x - q, yy + q * 0.6); ctx.lineTo(p1.x, yy - q * 0.4); ctx.lineTo(p1.x + q, yy + q * 0.6); ctx.stroke();
+          break;
+        }
+        case 'streak': {
+          const g = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
+          g.addColorStop(0, 'rgba(255,200,61,0)'); g.addColorStop(1, `rgba(255,236,170,${0.9 * k})`);
+          ctx.strokeStyle = g; ctx.lineWidth = Math.max(3, z * 0.35 * k); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
           break;
         }
         case 'heal': {

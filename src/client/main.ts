@@ -156,7 +156,10 @@ class App {
   mode: Mode = { kind: 'normal' };
   camera = new Camera();
   renderer = new Renderer(canvas, this.camera);
-  mouse = { x: 0, y: 0, inside: false };
+  /** x, y: on the map canvas; wx, wy: in the window (edge scrolling works at the screen edges, over the HUD too). */
+  mouse = { x: 0, y: 0, inside: false, wx: -1, wy: -1, inWindow: false };
+  /** Shift was held on the last HUD click (queue several at once). */
+  shiftClick = false;
   drag: { x0: number; y0: number; x1: number; y1: number; button: number } | null = null;
   pan: { x: number; y: number; cx: number; cy: number } | null = null;
   keys = new Set<string>();
@@ -872,12 +875,28 @@ class App {
     if (this.keys.has('ArrowRight')) dx += 1;
     if (this.keys.has('ArrowUp')) dy -= 1;
     if (this.keys.has('ArrowDown')) dy += 1;
-    if (this.mouse.inside && !this.drag && !this.pan && document.hasFocus()) {
-      const m = 10;
-      if (this.mouse.x < m) dx -= 1;
-      if (this.mouse.x > this.camera.viewW - m) dx += 1;
-      if (this.mouse.y < m) dy -= 1;
-      if (this.mouse.y > this.camera.viewH - m) dy += 1;
+    const busy = overlay.classList.contains('show') || this.editor?.isOpen || this.contentEditor?.isOpen;
+    if (!this.drag && !this.pan && !busy && document.hasFocus()) {
+      // The screen edges: the map sits between the top bar and the bottom panel, so pushing the
+      // mouse up or down lands on them; scroll there as at the left and right edges.
+      const m = 6;
+      const w = this.mouse;
+      if (w.inWindow) {
+        if (w.wx < m) dx -= 1;
+        if (w.wx > window.innerWidth - m) dx += 1;
+        if (w.wy < m) dy -= 1;
+        if (w.wy > window.innerHeight - m) dy += 1;
+      }
+      // Also a band along the map's own border.
+      if (this.mouse.inside) {
+        const b = 10;
+        if (this.mouse.x < b) dx -= 1;
+        if (this.mouse.x > this.camera.viewW - b) dx += 1;
+        if (this.mouse.y < b) dy -= 1;
+        if (this.mouse.y > this.camera.viewH - b) dy += 1;
+      }
+      dx = Math.max(-1, Math.min(1, dx));
+      dy = Math.max(-1, Math.min(1, dy));
     }
     this.camera.x += dx * speed;
     this.camera.y += dy * speed;
@@ -1112,7 +1131,7 @@ class App {
         const b = this.selectedBuilding();
         if (b && b.owner === this.pid) {
           const t = buildingDef(this.obs, b.type).produces[lower === 'q' ? 0 : 1];
-          if (t) this.produce(b.id, t);
+          if (t) this.produce(b.id, t, e.shiftKey);
         }
         break;
       }
@@ -1166,8 +1185,19 @@ class App {
     this.setMode({ kind: 'build', type });
   }
 
-  produce(buildingId: number, t: UnitType): void {
-    this.send({ type: 'produce', buildingId, unitType: t });
+  /** Queue one, or with Shift as many as fit (queue room, money, population). */
+  produce(buildingId: number, t: UnitType, many = false): void {
+    let n = 1;
+    if (many) {
+      const b = this.obs.buildings.find((x) => x.id === buildingId);
+      const def = unitDef(this.obs, t);
+      const o = this.obs;
+      const room = o.content.economy.maxQueue - (b?.queue?.length ?? 0);
+      const money = Math.floor(o.resources / Math.max(1, def.cost));
+      const pop = Math.floor((o.pop.cap - o.pop.used - o.pop.queued) / Math.max(1, def.pop));
+      n = Math.max(1, Math.min(room, money, pop));
+    }
+    for (let i = 0; i < n; i++) this.send({ type: 'produce', buildingId, unitType: t });
   }
 
   centerOnSelection(): void {
@@ -1555,8 +1585,11 @@ class App {
         const def = unitDef(this.obs, t);
         const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < o.content.economy.maxQueue;
         const key = ['Q', 'W'][i];
-        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" ${can ? '' : 'disabled'}>
-          ${def.name}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small></button>`);
+        const queued = (b.queue ?? []).filter((q) => q === t).length;
+        const making = b.queue?.[0] === t;
+        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="Shift＋點擊（或 Shift＋${key ?? ''}）一次排滿">
+          ${queued ? `<span class="qn">×${queued}</span>` : ''}${def.name}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small>
+          ${making ? `<span class="qbar"><i style="width:${Math.round((b.produceProgress ?? 0) * 100)}%"></i></span>` : ''}</button>`);
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
@@ -1744,7 +1777,7 @@ class App {
         this.toggleHelp();
         break;
       case 'produce':
-        this.produce(Number(el.dataset.b), el.dataset.t as UnitType);
+        this.produce(Number(el.dataset.b), el.dataset.t as UnitType, this.shiftClick);
         break;
       case 'cancel':
         this.send({ type: 'cancelProduce', buildingId: Number(el.dataset.b) });
@@ -1794,9 +1827,16 @@ app.start(Number.isFinite(seedParam) && seedParam > 0 ? seedParam : (Math.random
 canvas.addEventListener('mousedown', (e) => app.onMouseDown(e));
 window.addEventListener('mousemove', (e) => {
   if (e.target === canvas) app.mouse.inside = true;
+  app.mouse.wx = e.clientX;
+  app.mouse.wy = e.clientY;
+  app.mouse.inWindow = true;
   app.onMouseMove(e);
 });
 canvas.addEventListener('mouseleave', () => (app.mouse.inside = false));
+// The pointer left the browser window (not just the map): stop edge scrolling.
+document.addEventListener('mouseout', (e) => {
+  if (!e.relatedTarget) app.mouse.inWindow = false;
+});
 window.addEventListener('mouseup', (e) => app.onMouseUp(e));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener(
@@ -1823,6 +1863,7 @@ for (const el of [topbar, commands, overlay, replayBar, llmPanel]) {
     const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {
       e.preventDefault();
+      app.shiftClick = e.shiftKey;
       app.onHudAction(t);
     }
   });
