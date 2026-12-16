@@ -72,10 +72,20 @@ export class Commander {
     this.onUpdate();
   }
 
+  /**
+   * One MCP tool call. wait_for_event can take as long as the game takes to reach the next
+   * window (a paused game, a throttled background tab), so it gets no 60-second limit; other
+   * failures go back to the model as a tool error instead of ending the commander.
+   */
   private async call(name: string, args: Record<string, unknown> = {}): Promise<{ text: string; error: boolean }> {
-    const r = await this.client!.callTool({ name, arguments: args });
-    const text = (r.content as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n');
-    return { text, error: !!r.isError };
+    try {
+      const r = await this.client!.callTool({ name, arguments: args }, undefined, name === 'wait_for_event' ? { timeout: 24 * 3600_000 } : undefined);
+      const text = (r.content as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n');
+      return { text, error: !!r.isError };
+    } catch (e) {
+      if (this.stopped) throw e;
+      return { text: `tool call failed: ${(e as Error).message}`, error: true };
+    }
   }
 
   async run(): Promise<void> {

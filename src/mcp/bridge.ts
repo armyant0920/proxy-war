@@ -244,9 +244,10 @@ const whySchema = z
   .optional()
   .describe('Optional: one short sentence on why (goes to your side\'s decision log, never to the opponent)');
 
+const unitRef = z.union([z.number().int(), z.string()]);
+/** An array is the documented form; a single id/label/"all" is accepted too because models often send one. */
 const unitsSchema = z
-  .array(z.union([z.number().int(), z.string()]))
-  .min(1)
+  .union([z.array(unitRef).min(1), unitRef])
   .describe('Unit ids, group labels from the last situation (e.g. "G1"), or "all"');
 
 function withWhy(c: Command, why: unknown): Command {
@@ -269,7 +270,8 @@ export function createMcpServer(link: GameLink): McpServer {
     };
 
   /** Turn ids / group labels / "all" into unit ids. */
-  const resolveUnits = (refs: (number | string)[]): number[] => {
+  const resolveUnits = (refs: (number | string)[] | number | string): number[] => {
+    if (!Array.isArray(refs)) refs = [refs];
     const own = (link.lastObs?.units ?? [])
       .filter((u) => u.owner === link.seat && (link.role !== 'sub' || u.detachment === link.detachmentId))
       .map((u) => u.id);
@@ -386,7 +388,7 @@ export function createMcpServer(link: GameLink): McpServer {
       description: `Set how units act on their own between orders: ${STANCES.join(', ')} (see get_rules). Costs one order.`,
       inputSchema: { units: unitsSchema, stance: z.enum(STANCES as [Stance, ...Stance[]]), why: whySchema },
     },
-    guard(async (a: { units: (number | string)[]; stance: Stance; why?: string }) => {
+    guard(async (a: { units: (number | string)[] | number | string; stance: Stance; why?: string }) => {
       const ids = resolveUnits(a.units);
       const r = await link.command(withWhy({ type: 'setStance', unitIds: ids, stance: a.stance }, a.why));
       return r === 'ok' ? `ok: ${ids.length} units now ${a.stance}` : `stance → ${r}`;
@@ -417,7 +419,7 @@ export function createMcpServer(link: GameLink): McpServer {
           why: whySchema,
         },
       },
-      guard(async (a: { name: string; units: (number | string)[]; share: number; mission?: string; why?: string }) => {
+      guard(async (a: { name: string; units: (number | string)[] | number | string; share: number; mission?: string; why?: string }) => {
         const ids = resolveUnits(a.units);
         const r = await link.command(withWhy({ type: 'createDetachment', name: a.name, unitIds: ids, share: a.share, mission: a.mission }, a.why));
         return r === 'ok' ? `ok: detachment "${a.name}" with ${ids.length} units and ${a.share}% of the order budget` : `create_detachment → ${r}`;
@@ -440,7 +442,7 @@ export function createMcpServer(link: GameLink): McpServer {
         description: 'Move units into a detachment, or back under your own command with detachment "lead". Costs one order.',
         inputSchema: { units: unitsSchema, detachment: detRef, why: whySchema },
       },
-      guard(async (a: { units: (number | string)[]; detachment: string | number; why?: string }) => {
+      guard(async (a: { units: (number | string)[] | number | string; detachment: string | number; why?: string }) => {
         const ids = resolveUnits(a.units);
         const to = String(a.detachment).toLowerCase() === 'lead' ? null : resolveDetachment(a.detachment);
         const r = await link.command(withWhy({ type: 'assignUnits', unitIds: ids, detachmentId: to }, a.why));
@@ -474,9 +476,11 @@ export function createMcpServer(link: GameLink): McpServer {
           out.push(r);
           if (r !== 'ok' && !r.startsWith('queued')) break;
         }
-        const ok = out.filter((r) => r === 'ok').length;
-        const last = out[out.length - 1];
-        return `${ok}/${a.count ?? 1} ${a.unit_type} queued${last && last !== 'ok' ? ` (${last})` : ''}`;
+        // Inside a decision window an order is only sent (it applies when the game advances), not refused.
+        const sent = out.filter((r) => r === 'ok' || r.startsWith('queued')).length;
+        const refused = out.find((r) => r.startsWith('refused'));
+        const pending = out.some((r) => r.startsWith('queued'));
+        return `${sent}/${a.count ?? 1} ${a.unit_type} ${pending ? 'ordered (applies when the game advances; refusals will be reported in the next situation)' : 'queued'}${refused ? ` (${refused})` : ''}`;
       }),
     );
 
