@@ -34,6 +34,9 @@ export interface RoomOptions {
 interface Client {
   seat: number;
   role: 'human' | 'agent';
+  /** Gateway controller id (= seat for human/lead, a new id for sub-agents); -1 before hello. */
+  ctrl: number;
+  sub: boolean;
   reveal: boolean;
 }
 
@@ -62,7 +65,7 @@ export class Room {
   private autoStart: boolean;
   readonly windowTicks: number;
   readonly windowTimeoutMs: number;
-  /** Agent seats we are waiting on in the current decision window (null = no window open). */
+  /** Agent controllers (leads and sub-agents) we are waiting on in the current decision window (null = no window open). */
   awaiting: Set<number> | null = null;
   private nextWindowAt = 0;
   private windowTimer: ReturnType<typeof setTimeout> | null = null;
@@ -93,20 +96,22 @@ export class Room {
   // ---- connections ----
 
   connect(conn: Conn): void {
-    this.clients.set(conn, { seat: -1, role: 'human', reveal: false });
+    this.clients.set(conn, { seat: -1, role: 'human', ctrl: -1, sub: false, reveal: false });
   }
 
   disconnect(conn: Conn): void {
     const c = this.clients.get(conn);
     this.clients.delete(conn);
+    if (c?.sub) this.gateway.remove(c.ctrl);
     if (c && this.awaiting) {
-      this.awaiting.delete(c.seat);
+      this.awaiting.delete(c.ctrl);
       if (this.awaiting.size === 0) this.closeWindow();
     }
   }
 
+  /** A seat is taken by its human or lead connection (sub-agents do not occupy seats). */
   private seatTaken(seat: number): boolean {
-    for (const c of this.clients.values()) if (c.seat === seat) return true;
+    for (const c of this.clients.values()) if (c.seat === seat && !c.sub) return true;
     return false;
   }
 
@@ -120,11 +125,14 @@ export class Room {
       t: 'welcome',
       seat: c.seat,
       kind: gatewayKind(this.seats[c.seat]!),
+      role: this.gateway.controller(c.ctrl)?.role ?? 'human',
+      detachment: this.gateway.controller(c.ctrl)?.detachment ?? null,
+      mode: this.state.mode,
       build: BUILD,
       seed: this.state.seed,
       map: mapToWire(this.state.map),
       seats: this.seats.map((s, i) => ({ kind: s.kind, style: s.kind === 'bot' ? s.style : undefined, connected: s.kind === 'bot' || this.seatTaken(i) })),
-      budget: this.gateway.budget(c.seat),
+      budget: this.gateway.budget(c.ctrl),
       debug: this.debug,
       started: this.started,
       window: this.windowTicks / TICK_RATE,
@@ -141,6 +149,26 @@ export class Room {
     }
     switch (msg.t) {
       case 'hello': {
+        if (msg.role === 'agent' && msg.detachment !== undefined && msg.detachment !== null) {
+          // Sub-agent: bind to an existing detachment of a side.
+          const d = this.state.detachments.find((x) =>
+            typeof msg.detachment === 'number' ? x.id === msg.detachment : x.name === msg.detachment && x.owner === msg.seat,
+          );
+          if (!d) return conn.send({ t: 'error', reason: 'NO_DETACHMENT', detail: `no detachment ${JSON.stringify(msg.detachment)}${typeof msg.detachment === 'string' && msg.seat === undefined ? ' (give seat with a name)' : ''} yet` });
+          const r = this.gateway.addSub(d.owner, d.id);
+          if (!r.ok) return conn.send({ t: 'error', reason: r.reason === 'NOT_SEATED' ? 'NO_SEAT' : (r.reason as 'NO_DETACHMENT' | 'DETACHMENT_TAKEN' | 'AGENT_LIMIT') });
+          c.seat = d.owner;
+          c.role = 'agent';
+          c.ctrl = r.id;
+          c.sub = true;
+          this.welcome(conn, c);
+          if (this.awaiting) {
+            // Joining mid-window: it gets this window too.
+            this.awaiting.add(c.ctrl);
+            conn.send({ t: 'window', tick: this.state.tick, nextAt: this.nextWindowAt, timeoutMs: this.windowTimeoutMs });
+          }
+          return;
+        }
         const want = msg.role === 'agent' ? 'agent' : 'human';
         const fits = (i: number) => this.seats[i]?.kind === want && !this.seatTaken(i);
         const seat = msg.seat !== undefined && fits(msg.seat) ? msg.seat : this.seats.findIndex((_, i) => fits(i));
@@ -150,6 +178,8 @@ export class Room {
         }
         c.seat = seat;
         c.role = want;
+        c.ctrl = seat;
+        c.sub = false;
         this.welcome(conn, c);
         this.maybeStart();
         return;
@@ -157,7 +187,7 @@ export class Room {
       case 'cmd': {
         if (c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'say hello first' });
         if (!this.started) return conn.send({ t: 'result', id: msg.id, ok: false, reason: 'NOT_STARTED' });
-        const r = this.gateway.submit(c.seat, msg.command);
+        const r = this.gateway.submit(c.ctrl, msg.command);
         if (!r.ok) return conn.send({ t: 'result', id: msg.id, ok: false, reason: r.reason, retryInTicks: r.retryInTicks });
         this.pendingMeta.push({ conn, id: msg.id });
         if (this.paused) this.flushWhilePaused();
@@ -165,7 +195,7 @@ export class Room {
       }
       case 'observe': {
         if (c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'say hello first' });
-        const r = this.gateway.observe(c.seat);
+        const r = this.gateway.observe(c.ctrl);
         if (!r.ok) return conn.send({ t: 'result', id: msg.id, ok: false, reason: r.reason, retryInTicks: r.retryInTicks });
         conn.send({ t: 'obs', id: msg.id, obs: obsToWire(r.obs), paused: this.paused, speed: this.speed, reveal: false });
         return;
@@ -173,14 +203,14 @@ export class Room {
       case 'ready': {
         if (c.role !== 'agent' || c.seat < 0) return;
         if (this.awaiting) {
-          this.awaiting.delete(c.seat);
+          this.awaiting.delete(c.ctrl);
           if (this.awaiting.size === 0) this.closeWindow();
         }
         return;
       }
       case 'control': {
         // Match controls are for human seats only (local play and debugging).
-        if (c.role !== 'human' || c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
+        if (c.role !== 'human' || c.seat < 0 || c.sub) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
         if (msg.action === 'pause') this.paused = true;
         else if (msg.action === 'resume') this.paused = false;
         else if (msg.action === 'speed' && typeof msg.value === 'number') this.speed = Math.max(0.25, Math.min(8, msg.value));
@@ -190,6 +220,12 @@ export class Room {
         } else if (msg.action === 'restart') {
           this.newGame(typeof msg.value === 'number' ? msg.value : (Math.random() * 1e9) | 0);
           this.started = false;
+          // Sub-agents belonged to detachments of the old game: unseat them.
+          for (const [k, v] of this.clients)
+            if (v.sub) {
+              k.send({ t: 'error', reason: 'NO_DETACHMENT', detail: 'the game restarted; join again when the lead has created detachments' });
+              Object.assign(v, { seat: -1, ctrl: -1, sub: false });
+            }
           for (const [k, v] of this.clients) if (v.seat >= 0) this.welcome(k, v);
           this.maybeStart();
           return;
@@ -268,7 +304,7 @@ export class Room {
   /** Pause for decisions. Returns false when there is no remote agent to wait for. */
   private openWindow(): boolean {
     const agents = new Set<number>();
-    for (const v of this.clients.values()) if (v.role === 'agent' && v.seat >= 0) agents.add(v.seat);
+    for (const v of this.clients.values()) if (v.role === 'agent' && v.seat >= 0) agents.add(v.ctrl);
     this.nextWindowAt = this.state.tick + this.windowTicks;
     if (!agents.size) return false;
     this.awaiting = agents;

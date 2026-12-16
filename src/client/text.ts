@@ -17,6 +17,12 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   UNEXPLORED: '不能蓋在未探索區域',
   OUT_OF_RANGE: '必須蓋在主堡或己方據點附近',
   ALREADY_OWNED: '這個據點已經是你的',
+  BAD_STANCE: '沒有這種姿態',
+  BAD_NAME: '分隊名稱不能空白',
+  NAME_TAKEN: '已經有同名的分隊',
+  TOO_MANY_DETACHMENTS: '分隊數量已達這個模式的上限',
+  SHARE_EXCEEDED: '分給分隊的預算加起來不能超過 100%',
+  NO_DETACHMENT: '找不到這個分隊',
 };
 
 const GATEWAY_TEXT: Record<string, string> = {
@@ -29,6 +35,13 @@ const GATEWAY_TEXT: Record<string, string> = {
 export function reasonText(reason: string): string {
   return (REASON_TEXT as Record<string, string>)[reason] ?? GATEWAY_TEXT[reason] ?? reason;
 }
+
+export const STANCE_TEXT: Record<string, { name: string; tip: string }> = {
+  defensive: { name: '防守', tip: '預設：附近有敵人才交戰，追一小段' },
+  aggressive: { name: '積極', tip: '視野內的敵人都會主動追打' },
+  hold: { name: '固守', tip: '不離開原地，只打射程內的目標' },
+  skirmish: { name: '游擊', tip: '遠程單位裝填時與太近的敵人拉開距離' },
+};
 
 export function orderText(o: Order | undefined, hasTarget: boolean): string {
   if (!o) return '';

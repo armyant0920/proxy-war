@@ -15,12 +15,12 @@ import {
   type Observation,
   type ObsBuilding,
   type UnitType,
+  type Stance,
 } from '../sim/index';
 import { applyCommand } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
-import type { Controller } from '../bots/controller';
-import { collectCommands } from '../bots/match';
-import { ScriptedBot, STYLES } from '../bots/scripted';
+import { LocalAgents, type LocalSide } from '../bots/local';
+import { STYLES } from '../bots/scripted';
 import {
   BUILD,
   ReplayCursor,
@@ -32,14 +32,17 @@ import {
   type ReplayFile,
 } from '../bots/replay';
 import { hashState } from '../sim/index';
-import { debugRevealObservation } from '../gateway/debug';
+import { debugRevealObservation, type DebugObservation } from '../gateway/debug';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
-import { HELP_HTML, orderText, REASON_TEXT, reasonText } from './text';
+import { HELP_HTML, orderText, REASON_TEXT, reasonText, STANCE_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** Opponent choices, cycled by the topbar button. null = no AI (passive side). */
-const OPPONENTS: (keyof typeof STYLES | null)[] = ['balanced', 'rush', null];
+type Opponent = Exclude<LocalSide, 'human'>;
+const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
+const opponentName = (o: Opponent): string => (o === 'lead' ? '主代理＋分隊' : o ? `${STYLES[o]!.name} bot` : '無 AI');
+
 
 type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType };
 
@@ -94,9 +97,10 @@ class App {
   acc = 0;
   last = performance.now();
   pending: Command[] = [];
-  opponent: keyof typeof STYLES | null = 'balanced';
+  opponent: Opponent = 'balanced';
   spectate = false;
-  bots: (Controller | null)[] = [];
+  /** Offline: bots speak through an in-browser gateway, with the same budgets as on the server. */
+  local: LocalAgents | null = null;
   /** Every command applied this game (human and bots), for replay export. */
   log: LoggedCommand[] = [];
   /** Watching a replay: commands come from the file, not from the player or bots. */
@@ -146,20 +150,43 @@ class App {
     }
   }
 
-  /** Bots play every side the human is not controlling (all sides when spectating). */
+  /**
+   * Bots play every side the human is not controlling (all sides when
+   * spectating), through an in-browser Gateway: same budgets and detachment
+   * rules as the server.
+   */
   rebuildBots(): void {
-    this.bots = this.state.players.map((p) => {
-      if (p.id === this.pid && !this.spectate) return null;
-      const style = this.spectate && p.id === this.pid ? 'balanced' : this.opponent;
-      return style ? new ScriptedBot(STYLES[style]) : null;
-    });
+    this.local = new LocalAgents(
+      this.state,
+      this.state.players.map((p): LocalSide => {
+        if (p.id === this.pid && !this.spectate) return 'human';
+        return this.spectate && p.id === this.pid ? 'balanced' : this.opponent;
+      }),
+    );
+  }
+
+  botCommands(): { player: number; command: Command }[] {
+    return this.local ? this.local.commands() : [];
+  }
+
+  /** All detachments this view may show: own side always, every side in reveal-all (debug). */
+  visibleDetachments(): { owner: number; id: number; name: string; share: number; mission: string; unitIds: number[] }[] {
+    const dbg = (this.obs as DebugObservation).debugDetachments;
+    if (dbg) return dbg;
+    return this.obs.detachments.map((d) => ({ ...d, owner: this.pid }));
+  }
+
+  detachmentLabels(): Map<number, string> {
+    const m = new Map<number, string>();
+    for (const d of this.visibleDetachments()) m.set(d.id, d.name.slice(0, 1).toUpperCase());
+    return m;
   }
 
   /** Switch to online mode: connect to the server that served this page. */
   goOnline(info: ServerInfo): void {
     this.serverInfo = info;
     this.playback = null;
-    this.bots = [];
+    this.local = null;
     this.remote = new RemoteLink(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`, {
       onReject: (reason) => this.toast(reasonText(reason)),
       onReplay: (r) => this.showExport(r),
@@ -266,7 +293,7 @@ class App {
         } else {
           const human = this.pending.map((c) => ({ player: this.pid, command: c }));
           this.pending = [];
-          const all = [...human, ...collectCommands(this.state, this.bots)];
+          const all = [...human, ...this.botCommands()];
           for (const c of all) this.log.push([this.state.tick, c.player, c.command]);
           const results = step(this.state, all);
           results.slice(0, human.length).forEach((r) => this.handleResult(r));
@@ -292,6 +319,7 @@ class App {
       ghost: this.ghost(),
       now,
       debugRevealAll: this.revealAll,
+      detLabels: this.detachmentLabels(),
     });
     renderMinimap(minimap, this.obs, this.camera, this.revealAll);
     this.updateHud();
@@ -626,7 +654,7 @@ class App {
     this.playback = { file, cursor: new ReplayCursor(file) };
     this.pid = file.pid ?? 0;
     this.spectate = file.spectate ?? false;
-    if (file.opponent !== undefined) this.opponent = (file.opponent as keyof typeof STYLES | null) ?? null;
+    if (file.opponent !== undefined) this.opponent = (file.opponent as Opponent) ?? null;
     this.helpShown = false;
     overlay.classList.remove('show');
     rbSlider.max = String(file.tick);
@@ -763,7 +791,7 @@ class App {
       <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}
       ${this.remote ? this.onlineLabel() : `
-      <button data-action="opponent" title="敵方由誰操控">對手：${this.opponent ? STYLES[this.opponent]!.name + ' bot' : '無 AI'}</button>
+      <button data-action="opponent" title="敵方由誰操控">對手：${opponentName(this.opponent)}</button>
       <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>`}
       <span class="dim">除錯：</span>
       ${!this.remote || this.remote.debug ? `<button data-action="reveal" class="${(this.remote ? this.remote.reveal : this.revealAll) ? 'on' : ''}">全圖</button>` : ''}
@@ -813,7 +841,7 @@ class App {
       const u = units[0]!;
       const def = UNITS[u.type];
       return `<h4 style="color:${playerColor(u.owner)}">${def.name}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
-        <div class="row">生命 ${Math.ceil(u.hp)} / ${def.hp}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}</div>
+        <div class="row">生命 ${Math.ceil(u.hp)} / ${def.hp}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${STANCE_TEXT[u.stance ?? 'defensive']!.name}` : ''}${u.detachment ? `　分隊 ${escapeHtml(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
         <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>`;
     }
     if (units.length > 1) {
@@ -821,7 +849,13 @@ class App {
       for (const u of units) counts.set(u.type, (counts.get(u.type) ?? 0) + 1);
       return `<h4>已選取 ${units.length} 個單位</h4>${[...counts].map(([t, n]) => `<span class="chip">${UNITS[t].name} × ${n}</span>`).join('')}`;
     }
-    return `<div class="dim">左鍵選取單位或建築。佔領據點增加收入，摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
+    const dets = this.visibleDetachments();
+    const detHtml = dets.length
+      ? `<div class="row" style="margin-top:4px">分隊${this.revealAll ? '（除錯：含敵方）' : ''}：${dets
+          .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
+          .join('')}</div>`
+      : '';
+    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點增加收入，摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
       <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
   }
 
@@ -838,9 +872,13 @@ class App {
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
-    if (this.selectedUnits().length) {
+    const sel = this.selectedUnits();
+    if (sel.length) {
       parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
       parts.push(`<button data-action="stop">停止 <small>(S)</small></button>`);
+      const cur = new Set(sel.map((u) => u.stance ?? 'defensive'));
+      for (const [k, v] of Object.entries(STANCE_TEXT))
+        parts.push(`<button data-action="stance" data-v="${k}" title="${v.tip}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${v.name}</button>`);
     }
     const bdef = BUILDINGS.barracks;
     parts.push(`<button data-action="build" data-t="barracks" class="${this.mode.kind === 'build' ? 'on' : ''}" ${o.resources >= bdef.cost ? '' : 'disabled'}>
@@ -871,7 +909,7 @@ class App {
         const i = OPPONENTS.indexOf(this.opponent);
         this.opponent = OPPONENTS[(i + 1) % OPPONENTS.length]!;
         this.rebuildBots();
-        this.toast(`對手：${this.opponent ? STYLES[this.opponent]!.name + ' bot' : '無 AI'}`);
+        this.toast(`對手：${opponentName(this.opponent)}`);
         break;
       }
       case 'spectate':
@@ -942,6 +980,11 @@ class App {
       case 'attackMove':
         this.setMode({ kind: 'attackMove' });
         break;
+      case 'stance': {
+        const ids = this.selectedUnits().map((u) => u.id);
+        if (ids.length) this.send({ type: 'setStance', unitIds: ids, stance: el.dataset.v as Stance });
+        break;
+      }
       case 'stop': {
         const ids = this.selectedUnits().map((u) => u.id);
         if (ids.length) this.send({ type: 'stop', unitIds: ids });

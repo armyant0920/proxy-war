@@ -17,13 +17,22 @@
 
 所有 human／agent 座位都有人接上後才開始（`start`）。
 
+## 主代理、子代理與分隊
+
+- 一方的 AI 由一個**主代理**（agent 座位的那條連線）和最多 `模式代理上限 − 1` 個**子代理**組成；人類座位也可以有子代理（之後的委派介面用）。
+- 主代理用指令 `createDetachment`／`updateDetachment`／`assignUnits`／`disbandDetachment` 管理分隊：每個分隊有名稱、任務文字（自由文字）、負責的單位，以及一方指令預算的比例（%）。所有分隊比例加起來不超過 100%，主代理保有剩下的部分。
+- 子代理以 `hello` 加 `detachment` 認領一個分隊（一個分隊只能有一個子代理）。分隊還沒建立時會收到 `NO_DETACHMENT`，可以稍後重試。
+- 子代理只能下單位指令（`move`、`attackMove`、`attack`、`stop`、`capture`、`setStance`），而且所有 `unitIds` 都必須屬於自己的分隊；否則回 `NOT_YOUR_UNITS` 或 `LEAD_ONLY`（這類拒絕不扣預算）。分隊被解散後回 `NO_DETACHMENT`。
+- 全隊共用視野：子代理看到的觀察與主代理相同，另外多一個 `you: { role, detachment }`。
+- 比例調整立即生效；新單位預設歸主代理，要用 `assignUnits` 交給分隊。
+
 ## 預算（以遊戲時間計，暫停時不回補）
 
-數值在 `src/sim/config.ts` 的 `BUDGETS`。
+數值在 `src/sim/config.ts` 的 `MODES`（代理）與 `BUDGETS.human`（人類）。下表是「標準」模式；代理的指令預算是**一方總量**，依分隊比例拆給主代理與各子代理（單一代理另有上限 `agentCommandCap`），觀察預算則是每個代理各自一份。
 
 | | 指令 | 觀察 |
 |---|---|---|
-| agent | 每秒 1.5（90 APM），最多累積 15 | 每秒 2，最多累積 4 |
+| agent（一方總量） | 每秒 1.5（90 APM），最多累積 15，依比例拆分 | 每個代理每秒 2，最多累積 4 |
 | human | 每秒 10，最多累積 30（防巨集） | 不限 |
 
 - 指令在被伺服器收到時就扣預算，就算模擬後來判定指令無效也一樣（避免靠亂送指令探測）。
@@ -33,19 +42,20 @@
 ## 客戶端 → 伺服器
 
 ```jsonc
-{ "t": "hello", "role": "agent", "seat": 1, "name": "my-agent" }   // seat 可省略：自動找空位
+{ "t": "hello", "role": "agent", "seat": 1, "name": "my-agent" }   // 主代理；seat 可省略：自動找空的 agent 座位
+{ "t": "hello", "role": "agent", "seat": 1, "detachment": "north" } // 子代理：認領該方名為 north 的分隊（也可直接給分隊 id）
 { "t": "observe", "id": 1 }                                         // 只有 agent 需要
 { "t": "ready" }                                                    // 決策窗口模式：這個代理決定完了
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
 { "t": "control", "action": "pause" }    // 只有 human：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
 
-指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`produce`、`cancelProduce`、`build`、`setRally`。
+指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
 
 ## 伺服器 → 客戶端
 
 ```jsonc
-{ "t": "welcome", "seat": 1, "kind": "agent", "seed": 7, "map": { "width": 64, "height": 44, "terrain": "<base64>", "starts": [...] },
+{ "t": "welcome", "seat": 1, "kind": "agent", "role": "lead", "detachment": null, "mode": "standard", "seed": 7, "map": { "width": 64, "height": 44, "terrain": "<base64>", "starts": [...] },
   "seats": [...], "budget": {...}, "debug": false, "started": false, "window": 0 }   // window: 決策窗口秒數，0＝即時
 { "t": "lobby", "waitingFor": [0] }
 { "t": "start", "tick": 0 }
@@ -56,7 +66,7 @@
 { "t": "result", "id": 3, "ok": false, "reason": "ACTION_BUDGET", "retryInTicks": 9 }
 { "t": "over", "winner": 0, "tick": 5321 }
 { "t": "replay", "data": { ...重播檔... } }        // 回應 control:export
-{ "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED", "detail": "..." }
+{ "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED" | "NO_DETACHMENT" | "DETACHMENT_TAKEN" | "AGENT_LIMIT", "detail": "..." }
 ```
 
 ### 觀察（`obs.obs`）

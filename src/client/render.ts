@@ -40,6 +40,8 @@ export interface RenderInput {
   ghost: Ghost | null;
   now: number;
   debugRevealAll: boolean;
+  /** Detachment id → short label drawn over its units (own side; every side in reveal-all). */
+  detLabels: Map<number, string>;
 }
 
 export class Renderer {
@@ -267,6 +269,17 @@ export class Renderer {
       ctx.stroke();
       if (u.hp < u.maxHp || r.selection.has(u.id)) {
         bar(ctx, s.x - rad - 2, s.y - rad - 6, rad * 2 + 4, 3, u.hp / u.maxHp, col);
+      }
+      const det = u.detachment ? r.detLabels.get(u.detachment) : undefined;
+      if (det && z >= 12) {
+        ctx.font = `bold ${Math.max(9, 0.42 * z)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0b0d0a';
+        ctx.strokeText(det, s.x, s.y - rad - 7);
+        ctx.fillStyle = '#f4f1c9';
+        ctx.fillText(det, s.x, s.y - rad - 7);
       }
     }
 

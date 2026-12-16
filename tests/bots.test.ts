@@ -37,3 +37,20 @@ describe('bot regressions', () => {
     expect(r.state.over).toBe(true);
   });
 });
+
+describe('local agents (offline client path)', () => {
+  it('lead + two sub-agents through the in-process gateway: they split, join, and the game ends', async () => {
+    const { LocalAgents } = await import('../src/bots/local');
+    const { createGame, step } = await import('../src/sim/index');
+    const s = createGame({ seed: 7 });
+    const local = new LocalAgents(s, ['lead', 'balanced']);
+    let maxDetachments = 0;
+    while (!s.over && s.tick < MAX) {
+      step(s, local.commands());
+      maxDetachments = Math.max(maxDetachments, s.detachments.filter((d) => d.owner === 0).length);
+    }
+    expect(maxDetachments).toBe(2);
+    expect(local.agents.filter((a) => a.pid === 0).map((a) => a.role).sort()).toEqual(['lead', 'sub', 'sub']);
+    expect(s.over).toBe(true);
+  });
+});

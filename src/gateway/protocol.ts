@@ -1,13 +1,18 @@
 import type { Command, RejectReason } from '../sim/index';
 import type { ReplayFile } from '../bots/replay';
-import type { BudgetStatus, GatewayReject, SeatKind } from './gateway';
+import type { BudgetStatus, ControllerRole, GatewayReject, SeatKind } from './gateway';
 import type { WireMap, WireObservation } from './wire';
 
 /** Seat configuration on the server. Bots run inside the server as agents. */
 export type SeatConfig = { kind: 'human' } | { kind: 'agent' } | { kind: 'bot'; style: string };
 
 export type ClientMessage =
-  | { t: 'hello'; role: 'human' | 'agent'; seat?: number; name?: string }
+  /**
+   * role agent without `detachment` = the side's lead (agent seats only).
+   * role agent with `detachment` (id, or name together with `seat`) = a
+   * sub-agent bound to that detachment (any seat, within the mode's agent limit).
+   */
+  | { t: 'hello'; role: 'human' | 'agent'; seat?: number; name?: string; detachment?: number | string }
   | { t: 'cmd'; id: number; command: Command }
   | { t: 'observe'; id: number }
   /** Decision-window mode: this agent is done deciding for the current window. */
@@ -19,6 +24,10 @@ export type ServerMessage =
       t: 'welcome';
       seat: number;
       kind: SeatKind;
+      /** What this connection speaks for: the whole side (human/lead) or one detachment (sub). */
+      role: ControllerRole;
+      detachment: number | null;
+      mode: string;
       build: string;
       seed: number;
       map: WireMap;
@@ -45,4 +54,8 @@ export type ServerMessage =
   | { t: 'result'; id: number; ok: false; reason: RejectReason | GatewayReject | 'NOT_STARTED'; retryInTicks?: number }
   | { t: 'over'; winner: number | null; tick: number }
   | { t: 'replay'; data: ReplayFile }
-  | { t: 'error'; reason: 'NO_SEAT' | 'BAD_MESSAGE' | 'NOT_ALLOWED'; detail?: string };
+  | {
+      t: 'error';
+      reason: 'NO_SEAT' | 'BAD_MESSAGE' | 'NOT_ALLOWED' | 'NO_DETACHMENT' | 'DETACHMENT_TAKEN' | 'AGENT_LIMIT';
+      detail?: string;
+    };

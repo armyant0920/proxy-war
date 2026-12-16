@@ -6,11 +6,13 @@
 import WebSocket from 'ws';
 import { DECISION_INTERVAL, type Controller } from '../bots/controller';
 import { ScriptedBot, STYLES } from '../bots/scripted';
+import { DetachmentBot, LeadBot } from '../bots/command';
 import type { ClientMessage, ServerMessage } from '../gateway/protocol';
 import { obsFromWire, b64ToBytes, type WireMap } from '../gateway/wire';
 
 export interface AgentStats {
   seat: number;
+  role: string;
   winner: number | null;
   sent: number;
   rejected: number;
@@ -18,24 +20,32 @@ export interface AgentStats {
   observations: number;
 }
 
-/** Connect, play until the game ends, resolve with stats. */
-export function runWsAgent(url: string, controller: Controller, seat?: number): Promise<AgentStats> {
+/**
+ * Connect, play until the game ends, resolve with stats. With `detachment`
+ * the agent joins as a sub-agent of that detachment, retrying until the
+ * side's lead has created it.
+ */
+export function runWsAgent(url: string, controller: Controller, seat?: number, detachment?: number | string): Promise<AgentStats> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
-    const stats: AgentStats = { seat: -1, winner: null, sent: 0, rejected: 0, overBudget: 0, observations: 0 };
+    const stats: AgentStats = { seat: -1, role: '', winner: null, sent: 0, rejected: 0, overBudget: 0, observations: 0 };
     let map: WireMap | null = null;
     let terrain: Uint8Array | undefined;
     let nextId = 1;
     let waiting = false;
     let windowOpen = false;
     const send = (m: ClientMessage) => ws.send(JSON.stringify(m));
-    ws.on('open', () => send({ t: 'hello', role: 'agent', seat, name: controller.name }));
+    let seated = false;
+    const hello = () => send({ t: 'hello', role: 'agent', seat, name: controller.name, detachment });
+    ws.on('open', hello);
     ws.on('error', reject);
     ws.on('message', (data) => {
       const m = JSON.parse(String(data)) as ServerMessage;
       switch (m.t) {
         case 'welcome':
+          seated = true;
           stats.seat = m.seat;
+          stats.role = m.role;
           map = m.map;
           terrain = b64ToBytes(m.map.terrain);
           break;
@@ -45,7 +55,7 @@ export function runWsAgent(url: string, controller: Controller, seat?: number): 
           send({ t: 'observe', id: nextId++ });
           break;
         case 'tick':
-          if (m.tick % DECISION_INTERVAL === 0 && !waiting) {
+          if (seated && m.tick % DECISION_INTERVAL === 0 && !waiting) {
             waiting = true;
             send({ t: 'observe', id: nextId++ });
           }
@@ -84,6 +94,12 @@ export function runWsAgent(url: string, controller: Controller, seat?: number): 
           resolve(stats);
           break;
         case 'error':
+          if (detachment !== undefined && (m.reason === 'NO_DETACHMENT' || m.reason === 'DETACHMENT_TAKEN')) {
+            // The lead has not created it yet (or the game restarted): try again shortly.
+            seated = false;
+            setTimeout(() => ws.readyState === ws.OPEN && hello(), 100);
+            break;
+          }
           ws.close();
           reject(new Error(`${m.reason} ${m.detail ?? ''}`));
           break;
@@ -100,7 +116,15 @@ function arg(name: string, fallback?: string): string | undefined {
 if (process.argv[1] && /ws-agent\.ts$/.test(process.argv[1])) {
   const style = arg('style', 'balanced')!;
   const seat = arg('seat') ? Number(arg('seat')) : undefined;
-  runWsAgent(arg('url', 'ws://localhost:8787/ws')!, new ScriptedBot(STYLES[style] ?? STYLES.balanced), seat).then((s) =>
-    console.log(`seat ${s.seat} done: winner=${s.winner} sent=${s.sent} rejected=${s.rejected} overBudget=${s.overBudget} observations=${s.observations}`),
+  const det = arg('detachment');
+  // --style lead → scripted lead that splits into north/south detachments;
+  // --detachment north|south → scripted sub-agent for that detachment.
+  const controller: Controller = det
+    ? new DetachmentBot(det.toLowerCase().includes('south') ? 'south' : 'north')
+    : style === 'lead'
+      ? new LeadBot()
+      : new ScriptedBot(STYLES[style] ?? STYLES.balanced);
+  runWsAgent(arg('url', 'ws://localhost:8787/ws')!, controller, seat, det).then((s) =>
+    console.log(`seat ${s.seat} (${s.role}) done: winner=${s.winner} sent=${s.sent} rejected=${s.rejected} overBudget=${s.overBudget} observations=${s.observations}`),
   );
 }

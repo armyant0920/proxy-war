@@ -76,4 +76,23 @@ npm run server -- --p0 bot:balanced --p1 agent --window 5
 | `set_rally` | 設集結點 | 1 個指令 |
 | `wait_for_event` | 讓時間前進，直到有重要事件（被攻擊、陣亡、發現敵人、據點易手、結束）或逾時；窗口模式下＝結束回合 | 等待時約每秒 1 次觀察 |
 
+另外有 `set_stance`（設定單位姿態），主代理還有 `create_detachment`、`update_detachment`、`assign_units`、`disband_detachment` 管理分隊。
+
+## 多個代理：主代理＋子代理（M4a）
+
+主代理可以把部隊拆成分隊，每個分隊有任務文字和一方指令預算的比例。子代理以 `--detachment <名稱>` 接上，只能指揮該分隊，工具也只有單位指令（沒有生產、建造、分隊管理）。
+
+Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個子代理要在設定檔裡**各自加一個項目**，再開不同的對話分別使用：
+
+```json
+{
+  "mcpServers": {
+    "proxy-war-lead":  { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--seat", "1"] },
+    "proxy-war-north": { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--seat", "1", "--detachment", "north"] }
+  }
+}
+```
+
+子代理在主代理建立分隊之前呼叫工具，會收到「分隊還不存在，請稍後再試」。地端模型客戶端或自己寫的程式沒有共用程序的限制。
+
 給 AI 的文字一律英文（較省 token，小型本地模型也比較能照著做）。

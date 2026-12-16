@@ -39,6 +39,8 @@ export function hashState(state: GameState): string {
     num(u.targetId ?? -1);
     num(u.cooldown);
     num(u.stuckTicks);
+    str(u.stance);
+    num(u.detachment ?? -1);
   }
   for (const b of state.buildings) {
     num(b.id);
@@ -55,6 +57,13 @@ export function hashState(state: GameState): string {
     num(cp.owner ?? -1);
     num(cp.progressOwner ?? -1);
     num(cp.progress);
+  }
+  for (const d of state.detachments) {
+    num(d.id);
+    num(d.owner);
+    str(d.name);
+    str(d.mission);
+    num(d.share);
   }
   num(state.winner ?? -1);
   return (h >>> 0).toString(16).padStart(8, '0');

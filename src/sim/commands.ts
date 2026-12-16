@@ -1,4 +1,16 @@
-import { BUILD_RADIUS, BUILDINGS, CAPTURE, ECONOMY, UNITS, type BuildingType, type UnitType } from './config';
+import {
+  BUILD_RADIUS,
+  BUILDINGS,
+  CAPTURE,
+  DETACHMENT,
+  ECONOMY,
+  MODES,
+  STANCES,
+  UNITS,
+  type BuildingType,
+  type Stance,
+  type UnitType,
+} from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
@@ -19,7 +31,14 @@ export type Command =
   | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
   | { type: 'cancelProduce'; buildingId: EntityId }
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
-  | { type: 'setRally'; buildingId: EntityId; x: number; y: number };
+  | { type: 'setRally'; buildingId: EntityId; x: number; y: number }
+  | { type: 'setStance'; unitIds: EntityId[]; stance: Stance }
+  /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
+  | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
+  | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
+  /** Move units into a detachment, or back to the lead (detachmentId null). */
+  | { type: 'assignUnits'; unitIds: EntityId[]; detachmentId: EntityId | null }
+  | { type: 'disbandDetachment'; detachmentId: EntityId };
 
 export type RejectReason =
   | 'GAME_OVER'
@@ -37,7 +56,13 @@ export type RejectReason =
   | 'BLOCKED'
   | 'UNEXPLORED'
   | 'OUT_OF_RANGE'
-  | 'ALREADY_OWNED';
+  | 'ALREADY_OWNED'
+  | 'BAD_STANCE'
+  | 'BAD_NAME'
+  | 'NAME_TAKEN'
+  | 'TOO_MANY_DETACHMENTS'
+  | 'SHARE_EXCEEDED'
+  | 'NO_DETACHMENT';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
 
@@ -83,6 +108,16 @@ function formation(
   });
 }
 
+
+function cleanName(v: unknown): string {
+  return typeof v === 'string' ? v.trim().slice(0, DETACHMENT.maxNameLength) : '';
+}
+function cleanMission(v: unknown): string {
+  return typeof v === 'string' ? v.trim().slice(0, DETACHMENT.maxMissionLength) : '';
+}
+function validShare(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100;
+}
 
 /** Validate and apply one command for one player. */
 export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): CommandResult {
@@ -177,6 +212,59 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!r.ok) return r;
       player.resources -= def.cost;
       createBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty, false);
+      return { ok: true };
+    }
+    case 'setStance': {
+      if (!STANCES.includes(cmd.stance)) return reject('BAD_STANCE');
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      for (const u of units) u.stance = cmd.stance;
+      return { ok: true };
+    }
+    case 'createDetachment': {
+      const name = cleanName(cmd.name);
+      if (!name) return reject('BAD_NAME');
+      if (state.detachments.some((d) => d.owner === pid && d.name === name)) return reject('NAME_TAKEN');
+      const mine = state.detachments.filter((d) => d.owner === pid);
+      if (mine.length >= MODES[state.mode]!.maxAgentsPerSide - 1) return reject('TOO_MANY_DETACHMENTS');
+      if (!validShare(cmd.share)) return reject('BAD_ARGS');
+      if (mine.reduce((a, d) => a + d.share, 0) + cmd.share > 100) return reject('SHARE_EXCEEDED');
+      const d = { id: state.nextId++, owner: pid, name, mission: cleanMission(cmd.mission), share: cmd.share };
+      state.detachments.push(d);
+      for (const u of ownUnits(state, pid, cmd.unitIds)) u.detachment = d.id;
+      return { ok: true };
+    }
+    case 'updateDetachment': {
+      const d = state.detachments.find((x) => x.id === cmd.detachmentId && x.owner === pid);
+      if (!d) return reject('NO_DETACHMENT');
+      if (cmd.name !== undefined) {
+        const name = cleanName(cmd.name);
+        if (!name) return reject('BAD_NAME');
+        if (state.detachments.some((x) => x.owner === pid && x.id !== d.id && x.name === name)) return reject('NAME_TAKEN');
+        d.name = name;
+      }
+      if (cmd.share !== undefined) {
+        if (!validShare(cmd.share)) return reject('BAD_ARGS');
+        const others = state.detachments.filter((x) => x.owner === pid && x.id !== d.id).reduce((a, x) => a + x.share, 0);
+        if (others + cmd.share > 100) return reject('SHARE_EXCEEDED');
+        d.share = cmd.share;
+      }
+      if (cmd.mission !== undefined) d.mission = cleanMission(cmd.mission);
+      return { ok: true };
+    }
+    case 'assignUnits': {
+      if (cmd.detachmentId !== null && !state.detachments.some((x) => x.id === cmd.detachmentId && x.owner === pid)) return reject('NO_DETACHMENT');
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      for (const u of units) u.detachment = cmd.detachmentId;
+      return { ok: true };
+    }
+    case 'disbandDetachment': {
+      const i = state.detachments.findIndex((x) => x.id === cmd.detachmentId && x.owner === pid);
+      if (i < 0) return reject('NO_DETACHMENT');
+      const id = state.detachments[i]!.id;
+      state.detachments.splice(i, 1);
+      for (const u of state.units) if (u.detachment === id) u.detachment = null;
       return { ok: true };
     }
     case 'setRally': {

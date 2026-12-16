@@ -17,7 +17,7 @@ import {
   type ObsUnit,
   type UnitType,
 } from '../sim/index';
-import type { BudgetStatus } from '../gateway/gateway';
+import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 
 export const pointLabel = (i: number): string => String.fromCharCode(65 + i);
 const r1 = (v: number): number => Math.round(v * 10) / 10;
@@ -52,6 +52,12 @@ function counts(units: ObsUnit[]): string {
   const m = new Map<UnitType, number>();
   for (const u of units) m.set(u.type, (m.get(u.type) ?? 0) + 1);
   return [...m].map(([t, n]) => `${t}×${n}`).join(' ');
+}
+
+function stanceSummary(units: ObsUnit[]): string {
+  const s = new Set(units.map((u) => u.stance ?? 'defensive'));
+  if (s.size === 1 && s.has('defensive')) return '';
+  return ` | stance ${[...s].join('/')}`;
 }
 
 function orderSummary(units: ObsUnit[], obs: Observation): string {
@@ -91,16 +97,29 @@ export interface Briefing {
 }
 
 /** The full situation report for one observation. */
-export function briefing(obs: Observation & { budget?: BudgetStatus }, events: string[] = []): Briefing {
+export function briefing(
+  obs: Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; detachment: number | null } },
+  events: string[] = [],
+): Briefing {
   const me = obs.playerId;
   const lines: string[] = [];
   const b = obs.budget;
+  const you = obs.you;
+  const myDet = you?.role === 'sub' ? obs.detachments.find((d) => d.id === you.detachment) : undefined;
   lines.push(
     `time ${fmtTime(obs.tick)} (tick ${obs.tick}) | you are player ${me} | resources ${Math.floor(obs.resources)} (+${obs.incomePerSec}/s) | pop ${obs.pop.used}${obs.pop.queued ? `+${obs.pop.queued} queued` : ''}/${obs.pop.cap}`,
   );
+  if (you?.role === 'sub')
+    lines.push(
+      myDet
+        ? `role: sub-agent commanding detachment "${myDet.name}" (#${myDet.id}), ${myDet.share}% of the side's order budget. Mission: ${myDet.mission || '(none given)'}`
+        : 'role: sub-agent — YOUR DETACHMENT WAS DISBANDED; you have no units to command',
+    );
+  else if (you?.role === 'lead')
+    lines.push(`role: lead of your side — you command everything and keep ${b?.sharePercent ?? 100}% of the side's order budget (the rest is with detachments)`);
   if (b)
     lines.push(
-      `budget: ${b.commands} orders available (+${b.commandsPerSecond}/s)` +
+      `budget: ${b.commands} orders available (+${r1(b.commandsPerSecond)}/s)` +
         (b.observations === null ? '' : `, ${b.observations} looks (+${b.observationsPerSecond}/s)`),
     );
   if (obs.over) lines.push(`GAME OVER — ${obs.winner === me ? 'YOU WON' : obs.winner === null ? 'draw' : 'you lost'}`);
@@ -112,18 +131,31 @@ export function briefing(obs: Observation & { budget?: BudgetStatus }, events: s
     lines.push(`  ${pointLabel(i)} ${xy(p.x, p.y)} ${owner}${prog}`);
   });
 
-  const mine = obs.units.filter((u) => u.owner === me);
+  const own = obs.units.filter((u) => u.owner === me);
+  const mine = you?.role === 'sub' ? own.filter((u) => u.detachment === you.detachment) : own;
   const groups = new Map<string, number[]>();
-  lines.push('', `Your units (${mine.length}):`);
+  lines.push('', `Your units (${mine.length})${you?.role === 'sub' ? ' — only these obey you' : ''}:`);
   cluster(mine).forEach((g, i) => {
     const label = `G${i + 1}`;
     groups.set(label, g.units.map((u) => u.id));
     const hp = g.units.reduce((a, u) => a + u.hp, 0) / g.units.reduce((a, u) => a + u.maxHp, 0);
+    const det = you?.role === 'sub' ? '' : detLabel(g.units, obs);
     lines.push(
-      `  ${label} at ${xy(g.x, g.y)}: ${counts(g.units)} | ${orderSummary(g.units, obs)} | hp ${Math.round(hp * 100)}% | ids ${g.units.map((u) => u.id).join(',')}`,
+      `  ${label} at ${xy(g.x, g.y)}: ${counts(g.units)} | ${orderSummary(g.units, obs)}${stanceSummary(g.units)}${det} | hp ${Math.round(hp * 100)}% | ids ${g.units.map((u) => u.id).join(',')}`,
     );
   });
   if (!mine.length) lines.push('  (none)');
+  if (you?.role === 'sub') {
+    const others = own.filter((u) => u.detachment !== you.detachment);
+    if (others.length) {
+      lines.push('Other friendly units (not yours to command):');
+      for (const g of cluster(others)) lines.push(`  at ${xy(g.x, g.y)}: ${counts(g.units)}`);
+    }
+  } else if (obs.detachments.length) {
+    lines.push('', `Detachments (you keep ${100 - obs.detachments.reduce((a, d) => a + d.share, 0)}% of the order budget):`);
+    for (const d of obs.detachments)
+      lines.push(`  "${d.name}" #${d.id}: ${d.share}% budget, ${d.unitIds.length} units, mission: ${d.mission || '(none)'}`);
+  }
 
   lines.push('', 'Your buildings:');
   for (const bl of obs.buildings.filter((x) => x.owner === me)) lines.push(`  ${buildingLine(bl, true)}`);
@@ -150,6 +182,11 @@ export interface ObsEvent {
   text: string;
   /** Major events end wait_for_event early. */
   major: boolean;
+}
+
+function detLabel(units: ObsUnit[], obs: Observation): string {
+  const names = new Set(units.map((u) => (u.detachment ? obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?' : null)).filter((x) => x !== null));
+  return names.size ? ` | in detachment ${[...names].map((n) => `"${n}"`).join(', ')}` : '';
 }
 
 /** What changed between two observations of the same player. */
@@ -246,6 +283,8 @@ UNITS:
 ${u}
 BUILDINGS:
 ${bl}
-BUDGET: you get ${a.commands.perSecond} orders per second of game time (store up to ${a.commands.capacity}) and ${a.observations!.perSecond} looks per second (store up to ${a.observations!.capacity}). One order can command any number of units — prefer orders to whole groups. Orders over budget are refused.
+STANCES (how units act on their own between orders): defensive (default: engage enemies close by), aggressive (engage anything in sight and chase), hold (never leave the spot; only shoot what is in range), skirmish (ranged units back off from enemies that get too close).
+DETACHMENTS: the lead can hand units to named detachments, each with a mission and a share (%) of the side's order budget; a sub-agent joins a detachment and can only command its units. Shares never add up to more than 100%, so more agents do not mean more orders in total.
+BUDGET: your side gets ${a.commands.perSecond} orders per second of game time (store up to ${a.commands.capacity}) and ${a.observations!.perSecond} looks per second (store up to ${a.observations!.capacity}). One order can command any number of units — prefer orders to whole groups. Orders over budget are refused.
 TIME: the game keeps running while you think, unless the server uses decision windows (then it pauses until you call wait_for_event).`;
 }
