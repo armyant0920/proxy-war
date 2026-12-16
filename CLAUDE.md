@@ -33,7 +33,8 @@
 - `npm test` — 單元測試
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
 - `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
-- `npm run server -- --p0 human --p1 bot:balanced [--debug] [--map maps/x.json] [--content pack.json]` — 權威伺服器（`http://localhost:8787`）
+- `npm run server -- --p0 human --p1 bot:balanced [--debug] [--map maps/x.json] [--content pack.json]` — 權威伺服器（`http://localhost:8787`），帶一個命令列房間（房號 MAIN）；`--lobby` 只開大廳，房間在網頁「線上…」建立（`docs/protocol.md`「大廳」）
+- `npm run package:host` — 免安裝主機程式（`dist-host/`）；CI「Host executables」在 Windows、macOS、Linux 打包並試跑
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）

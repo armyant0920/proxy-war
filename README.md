@@ -6,8 +6,9 @@
 
 > 開發代號，正式名稱待定。目前進度：委派給 AI（v0.17）、內容編輯器（v0.16）、瀏覽器 LLM 對戰（v0.15）、地圖編輯器（v0.14）待驗收。
 
-## 目前功能（v0.15.0）
+## 目前功能（v0.18.0）
 
+- 線上對戰：一台主機同時開多個房間；遊戲上方「線上…」輸入主機位址，建立房間（選雙方是人、腳本 bot 或 AI 代理，帶上目前的地圖和內容）或用房號加入、觀戰；從硬碟打開的單檔 HTML 也能連。開主機可以用免安裝的主機程式（Windows、macOS、Linux），雙擊就啟動並列出朋友要輸入的位址（見下方「開主機」）
 - 向量風格畫面：單位照碰撞半徑畫、依能力決定外形；開火、受擊、陣亡、爆炸特效；柔和的迷霧邊緣
 - 瀏覽器裡的 LLM 對戰：不用 Node，填 Anthropic API key 或本機 LLM（Ollama、LM Studio…）網址，LLM 用和 MCP 相同的工具、預算與決策窗口當紅軍；可親自對戰、看腳本 bot 對 LLM，或 LLM 對 LLM；支援思考型模型（`docs/mcp.md`）
 - 委派給 AI：選一群單位交給 LLM 或腳本 bot 當分隊，寫準則、隨時修改、喊話、收回；遊戲不暫停，你同時操作英雄和其他部隊。LLM 對戰也能賽前寫戰略、賽中喊話（`docs/design.md`「人類委派」）
@@ -51,9 +52,21 @@
 | `npm run balance -- 10 --content 檔案.json` | bot 對戰調查（可指定內容包、`--map` 地圖） |
 | `npm run map:validate` | 檢查 `maps/` 下的地圖 |
 | `npm run map:new -- --seed 5 --out maps/x.json` | 從種子產生一張地圖當起點 |
-| `npm run server -- --p0 human --p1 bot:balanced` | 權威伺服器，瀏覽器開 http://localhost:8787 |
+| `npm run server -- --lobby` | 只開大廳的主機，房間在網頁上建立 |
+| `npm run server -- --p0 human --p1 bot:balanced` | 主機加一個命令列房間（房號 MAIN），瀏覽器開 http://localhost:8787 直接進去 |
+| `npm run package:host` | 打包免安裝主機程式到 `dist-host/`（Windows、Linux；`-- --native` 打包這台的作業系統） |
 | `npm run agent -- --seat 1 --style rush` | 用 WebSocket 接上一個代理 |
 | `npm run build:mcp` | 打包 MCP 橋接 `dist-mcp/proxy-war-mcp.mjs` |
+
+### 開主機
+
+和朋友對戰時，其中一人開主機，其他人連進去：
+
+1. 開主機的人執行主機程式：GitHub 的 Actions →「Host executables」→ 最新一次執行 → Artifacts，下載自己作業系統的版本（Windows 是 `proxy-war-host-win-x64.exe`），雙擊。或是有 Node 的話 `npm run server -- --lobby`。
+2. 視窗會列出「朋友：http://192.168.x.x:8787」。Windows 第一次會跳防火牆詢問，要按允許，朋友才連得進來。瀏覽器會自動打開大廳。
+3. 朋友用瀏覽器開那個網址，或在單檔 HTML 的「線上…」輸入 `192.168.x.x:8787`，加入房間。
+
+限制：要在同一個區網（或主機有對外開埠）；在 claude.ai 開的版本不能連 http 主機。Windows、macOS 可能會警告「未知的發行者」，因為主機程式沒有簽章。
 
 指令後面不要加註解：Windows 的命令提示字元不認 `#`，會把註解當成參數傳給程式。
 

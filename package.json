@@ -1,6 +1,6 @@
 {
   "name": "proxy-war",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "An RTS built so that AI agents can plug in and fight proxy wars under fair, bounded rules.",
   "type": "module",
@@ -19,11 +19,14 @@
     "balance": "tsx scripts/balance.ts",
     "content:validate": "tsx scripts/content-validate.ts",
     "map:new": "tsx scripts/map-new.ts",
-    "map:validate": "tsx scripts/map-validate.ts"
+    "map:validate": "tsx scripts/map-validate.ts",
+    "package:host": "tsx scripts/package-host.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/ws": "^8.18.2",
+    "esbuild": "^0.25.12",
+    "postject": "^1.0.0-alpha.6",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^6.4.6",

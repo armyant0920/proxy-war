@@ -2,12 +2,22 @@
 
 伺服器擁有遊戲。客戶端（人類瀏覽器、AI 代理）只能透過 WebSocket 送指令、收自己那一方的觀察。所有訊息都是 JSON，欄位 `t` 表示類型。型別定義在 `src/gateway/protocol.ts`。
 
-- 位址：`ws://<host>:<port>/ws`（預設 8787）
-- 伺服器資訊：`GET /api/info` → `{ server, build, seats, started, waitingFor, debug }`
+- 位址：`ws://<host>:<port>/ws?room=<房號>`（預設埠 8787）。不帶 `room` 時連到命令列開的房間（房號 `MAIN`）；只開大廳的伺服器沒有這個房間，會回 `error`（`NO_ROOM`）後關閉。房號不存在也一樣。
+
+## 大廳（v0.18 起）
+
+一台伺服器可以同時開多個房間。HTTP API 允許任何來源（CORS），所以從硬碟打開的單檔 HTML 也能用：
+
+- `GET /api/info` → `{ server, build, rooms: [房間摘要…], maxRooms, mainRoom, styles, addresses }`。`addresses` 是主機在區網的 `位址:埠`，邀請朋友用。有命令列房間時另外帶 `seats, started, waitingFor, debug`（舊版客戶端讀這些）。
+- `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content? }` → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
+- `GET /api/rooms/<房號>` → 房間摘要，或 404。
+- 房間摘要：`{ code, name, seats: [{ kind, style?, taken }], started, over, winner, tick, seed, map, content, window, spectators, debug }`。
+- 沒有人連著的房間 10 分鐘後移除（已結束的 2 分鐘）。
+- **兩位以上人類玩家的房間**：任何人都不能暫停、改速度、重新開始或開全圖（`control` 回 `NOT_ALLOWED`）。只有一位人類（對 bot 或 AI）時照舊。命令列用 `--debug` 開的房間例外。
 
 ## 座位
 
-伺服器啟動時決定每個座位的類型：
+建立房間時決定每個座位的類型（命令列房間由 `--p0`、`--p1` 決定）。`hello` 可以帶 `seat` 指定要坐哪一方（人類也可以），不帶就坐第一個空位：
 
 | 類型 | 說明 | 觀察 | 預算 |
 |---|---|---|---|

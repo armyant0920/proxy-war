@@ -6,7 +6,7 @@ import { debugRevealObservation } from '../gateway/debug';
 import { Gateway, type SeatKind } from '../gateway/gateway';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
 import { mapToWire, obsToWire } from '../gateway/wire';
-import { applyCommand, createGame, observe, step, TICK_RATE, type Content, type GameMap, type GameState } from '../sim/index';
+import { applyCommand, createGame, DEFAULT_CONTENT, observe, step, TICK_RATE, type Content, type GameMap, type GameState } from '../sim/index';
 
 /** A connected client, as the room sees it. Real sockets and test fakes both fit. */
 export interface Conn {
@@ -134,6 +134,33 @@ export class Room {
   }
 
   /** Seats that need a remote player and do not have one. */
+  private humanSeats(): number {
+    return this.seats.filter((s) => s.kind === 'human').length;
+  }
+
+  /** Everyone connected (players, agents, spectators). */
+  get clientCount(): number {
+    return this.clients.size;
+  }
+
+  /** What the lobby shows about this room. */
+  summary() {
+    const st = this.state;
+    return {
+      seats: this.seats.map((s, i) => ({ kind: s.kind, ...(s.kind === 'bot' ? { style: s.style } : {}), taken: s.kind === 'bot' || this.seatTaken(i) })),
+      started: this.started,
+      over: st.over,
+      winner: st.over ? st.winner : null,
+      tick: st.tick,
+      seed: st.seed,
+      map: st.map.file?.name ?? null,
+      content: st.content.hash === DEFAULT_CONTENT.hash ? null : st.content.name,
+      window: this.windowTicks / TICK_RATE,
+      spectators: [...this.clients.values()].filter((c) => c.role === 'spectator').length,
+      debug: this.debug,
+    };
+  }
+
   waitingFor(): number[] {
     return this.seats.map((s, i) => (s.kind !== 'bot' && !this.seatTaken(i) ? i : -1)).filter((i) => i >= 0);
   }
@@ -240,8 +267,9 @@ export class Room {
         return;
       }
       case 'control': {
-        // Match controls are for human seats only (local play and debugging).
-        const may = (c.role === 'human' && !c.sub) || (c.role === 'spectator' && this.debug);
+        // Match controls are for human seats only (local play and debugging); with two or
+        // more human players nobody may pause, speed up or restart the others' game.
+        const may = ((c.role === 'human' && !c.sub && (this.debug || this.humanSeats() < 2)) || (c.role === 'spectator' && this.debug));
         if (!may || c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
         if (msg.action === 'pause') this.paused = true;
         else if (msg.action === 'resume') this.paused = false;

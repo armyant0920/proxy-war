@@ -149,3 +149,5 @@ button:disabled { opacity: 0.4; cursor: default; }
 #llmpanel .llm-human { color: #ffe08a; }
 .llm-form textarea { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 4px 6px; font: inherit; }
 
+.lobby-room { border: 1px solid #3c4634; border-radius: 6px; padding: 6px 10px; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.lobby-room code { background: #262d21; padding: 0 6px; border-radius: 4px; }

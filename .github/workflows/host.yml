@@ -1,0 +1,36 @@
+name: Host executables
+
+# Package the lobby server (with the browser client built in) as a single
+# executable on each OS, start it, and check the lobby answers. The files are
+# kept as workflow artifacts (Actions → this run → Artifacts).
+on:
+  pull_request:
+    paths: ['src/**', 'scripts/package-host.ts', 'scripts/smoke-host.mjs', 'package*.json', '.github/workflows/host.yml']
+  push:
+    branches: [main]
+    paths: ['src/**', 'scripts/package-host.ts', 'scripts/smoke-host.mjs', 'package*.json', '.github/workflows/host.yml']
+  workflow_dispatch:
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package:host -- --native
+      - name: Smoke test
+        shell: bash
+        run: node scripts/smoke-host.mjs dist-host/proxy-war-host-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxy-war-host-${{ runner.os }}
+          path: dist-host/proxy-war-host-*
+          retention-days: 30

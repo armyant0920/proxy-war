@@ -1,28 +1,18 @@
 import type { ReplayFile } from '../bots/replay';
 import type { NoteEntry } from '../gateway/notes';
 import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
+import { fetchInfo, type ServerInfo } from './online';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
 import { wsConnector, type Channel, type Connector } from '../net/channel';
 import type { Command, Observation } from '../sim/index';
 
-export interface ServerInfo {
-  server: true;
-  build: string;
-  seats: SeatConfig[];
-  debug: boolean;
-}
+export type { ServerInfo } from './online';
 
 /** Is this page served by the proxy-war server? (Artifact / vite dev → no.) */
 export async function detectServer(): Promise<ServerInfo | null> {
   if (!/^https?:$/.test(location.protocol)) return null;
   try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 1500);
-    const r = await fetch('/api/info', { signal: ctl.signal });
-    clearTimeout(t);
-    if (!r.ok) return null;
-    const j = (await r.json()) as ServerInfo;
-    return j && j.server ? j : null;
+    return await fetchInfo(location.origin, 1500);
   } catch {
     return null;
   }
@@ -70,12 +60,14 @@ export class RemoteLink {
     },
     /** Watch instead of play (local LLM matches with a bot on our side). */
     readonly role: 'human' | 'spectator' = 'human',
+    /** The seat to take (or, watching, whose side to see); default the first free one. */
+    readonly wantSeat?: number,
   ) {
     const connect = typeof target === 'string' ? wsConnector(target) : target;
     this.ch = connect({
       open: () => {
         this.connected = true;
-        this.raw({ t: 'hello', role: this.role });
+        this.raw({ t: 'hello', role: this.role, ...(this.wantSeat !== undefined ? { seat: this.wantSeat } : {}) });
       },
       close: () => {
         this.connected = false;
