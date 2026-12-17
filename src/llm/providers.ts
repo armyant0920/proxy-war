@@ -64,7 +64,11 @@ export class LlmError extends Error {
 /** Error texts that mean "no such model" (OpenAI, LiteLLM, vLLM, Ollama, Anthropic). */
 const MODEL_ERROR = /model.{0,40}(not.{0,10}(found|exist|support)|invalid|unknown|does not)|invalid model|unknown model|no such model/i;
 
+/** Out of API credit / quota (Anthropic "credit balance is too low", OpenAI "insufficient_quota"). */
+const BILLING_ERROR = /credit balance|insufficient_quota|exceeded your current quota|billing/i;
+
 function statusHint(status: number, msg: string): string | undefined {
+  if (BILLING_ERROR.test(msg)) return '這個 API 帳戶沒有餘額。API 和 Claude、ChatGPT 的訂閱（Pro、Max、Plus）是分開計費的，訂閱的額度不能拿來用 API key。';
   if (MODEL_ERROR.test(msg)) return '模型名稱不對：要填端點認得的模型 id（例如設定檔裡的 id，不是顯示名稱）。可以在設定視窗按「取得清單」選一個。';
   if (status === 401 || status === 403) return '請檢查 API key。';
   if (status === 404) return '請檢查網址（OpenAI 相容端點通常以 /v1 結尾）與模型名稱。';

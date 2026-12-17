@@ -831,7 +831,7 @@ class App {
       <table class="llm-form">
         <tr><td>供應商</td><td><select id="llmProv"><option value="anthropic">Anthropic API</option><option value="openai">OpenAI 相容（Ollama、LM Studio、OpenAI…）</option></select></td></tr>
         <tr><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
-        <tr><td>模型</td><td><input id="llmModel" size="38" list="llmModelList" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><datalist id="llmModelList"></datalist><div id="llmModelInfo" class="dim"></div></td></tr>
+        <tr><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><div id="llmModelInfo" class="dim"></div></td></tr>
         <tr><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
         <tr><td>藍軍</td><td><label><input type="radio" name="llmVs" value="human" checked> 你自己</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot</label> <label><input type="radio" name="llmVs" value="llm"> 另一個 LLM（同一個端點）</label><span class="dim">　紅軍一律是 LLM</span></td></tr>
         <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" list="llmModelList" placeholder="留空 = 和紅軍同一個模型"></td></tr>
@@ -890,8 +890,11 @@ class App {
     info.textContent = '查詢中…';
     try {
       const ids = await listModels(cfg);
-      q<HTMLDataListElement>('llmModelList').innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join('');
-      info.textContent = ids.length ? `可用（點輸入框可選）：${ids.join('、')}` : '端點回報沒有可用的模型。';
+      // A real drop-down: an <input list> only offers entries matching what is already typed, so a filled-in model hid the others.
+      const cur = q<HTMLInputElement>('llmModel').value.trim();
+      info.innerHTML = ids.length
+        ? `<select id="llmModelPick"><option value="">從 ${ids.length} 個可用模型選一個…</option>${ids.map((id) => `<option value="${esc(id)}"${id === cur ? ' selected' : ''}>${esc(id)}</option>`).join('')}</select>`
+        : '端點回報沒有可用的模型。';
     } catch (e) {
       info.textContent = (e as Error).message + (e instanceof LlmError && e.hint ? ` ${e.hint}` : '');
     }
@@ -2181,6 +2184,11 @@ minimap.addEventListener('contextmenu', (e) => e.preventDefault());
 for (const root of [mainMenu, overlay]) {
   root.addEventListener('input', (e) => {
     const t = e.target as HTMLInputElement;
+    if (t.id === 'llmModelPick') {
+      const input = root.querySelector('#llmModel') as HTMLInputElement | null;
+      if (input && t.value) input.value = t.value;
+      return;
+    }
     if (t.id === 'stEdge') app.settings.edgeScroll = t.checked;
     else if (t.id === 'stSpeed') {
       app.settings.scrollSpeed = Number(t.value);

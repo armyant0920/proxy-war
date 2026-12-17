@@ -95,6 +95,12 @@ describe('LLM providers', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":{"message":"bad key"}}', { status: 401 })));
     await expect(chat({ provider: 'anthropic', baseUrl: 'https://a', model: 'm', apiKey: 'k' }, 's', [], [])).rejects.toMatchObject({ message: expect.stringContaining('bad key'), hint: expect.stringContaining('API key') });
   });
+
+  it('says an out-of-credit API account is billed apart from a subscription (not "tools unsupported")', async () => {
+    const body = '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 400 })));
+    await expect(chat({ provider: 'anthropic', baseUrl: 'https://a', model: 'm', apiKey: 'k' }, 's', [], [])).rejects.toMatchObject({ hint: expect.stringContaining('沒有餘額') });
+  });
 });
 
 describe('browser LLM commander (in-page room)', () => {
