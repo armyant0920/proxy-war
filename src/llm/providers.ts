@@ -1,12 +1,15 @@
 // Talk to an LLM straight from the browser (or Node): the Anthropic Messages
 // API, or any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM,
 // OpenAI, …). Tool calling only; no streaming. The key stays on this machine.
+// 'claude' is Claude on the player's claude.ai subscription, inside a Claude
+// artifact; it has its own turn loop (src/llm/claude-app.ts), not chat().
 
-export type Provider = 'anthropic' | 'openai';
+export type Provider = 'claude' | 'anthropic' | 'openai';
 export interface LlmConfig {
   provider: Provider;
-  /** Anthropic: https://api.anthropic.com · OpenAI-compatible: e.g. http://localhost:11434/v1 */
+  /** Anthropic: https://api.anthropic.com · OpenAI-compatible: e.g. http://localhost:11434/v1 · claude: unused */
   baseUrl: string;
+  /** A model id; for 'claude' the tier: quick | default | complex. */
   model: string;
   apiKey: string;
   /** Output budget per reply. Thinking models spend much of it before the tool calls. */
@@ -51,6 +54,7 @@ export interface Reply {
 }
 
 export const DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
+  claude: { baseUrl: '', model: 'default' },
   anthropic: { baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-5' },
   openai: { baseUrl: 'http://localhost:11434/v1', model: '' },
 };
@@ -85,6 +89,7 @@ function thinkingParams(t: LlmConfig['thinking']): Record<string, unknown> {
 
 /** Model ids the endpoint offers (GET /models). */
 export async function listModels(cfg: Pick<LlmConfig, 'provider' | 'baseUrl' | 'apiKey'>, signal?: AbortSignal): Promise<string[]> {
+  if (cfg.provider === 'claude') return ['quick', 'default', 'complex'];
   const base = cfg.baseUrl.replace(/\/$/, '');
   const [url, headers]: [string, Record<string, string>] =
     cfg.provider === 'anthropic'
@@ -175,6 +180,7 @@ export function toolCallsInText(s: string): { text: string; calls: ToolCall[] } 
 }
 
 export async function chat(cfg: LlmConfig, system: string, msgs: Msg[], tools: ToolSpec[], signal?: AbortSignal): Promise<Reply> {
+  if (cfg.provider === 'claude') throw new LlmError('Claude (subscription) runs its own turns: use the commander, not chat().');
   return cfg.provider === 'anthropic' ? anthropic(cfg, system, msgs, tools, signal) : openai(cfg, system, msgs, tools, signal);
 }
 

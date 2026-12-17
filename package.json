@@ -1,6 +1,6 @@
 {
   "name": "proxy-war",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "description": "An RTS built so that AI agents can plug in and fight proxy wars under fair, bounded rules.",
   "type": "module",
