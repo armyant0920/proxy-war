@@ -11,7 +11,6 @@ Claude 桌面版 ──stdio(MCP)──► proxy-war-mcp.mjs ──WebSocket─�
 ```bash
 git clone https://github.com/armyant0920/proxy-war.git
 cd proxy-war
-git checkout m3-mcp
 npm install
 npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules）
 ```
