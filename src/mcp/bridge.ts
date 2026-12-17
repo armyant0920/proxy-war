@@ -68,7 +68,8 @@ export class GameLink {
       const ch = this.connector({
         error: (e) => {
           this.ready = null;
-          fail(new Error(`cannot reach the game server at ${where} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
+          // A connector that already explains what to do (the local-game mode) is passed through as is.
+          fail((e as { explained?: boolean }).explained ? e : new Error(`cannot reach the game server at ${where} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
         },
         close: () => {
           this.ready = null;

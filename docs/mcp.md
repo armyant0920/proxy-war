@@ -6,56 +6,60 @@ MCP 橋接程式讓任何支援 MCP 的客戶端（Claude 桌面版、支援 MCP
 Claude 桌面版 ──stdio(MCP)──► proxy-war-mcp.mjs ──WebSocket──► 遊戲伺服器 ◄── 瀏覽器（你，或另一個代理）
 ```
 
-## 一次性準備
+## 最簡單：Claude 桌面版擴充套件（用你的 Claude 訂閱）
+
+不用裝 Node、不用 git、不用開伺服器。
+
+1. 取得 `proxy-war.mcpb`：GitHub Actions「Host executables」執行結果下方 Artifacts 的 `proxy-war-claude-desktop-extension`，或自己執行 `npm run package:mcpb`（產生 `dist-mcpb/proxy-war.mcpb`）。
+2. 在 Claude 桌面版打開這個檔案（雙擊，或「設定 → 擴充功能」安裝）。設定裡可以調：
+   - **決策窗口**（預設 15 秒）：遊戲每 15 秒遊戲時間暫停一次，等 Claude 想完下令；0 是即時。
+   - **埠號**（預設 8787）、**自動打開遊戲頁面**（預設開）。
+3. 在 Claude 桌面版對話裡說，例如：「我們來打一局 proxy-war，你當紅軍，打到分出勝負。」
+
+Claude 第一次用工具時，擴充套件會：
+
+- 這台電腦**沒有**開著 proxy-war 主機 → 自己開一局（只有這台電腦連得到），你是藍軍、Claude 是紅軍，並在瀏覽器打開 `http://localhost:8787`。你一進頁面，遊戲就開始。
+- 這台電腦**已經**開著主機程式（同一個埠號）→ 加入主機上最新一個「等 AI 代理」的房間。在遊戲主選單「線上對戰」建立房間時，把一方設成「AI 代理（從外部接入）」，就能安排 Claude 對腳本 bot、和朋友一起對 Claude 等組合。
+
+遊戲只在 Claude 桌面版開著時存在；關掉桌面版，這一局就結束。
+
+## 開發者：自己建置、連到指定伺服器
 
 ```bash
 git clone https://github.com/armyant0920/proxy-war.git
 cd proxy-war
 npm install
-npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules）
+npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules，內含遊戲頁面）
 ```
 
-## 設定 Claude 桌面版
-
-設定 → 開發者 → 編輯設定（`claude_desktop_config.json`），加入：
+Claude 桌面版：設定 → 開發者 → 編輯設定（`claude_desktop_config.json`），加入：
 
 ```json
 {
   "mcpServers": {
     "proxy-war": {
       "command": "node",
-      "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1"]
+      "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs"]
     }
   }
 }
 ```
 
-- 路徑換成你的實際路徑（Windows 用 `\\`）。macOS／Linux 例如 `/Users/you/proxy-war/dist-mcp/proxy-war-mcp.mjs`。
-- 需要 Node 20 以上，且 `node` 在 PATH 中；不行的話把 `command` 換成 node 的完整路徑。
-- 存檔後完全重新啟動 Claude 桌面版，工具列表應出現 `proxy-war` 的 12 個工具。
-- 橋接程式在第一次呼叫工具時才連線，所以 Claude 啟動時伺服器沒開也沒關係。
+- 不帶參數就和擴充套件一樣（自己開一局，或加入本機主機的房間）；`--port`、`--window`、`--no-open` 調整。
+- 加上 `"--url", "ws://localhost:8787/ws", "--seat", "1"` 則連到指定的伺服器（例如 `npm run server -- --p0 human --p1 agent` 的主房間），不會自己開局。
+- 需要 Node 18 以上，且 `node` 在 PATH 中；不行的話把 `command` 換成 node 的完整路徑。存檔後完全重新啟動 Claude 桌面版。
 
-## 開一局
-
-**你（瀏覽器）vs Claude：**
+**你（瀏覽器）vs Claude，用命令列伺服器：**
 
 ```bash
 npm run server -- --p0 human --p1 agent
 ```
-
-瀏覽器開 `http://localhost:8787`，會停在「等待玩家加入」。在 Claude 桌面版對話裡說，例如：
-
-> 你是 proxy-war 的紅軍指揮官。先看規則和戰況，然後開始作戰，一直打到分出勝負。
-
-Claude 一開始呼叫工具，遊戲就開始。
 
 **Claude vs 內建 bot（看 Claude 自己打）：**
 
 ```bash
 npm run server -- --p0 bot:balanced --p1 agent --window 5
 ```
-
-瀏覽器沒有人類座位可接，可以改用 `--p0 human --p1 agent` 自己當對手，或之後的觀戰模式。
 
 ## 即時制 vs 決策窗口
 
@@ -89,8 +93,8 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 ```json
 {
   "mcpServers": {
-    "proxy-war-lead":  { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--seat", "1"] },
-    "proxy-war-north": { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--seat", "1", "--detachment", "north"] }
+    "proxy-war-lead":  { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1"] },
+    "proxy-war-north": { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1", "--detachment", "north"] }
   }
 }
 ```
