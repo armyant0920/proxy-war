@@ -6,6 +6,7 @@
  */
 import {
   BUDGETS,
+  TACTICS,
   TICK_RATE,
   type Observation,
   type ObsBuilding,
@@ -67,6 +68,8 @@ function orderSummary(units: ObsUnit[], obs: Observation): string {
     else if (!o || o.type === 'idle') k = 'idle';
     else if (o.type === 'capture') k = `capturing ${pointLabel(obs.points.findIndex((p) => p.id === o.pointId))}`;
     else if (o.type === 'attack') k = `attacking #${o.targetId}`;
+    else if (o.type === 'guard') k = `guarding ${xy(o.x, o.y)}`;
+    else if (o.type === 'retreat') k = 'falling back to heal';
     else k = `${o.type === 'move' ? 'moving' : 'attack-moving'}→${xy(o.x, o.y)}`;
     m.set(k, (m.get(k) ?? 0) + 1);
   }
@@ -357,7 +360,8 @@ MAP: tile grid, x right, y down; positions are tile coordinates (decimals allowe
 ECONOMY: no workers. Income = ${ECONOMY.baseIncomePerSec}/s base + ${ECONOMY.pointIncomePerSec}/s per capture point you own WITH A FINISHED COLLECTOR in its zone. Pop cap ${ECONOMY.popCap}.
 CAPTURE: explicit order only. Units with a capture order walk into the point's circle (radius ${CAPTURE.radius}), stand still and capture (more units = faster, up to ${CAPTURE.maxRatePerTick}). Any enemy unit inside the circle freezes progress. An enemy point must first be drained to neutral. Capturing units fight back but stay at the point.
 ZONES: once you own a point you may build anywhere within ${ZONE_RADIUS} of its center (no builder): collector = the point's income (one per point, fragile), tower = shoots enemy units, barracks.${C.pointHeal ? ` Your units inside the zone of a point you own heal ${C.pointHeal.perSecond} hp/s once out of combat for ${C.pointHeal.calm / TICK_RATE}s — fall back to a point to recover.` : ''} While you have any building in the zone nobody can capture the point; when your last one there falls, the point turns neutral. Heavies take reduced damage from towers; assaults hit buildings harder (see UNITS).
-ORDERS: move ignores enemies (use it to retreat or reposition). attack_move fights anything on the way. attack targets one visible entity. Idle units defend themselves nearby.
+ORDERS: move ignores enemies (use it to retreat or reposition). attack_move fights anything on the way. attack targets one visible entity. guard holds a post (point or spot): fights what comes near, chases no further, returns. Idle units defend themselves nearby.
+BUILT-IN TACTICS (every side's units do this on their own): they shoot the weakest enemy in range first (focus fire); defensive and skirmish units that drop to ${TACTICS.retreatAt * 100}% hp while fighting fall back to your nearest owned point (else the hq), heal, and go back to their order at ${TACTICS.resumeAt * 100}% (aggressive and hold never fall back; move and attack orders are never interrupted).
 BUILD: on explored, free ground, inside the zone of a point you own or within ${BUILD_RADIUS} tiles of your hq (collectors: zone only). No builder needed. The build tool can pick a spot in a point's zone for you.
 UNITS:
 ${u}

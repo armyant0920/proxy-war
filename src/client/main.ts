@@ -78,7 +78,7 @@ const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
 const opponentName = (o: Opponent): string => (o === 'lead' ? '主代理＋分隊' : o ? `${STYLES[o]!.name} bot` : '無 AI');
 
 
-type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'build'; type: BuildingType } | { kind: 'skill'; slot: number };
+type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'guard' } | { kind: 'build'; type: BuildingType } | { kind: 'skill'; slot: number };
 
 document.getElementById('app')!.innerHTML = `
   <div id="topbar"></div>
@@ -1211,6 +1211,12 @@ class App {
         if (!e.shiftKey) this.setMode({ kind: 'normal' });
         return;
       }
+      if (this.mode.kind === 'guard') {
+        const w = this.camera.toWorld(sx, sy);
+        this.guardAt(w.x, w.y);
+        this.setMode({ kind: 'normal' });
+        return;
+      }
       this.drag = { x0: sx, y0: sy, x1: sx, y1: sy, button: 0 };
     }
     if (e.button === 2) {
@@ -1295,6 +1301,16 @@ class App {
     }
   }
 
+  /** Guard order for the selection: a capture point when the spot is on one, else that spot. */
+  guardAt(x: number, y: number): void {
+    const ids = this.selectedUnits().map((u) => u.id);
+    if (!ids.length) return;
+    const r = this.obs.content.capture.radius;
+    const p = this.obs.points.find((q) => (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) <= r * r);
+    this.send(p ? { type: 'guard', unitIds: ids, pointId: p.id } : { type: 'guard', unitIds: ids, x, y });
+    this.renderer.addMarker('moveMark', p?.x ?? x, p?.y ?? y, performance.now());
+  }
+
   setMode(m: Mode): void {
     this.mode = m;
     canvas.classList.toggle('target', m.kind !== 'normal');
@@ -1361,6 +1377,9 @@ class App {
         break;
       case 'a':
         if (this.selectedUnits().length) this.setMode({ kind: 'attackMove' });
+        break;
+      case 'g':
+        if (this.selectedUnits().length) this.setMode({ kind: 'guard' });
         break;
       case 's': {
         const ids = this.selectedUnits().map((u) => u.id);
@@ -1844,6 +1863,7 @@ class App {
     const sel = this.selectedUnits();
     if (sel.length) {
       parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
+      parts.push(`<button data-action="guard" class="${this.mode.kind === 'guard' ? 'on' : ''}" title="點一個地點或據點：守在那裡，敵人靠近才打、不追遠，打完走回來；血少時退回據點回血再回來">駐守 <small>(G)</small></button>`);
       parts.push(`<button data-action="stop">停止 <small>(S)</small></button>`);
       if (this.canDelegate()) {
         parts.push(`<button data-action="delegate" title="把選取的單位交給一個 AI 分隊（LLM 或腳本 bot），寫準則讓它照著打；遊戲不暫停">委派給 AI…</button>`);
@@ -2084,6 +2104,9 @@ class App {
       case 'cancel':
         this.send({ type: 'cancelProduce', buildingId: Number(el.dataset.b) });
         break;
+      case 'guard':
+        this.setMode({ kind: 'guard' });
+        break;
       case 'attackMove':
         this.setMode({ kind: 'attackMove' });
         break;
@@ -2184,6 +2207,9 @@ minimap.addEventListener('mousedown', (e) => {
   if (e.button === 0 && app.mode.kind === 'attackMove') {
     const ids = app.selectedUnits().map((u) => u.id);
     if (ids.length) app.send({ type: 'attackMove', unitIds: ids, x: w.x, y: w.y });
+    app.setMode({ kind: 'normal' });
+  } else if (e.button === 0 && app.mode.kind === 'guard') {
+    app.guardAt(w.x, w.y);
     app.setMode({ kind: 'normal' });
   } else if (e.button === 0) {
     minimapDrag = true;

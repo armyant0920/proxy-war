@@ -38,7 +38,7 @@ describe('MCP bridge', () => {
     expect(names).toEqual(
       [
         'assign_units', 'attack', 'attack_move', 'build', 'capture', 'choose_talent', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules', 'pick_hero', 'use_skill',
-        'get_situation', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
+        'get_situation', 'guard', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
     expect(client.getInstructions()).toMatch(/wait_for_event/);

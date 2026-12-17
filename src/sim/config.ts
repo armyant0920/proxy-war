@@ -68,6 +68,22 @@ export const NOTES = {
 };
 
 /**
+ * Built-in unit tactics: every side's units have them, so orders can stay at the
+ * level of the battle plan (what a slow commander, human on a phone or LLM, can give).
+ * Explicit orders still win: move and attack are never interrupted.
+ */
+export const TACTICS = {
+  /** Fighting units (stance defensive or skirmish) fall back to heal at this share of their hp. 0 = never. */
+  retreatAt: 0.3,
+  /** ...and go back to what they were doing once healed to this share. */
+  resumeAt: 0.8,
+  /** No falling back when the haven is this close (tiles): they are already home. */
+  retreatMinDistance: 6,
+  /** A guarding unit chases enemies up to this far from its post, then returns. */
+  guardRadius: 6,
+};
+
+/**
  * How units act on their own between orders.
  * defensive (default): engage enemies close by, chase a little.
  * aggressive: engage anything in sight and chase it.

@@ -240,14 +240,15 @@ export class GameLink {
 }
 
 const SUB_INSTRUCTIONS = `You command ONE DETACHMENT of a side in proxy-war, a real-time strategy game. Your lead gave you a mission (see get_situation) and a share of the side's order budget.
-Loop: call get_rules once, then get_situation; order your units (move, attack_move, attack, capture, stop, set_stance); then call wait_for_event and repeat until the game is over.
+Loop: call get_rules once, then get_situation; order your units (move, attack_move, attack, capture, guard, stop, set_stance); then call wait_for_event and repeat until the game is over.
 You can only command units of your detachment. Refer to them by id, group label from the last situation (e.g. "G1"), or "all".
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time. Write them in the language the user talks to you in.`;
 
 export const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
-Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop; hero: pick_hero, use_skill, choose_talent); then call wait_for_event and repeat until the game is over.
+Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, guard, produce, build, set_rally, stop; hero: pick_hero, use_skill, choose_talent); then call wait_for_event and repeat until the game is over.
 Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …); a captured point pays only after you build a collector in its zone.
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
+Units fight well on their own: they focus the weakest enemy in range, wounded ones fall back to an owned point to heal and return, guards hold their post. Your job is the battle plan — where to expand, what to guard, when and where to attack, what to build — not moving single units around.
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
 You may split your army into detachments (create_detachment) with a mission and a share of your order budget; separate sub-agents can then command them in parallel.
 The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
@@ -391,6 +392,24 @@ export function createMcpServer(link: GameLink): McpServer {
     (a) => {
       const ids = resolveUnits(a.units as (number | string)[]);
       return { command: { type: 'capture', unitIds: ids, pointId: resolvePoint(a.point as string) }, what: `${ids.length} units capturing ${String(a.point).toUpperCase()}` };
+    },
+  );
+  orderTool(
+    'guard',
+    'Post units to hold a place — a capture point (letter) or x,y — and leave them there: they fight enemies that come near the post, chase no further and walk back; wounded ones fall back to heal and then return. Use it to defend points, your base or a choke point without watching them. Costs one order.',
+    {
+      units: unitsSchema,
+      point: z.string().optional().describe('Point letter to guard, e.g. "B" (or give x and y)'),
+      x: z.number().optional(),
+      y: z.number().optional(),
+    },
+    (a) => {
+      const ids = resolveUnits(a.units as (number | string)[]);
+      if (typeof a.point === 'string' && a.point.trim()) {
+        return { command: { type: 'guard', unitIds: ids, pointId: resolvePoint(a.point) }, what: `${ids.length} units guarding ${a.point.trim().toUpperCase()}` };
+      }
+      if (typeof a.x !== 'number' || typeof a.y !== 'number') throw new Error('give a point letter, or x and y');
+      return { command: { type: 'guard', unitIds: ids, x: a.x, y: a.y }, what: `${ids.length} units guarding (${Math.round(a.x)},${Math.round(a.y)})` };
     },
   );
   orderTool('stop', 'Stop units where they are: they hold that spot and defend themselves. They do NOT move — to pull back or regroup somewhere, use move. Costs one order.', { units: unitsSchema }, (a) => {

@@ -33,6 +33,13 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       const i = state ? state.points.findIndex((p) => p.id === c.pointId) : -1;
       return `${n(c.unitIds)} 單位佔領據點 ${i >= 0 ? String.fromCharCode(65 + i) : `#${c.pointId}`}`;
     }
+    case 'guard': {
+      if (c.pointId !== undefined) {
+        const i = state ? state.points.findIndex((p) => p.id === c.pointId) : -1;
+        return `${n(c.unitIds)} 單位駐守據點 ${i >= 0 ? String.fromCharCode(65 + i) : `#${c.pointId}`}`;
+      }
+      return `${n(c.unitIds)} 單位駐守 ${at(c.x ?? 0, c.y ?? 0)}`;
+    }
     case 'produce':
       return `生產 ${C.content.units[c.unitType]?.name ?? c.unitType}`;
     case 'cancelProduce':
