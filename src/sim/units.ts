@@ -1,9 +1,9 @@
 import { unitDef } from './defs';
-import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TICK_RATE } from './config';
+import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TACTICS, TICK_RATE } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
 import { canOccupy, nearestFreeSpot, pointWalkable } from './map';
-import { dist, edgeDistance } from './geometry';
+import { buildingCenter, dist, edgeDistance } from './geometry';
 import { findPath } from './pathfinding';
 import { applyDamage, dashStep, unitStats } from './heroes';
 import type { Building, GameState, Unit, Vec } from './types';
@@ -41,30 +41,89 @@ function idleLeash(state: GameState, u: Unit): number {
 /** Skirmishers (ranged only) step back while reloading when an enemy gets this close (fraction of range). */
 const SKIRMISH_TOO_CLOSE = 0.5;
 
-/** Nearest visible enemy within radius; units preferred over buildings, ties by id. */
-function acquire(state: GameState, u: Unit, radius: number): Unit | Building | undefined {
-  let best: Unit | Building | undefined;
-  let bestKey = Infinity;
+/** Share of its full hp a unit has left (0..1). */
+function hpShare(state: GameState, e: Unit): number {
+  return e.hp / unitStats(state, e).maxHp;
+}
+
+/** Where an entity is, for leash checks around a post. */
+function posOf(e: Unit | Building): Vec {
+  return 'tx' in e ? buildingCenter(e) : e;
+}
+
+/**
+ * Pick a visible enemy within radius. Units before buildings. Among units it can
+ * already shoot (within `range`) the weakest by share of hp goes first — focus
+ * fire, built in for every side — then the nearest. Ties by id. `post`: only
+ * enemies within that circle (a guard's area).
+ */
+function acquire(state: GameState, u: Unit, radius: number, range: number, post?: { x: number; y: number; r: number }): Unit | Building | undefined {
+  let best: Unit | undefined;
+  let bestGroup = 2;
+  let bestShare = Infinity;
+  let bestD = Infinity;
+  const inPost = (p: Vec) => !post || dist(p.x, p.y, post.x, post.y) <= post.r;
   for (const e of state.units) {
     if (e.hp <= 0 || e.owner === u.owner) continue;
     const d = edgeDistance(u, e);
-    if (d > radius || !unitVisibleTo(state, e, u.owner)) continue;
-    if (d < bestKey) {
-      bestKey = d;
+    if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
+    const group = d <= range && TACTICS.focusFire ? 0 : 1;
+    const share = group === 0 ? hpShare(state, e) : 0;
+    if (group < bestGroup || (group === bestGroup && (share < bestShare - 1e-9 || (Math.abs(share - bestShare) <= 1e-9 && d < bestD)))) {
       best = e;
+      bestGroup = group;
+      bestShare = share;
+      bestD = d;
     }
   }
   if (best) return best;
+  let bestB: Building | undefined;
   for (const b of state.buildings) {
     if (b.hp <= 0 || b.owner === u.owner) continue;
     const d = edgeDistance(u, b);
-    if (d > radius || !buildingVisibleTo(state, b, u.owner)) continue;
-    if (d < bestKey) {
-      bestKey = d;
-      best = b;
+    if (d > radius || !inPost(buildingCenter(b)) || !buildingVisibleTo(state, b, u.owner)) continue;
+    if (d < bestD) {
+      bestD = d;
+      bestB = b;
     }
   }
-  return best;
+  return bestB;
+}
+
+/** Where a wounded unit falls back to: the nearest point its side owns (they heal there), else its hq. */
+function haven(state: GameState, u: Unit): { x: number; y: number; heals: boolean } | null {
+  const heals = !!state.content.pointHeal && state.content.pointHeal.perSecond > 0;
+  if (heals) {
+    let best: { x: number; y: number } | null = null;
+    let bestD = Infinity;
+    for (const p of state.points) {
+      if (p.owner !== u.owner) continue;
+      const d = dist(u.x, u.y, p.x, p.y);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    if (best) return { x: best.x, y: best.y, heals: true };
+  }
+  const hq = state.buildings.find((b) => b.owner === u.owner && b.hp > 0 && b.type === state.content.hq);
+  if (!hq) return null;
+  const c = buildingCenter(hq);
+  return { x: c.x, y: c.y, heals: false };
+}
+
+/** Wounded and fighting on its own (not on an explicit move or attack): fall back. */
+function maybeRetreat(state: GameState, u: Unit, maxHp: number): void {
+  if (TACTICS.retreatAt <= 0 || (u.stance !== 'defensive' && u.stance !== 'skirmish')) return;
+  const t = u.order.type;
+  if (t !== 'idle' && t !== 'attackMove' && t !== 'capture' && t !== 'guard') return;
+  if (u.hp > maxHp * TACTICS.retreatAt || state.tick - u.lastCombat > 2 * TICK_RATE) return;
+  const h = haven(state, u);
+  if (!h || dist(u.x, u.y, h.x, h.y) <= TACTICS.retreatMinDistance) return;
+  const resume = h.heals && t !== 'idle' ? { ...u.order } : null;
+  u.order = { type: 'retreat', x: h.x, y: h.y, resume };
+  u.targetId = null;
+  resetMotion(u);
 }
 
 function aimPoint(u: Unit, target: Unit | Building): Vec {
@@ -199,17 +258,45 @@ export function updateUnits(state: GameState): void {
     if (u.cooldown > 0) u.cooldown--;
     if (u.repathCooldown > 0) u.repathCooldown--;
 
+    maybeRetreat(state, u, st.maxHp);
+    if (u.order.type === 'retreat') {
+      const o = u.order;
+      if (u.hp >= st.maxHp * TACTICS.resumeAt) {
+        // Healed: back to what it was doing.
+        u.order = o.resume ?? { type: 'idle' };
+        u.targetId = null;
+        resetMotion(u);
+      } else if (dist(u.x, u.y, o.x, o.y) > 1.5) {
+        // On the way: no fighting, just get there.
+        u.targetId = null;
+        if (moveToward(state, u, o)) {
+          o.x = u.x;
+          o.y = u.y;
+          resetMotion(u);
+        }
+        continue;
+      } else if (!o.resume && !haven(state, u)?.heals) {
+        u.order = { type: 'idle' }; // nothing heals here: just stay, idle
+      }
+    }
+
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && !visibleTo(state, target, u.owner)) target = undefined;
-    const holding = u.order.type === 'idle' || u.order.type === 'capture';
-    if (target && holding && edgeDistance(u, target) > idleLeash(state, u)) target = undefined;
+    const guard = u.order.type === 'guard' ? u.order : null;
+    const holding = u.order.type === 'idle' || u.order.type === 'capture' || u.order.type === 'retreat' || guard !== null;
+    if (target && guard) {
+      const p = posOf(target);
+      if (dist(p.x, p.y, guard.x, guard.y) > guard.radius + st.range) target = undefined;
+    } else if (target && holding && edgeDistance(u, target) > idleLeash(state, u)) target = undefined;
     if (!target) {
       if (u.targetId !== null) resetMotion(u);
       u.targetId = null;
       if (u.order.type === 'attack') u.order = { type: 'idle' };
     }
     if (!target && (holding || u.order.type === 'attackMove')) {
-      target = acquire(state, u, holding ? idleAcquireRadius(state, u) : def.sight);
+      target = guard
+        ? acquire(state, u, Math.max(idleAcquireRadius(state, u), guard.radius + st.range), st.range, { x: guard.x, y: guard.y, r: guard.radius + st.range })
+        : acquire(state, u, holding ? idleAcquireRadius(state, u) : def.sight, st.range);
       if (target) {
         u.targetId = target.id;
         resetMotion(u);
@@ -220,6 +307,14 @@ export function updateUnits(state: GameState): void {
       if (edgeDistance(u, target) <= st.range) {
         u.path = null;
         u.pathGoal = null;
+        if (TACTICS.focusFire && u.cooldown === 0 && u.order.type !== 'attack') {
+          // Focus fire: about to shoot, switch to a weaker unit in range (or from a building to a unit).
+          const w = acquire(state, u, st.range, st.range);
+          if (w && w !== target && !('tx' in w) && ('tx' in target || hpShare(state, w) < hpShare(state, target) - 1e-9)) {
+            target = w;
+            u.targetId = w.id;
+          }
+        }
         if (u.cooldown === 0) {
           hits.push({ target, damage: 'tx' in target ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
           u.cooldown = st.cooldown;
@@ -260,6 +355,11 @@ export function updateUnits(state: GameState): void {
       if (moveToward(state, u, u.order)) {
         u.order = { type: 'idle' };
         resetMotion(u);
+      }
+    } else if (u.order.type === 'guard') {
+      // Back to the post after a chase (or on the way there).
+      if (dist(u.x, u.y, u.order.x, u.order.y) > 0.75 || u.path) {
+        if (moveToward(state, u, u.order)) resetMotion(u);
       }
     } else if (u.order.type === 'capture') {
       // Walk to the assigned spot, then stay anywhere well inside the circle:

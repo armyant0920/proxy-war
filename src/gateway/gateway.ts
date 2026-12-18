@@ -107,7 +107,7 @@ interface Controller {
 }
 
 /** Orders a sub-agent may give, always limited to its own detachment's units. */
-const SUB_ALLOWED = new Set<Command['type']>(['move', 'attackMove', 'attack', 'stop', 'capture', 'setStance']);
+const SUB_ALLOWED = new Set<Command['type']>(['move', 'attackMove', 'attack', 'stop', 'capture', 'guard', 'setStance']);
 
 /**
  * The single door between controllers and the simulation. Every command and

@@ -27,7 +27,11 @@ export type Order =
   | { type: 'attackMove'; x: number; y: number }
   | { type: 'attack'; targetId: EntityId }
   /** Go to a spot inside the point's circle and capture it; fights back if enemies come close. */
-  | { type: 'capture'; pointId: EntityId; x: number; y: number };
+  | { type: 'capture'; pointId: EntityId; x: number; y: number }
+  /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
+  | { type: 'guard'; x: number; y: number; radius: number }
+  /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
+  | { type: 'retreat'; x: number; y: number; resume: Order | null };
 
 export interface Unit {
   id: EntityId;

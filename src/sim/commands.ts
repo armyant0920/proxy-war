@@ -1,5 +1,5 @@
 import { unitDef, buildingDef, heroDef, hasDef } from './defs';
-import { DETACHMENT, MODES, STANCES, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
+import { DETACHMENT, MODES, STANCES, TACTICS, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
@@ -19,6 +19,8 @@ export type CommandBody =
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
   | { type: 'stop'; unitIds: EntityId[] }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
+  /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
+  | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
   | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
   | { type: 'cancelProduce'; buildingId: EntityId }
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
@@ -182,6 +184,34 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       units.forEach((u, i) => {
         const s = spots[i]!;
         u.order = { type: 'capture', pointId: cp.id, x: s.x, y: s.y };
+        u.targetId = null;
+        resetMotion(u);
+      });
+      return { ok: true };
+    }
+    case 'guard': {
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      let x: number;
+      let y: number;
+      let radius = TACTICS.guardRadius;
+      let spread = Infinity;
+      if (cmd.pointId !== undefined) {
+        const cp = state.points.find((p) => p.id === cmd.pointId);
+        if (!cp) return reject('TARGET_INVALID');
+        x = cp.x;
+        y = cp.y;
+        radius = Math.max(radius, state.content.capture.radius + 2);
+        spread = state.content.capture.radius - 0.6;
+      } else {
+        if (!isNum(cmd.x) || !isNum(cmd.y)) return reject('BAD_ARGS');
+        x = clampX(state, cmd.x);
+        y = clampY(state, cmd.y);
+      }
+      const spots = formation(state, pid, units, x, y, spread);
+      units.forEach((u, i) => {
+        const s = spots[i]!;
+        u.order = { type: 'guard', x: s.x, y: s.y, radius };
         u.targetId = null;
         resetMotion(u);
       });

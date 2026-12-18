@@ -34,7 +34,7 @@
 - 一方的 AI 由一個**主代理**（agent 座位的那條連線）和最多 `模式代理上限 − 1` 個**子代理**組成；人類座位也可以有子代理（之後的委派介面用）。
 - 主代理用指令 `createDetachment`／`updateDetachment`／`assignUnits`／`disbandDetachment` 管理分隊：每個分隊有名稱、任務文字（自由文字）、負責的單位，以及一方指令預算的比例（%）。所有分隊比例加起來不超過 100%，主代理保有剩下的部分。
 - 子代理以 `hello` 加 `detachment` 認領一個分隊（一個分隊只能有一個子代理）。分隊還沒建立時會收到 `NO_DETACHMENT`，可以稍後重試。
-- 子代理只能下單位指令（`move`、`attackMove`、`attack`、`stop`、`capture`、`setStance`），而且所有 `unitIds` 都必須屬於自己的分隊；否則回 `NOT_YOUR_UNITS` 或 `LEAD_ONLY`（這類拒絕不扣預算）。分隊被解散後回 `NO_DETACHMENT`。
+- 子代理只能下單位指令（`move`、`attackMove`、`attack`、`stop`、`capture`、`guard`、`setStance`），而且所有 `unitIds` 都必須屬於自己的分隊；否則回 `NOT_YOUR_UNITS` 或 `LEAD_ONLY`（這類拒絕不扣預算）。分隊被解散後回 `NO_DETACHMENT`。
 - 全隊共用視野：子代理看到的觀察與主代理相同，另外多一個 `you: { role, detachment }`。
 - 比例調整立即生效；新單位預設歸主代理，要用 `assignUnits` 交給分隊。
 
@@ -68,7 +68,7 @@
 
 英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0 | 1, "x"?, "y"?, "targetId"? }`（拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
 
-指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
+指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`guard`（v0.22：`pointId` 或 `x`、`y`，駐守一個地點）、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
 
 ## 伺服器 → 客戶端
 
