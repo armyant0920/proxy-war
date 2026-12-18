@@ -64,6 +64,7 @@ import { hashState } from '../sim/index';
 import { debugRevealObservation, type DebugObservation } from '../gateway/debug';
 import type { NoteEntry } from '../gateway/notes';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
+import { createRoom, fetchInfo, mixedContentBlocked, normalizeBase, OnlineError, wsUrl, type RoomSummary } from './online';
 import { HELP_HTML, orderText, REASON_TEXT, reasonText, SKILL_TEXT, STANCE_TEXT, TALENT_TEXT } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
@@ -268,19 +269,132 @@ class App {
   }
 
   /** Switch to online mode: connect to the server that served this page. */
-  goOnline(info: ServerInfo): void {
-    this.serverInfo = info;
-    this.goRemote(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  // ---- online (M5d): rooms on a proxy-war server, this page served by it or opened from disk ----
+  /** The server and room we are in (null when playing locally or in an in-page room). */
+  online: { base: string; code: string } | null = null;
+  private lobbyBase = '';
+  private lobbyInfo: ServerInfo | null = null;
+  private lobbyNote = '';
+
+  /** Join a room on a server as a player (or watch it from one side). */
+  joinRoom(base: string, code: string, role: 'human' | 'spectator' = 'human', seat?: number): void {
+    this.leaveLlmMatch(false);
+    this.leaveCoop();
+    if (this.remote) this.remote.close();
+    overlay.classList.remove('show');
+    this.online = { base, code };
+    try { localStorage.setItem('pw-host', base); } catch { /* no storage */ }
+    this.goRemote(wsUrl(base, code), role, seat);
+  }
+
+  leaveOnline(): void {
+    if (!this.online) return;
+    this.online = null;
+    this.remote?.close();
+    this.remote = null;
+    this.start((Math.random() * 1e9) | 0, this.customContent, this.customMap);
+    this.toast('已離開房間，回到單機');
+  }
+
+  openOnlineDialog(base?: string, info?: ServerInfo): void {
+    if (base !== undefined) this.lobbyBase = base;
+    if (info) this.lobbyInfo = info;
+    if (!this.lobbyBase) {
+      try { this.lobbyBase = localStorage.getItem('pw-host') ?? ''; } catch { /* no storage */ }
+    }
+    const i = this.lobbyInfo;
+    const blocked = this.lobbyBase && mixedContentBlocked(this.lobbyBase);
+    const seatName = (s: RoomSummary['seats'][number]) => (s.kind === 'bot' ? `bot（${STYLES[s.style ?? '']?.name ?? s.style}）` : s.kind === 'agent' ? 'AI 代理' : '人類') + (s.kind !== 'bot' && !s.taken ? '<span class="dim">（空位）</span>' : '');
+    const status = (r: RoomSummary) => (r.over ? `已結束${r.winner !== null ? `（${PLAYER_NAMES[r.winner]}勝）` : ''}` : r.started ? `進行中 ${fmtTime(r.tick)}` : '等待玩家');
+    const rooms = i
+      ? i.rooms.length
+        ? i.rooms.map((r) => `<div class="lobby-room"><div><b>${esc(r.name)}</b> <code>${r.code}</code> <span class="dim">${status(r)}${r.map ? `・地圖 ${esc(r.map)}` : ''}${r.content ? `・內容 ${esc(r.content)}` : ''}${r.window ? `・決策窗口 ${r.window} 秒` : ''}${r.spectators ? `・${r.spectators} 人觀戰` : ''}</span></div>
+            <div>${r.seats.map((s, k) => `<span style="color:${playerColor(k)}">${PLAYER_NAMES[k]}</span> ${seatName(s)}`).join(' vs ')}</div>
+            <div>${r.seats.map((s, k) => (s.kind === 'human' && !s.taken && !r.over ? `<button data-action="onlineJoin" data-code="${r.code}" data-seat="${k}">加入${PLAYER_NAMES[k]}</button>` : '')).join(' ')}
+              ${r.seats.map((_, k) => `<button data-action="onlineWatch" data-code="${r.code}" data-seat="${k}">觀戰（${PLAYER_NAMES[k]}視角）</button>`).join(' ')}</div></div>`).join('')
+        : '<p class="dim">這台主機還沒有房間，在下面建立一個。</p>'
+      : '';
+    const kinds = (def: string) => [['you', '你'], ['human', '人類（等朋友加入）'], ...((i?.styles ?? ['balanced', 'rush']).map((st) => [`bot:${st}`, `腳本 bot（${STYLES[st]?.name ?? st}）`])), ['agent', 'AI 代理（從外部接入）']]
+      .map(([v, t]) => `<option value="${v}" ${v === def ? 'selected' : ''}>${t}</option>`).join('');
+    const mapOpt = this.customMap?.file ? `<option value="current">目前的地圖「${esc(this.customMap.file.name)}」</option>` : '';
+    const contentOpt = this.customContent ? `<option value="current" selected>目前的內容「${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}」</option>` : '';
+    overlayCard.innerHTML = `<h3>線上對戰</h3>
+      <p>主機位址 <input id="olBase" size="28" value="${esc(this.lobbyBase.replace(/^http:\/\//, ''))}" placeholder="例如 192.168.1.20:8787"> <button data-action="onlineConnect">連線</button>${i ? ' <button data-action="onlineConnect">重新整理</button>' : ''}</p>
+      <p class="dim">開主機：執行主機程式（或 <code>npm run server -- --lobby</code>），它會列出朋友要輸入的位址。${blocked ? '<br><b class="me-bad">在 claude.ai 開的版本不能連到 http 主機，請用下載的單檔 HTML，或直接開主機的網址。</b>' : ''}</p>
+      ${this.lobbyNote ? `<p class="me-bad">${this.lobbyNote}</p>` : ''}
+      ${i ? `<h4>房間（${i.rooms.length}／${i.maxRooms}）<span class="dim">主機 ${esc(i.build)}</span></h4>${rooms}
+      <h4>建立房間</h4>
+      <table class="llm-form">
+        <tr><td>名稱</td><td><input id="olName" size="20" maxlength="40" placeholder="選填"></td></tr>
+        <tr><td style="color:${playerColor(0)}">${PLAYER_NAMES[0]}</td><td><select id="olSeat0">${kinds('you')}</select></td></tr>
+        <tr><td style="color:${playerColor(1)}">${PLAYER_NAMES[1]}</td><td><select id="olSeat1">${kinds('human')}</select></td></tr>
+        <tr><td>地圖</td><td><select id="olMap">${mapOpt}<option value="random" ${mapOpt ? '' : 'selected'}>隨機產生</option></select></td></tr>
+        ${contentOpt ? `<tr><td>內容</td><td><select id="olContent">${contentOpt}<option value="default">預設內容</option></select></td></tr>` : ''}
+        <tr><td>時間</td><td><select id="olWindow"><option value="0">即時</option><option value="5">決策窗口 5 秒</option><option value="15">決策窗口 15 秒</option><option value="30">決策窗口 30 秒</option></select> <span class="dim">決策窗口只在有 AI 代理時有意義</span></td></tr>
+      </table>
+      <p class="dim">兩位以上人類玩家的房間不能暫停、加速或開全圖。</p>
+      <p><button data-action="onlineCreate">建立並進入</button> <button data-action="closeOverlay">關閉</button></p>` : '<p><button data-action="closeOverlay">關閉</button></p>'}`;
+    overlay.classList.add('show');
+  }
+
+  private async onlineConnect(): Promise<void> {
+    const input = (overlayCard.querySelector('#olBase') as HTMLInputElement | null)?.value ?? this.lobbyBase;
+    const base = normalizeBase(input);
+    if (!base) return this.toast('請輸入主機位址，例如 192.168.1.20:8787');
+    this.lobbyBase = base;
+    this.lobbyNote = '';
+    try {
+      this.lobbyInfo = await fetchInfo(base);
+      try { localStorage.setItem('pw-host', base); } catch { /* no storage */ }
+    } catch (e) {
+      this.lobbyInfo = null;
+      this.lobbyNote = esc(e instanceof OnlineError ? `${e.message}${e.details.length ? `：${e.details.join('；')}` : ''}` : (e as Error).message);
+    }
+    this.openOnlineDialog();
+  }
+
+  private async onlineCreate(): Promise<void> {
+    const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T | null;
+    const picks = [q<HTMLSelectElement>('olSeat0')!.value, q<HTMLSelectElement>('olSeat1')!.value];
+    if (picks.filter((p) => p === 'you').length > 1) return this.toast('「你」只能選一邊');
+    const mine = picks.indexOf('you');
+    const useMap = q<HTMLSelectElement>('olMap')?.value === 'current' && this.customMap?.file;
+    const useContent = q<HTMLSelectElement>('olContent')?.value === 'current' && this.customContent;
+    try {
+      const r = await createRoom(this.lobbyBase, {
+        name: q<HTMLInputElement>('olName')?.value.trim() || undefined,
+        seats: picks.map((p) => (p === 'you' ? 'human' : p)),
+        window: Number(q<HTMLSelectElement>('olWindow')?.value ?? 0),
+        map: useMap ? (this.customMap!.file!.source as MapSource) : undefined,
+        content: useContent ? this.customContent!.source : undefined,
+      });
+      const where = this.lobbyInfo?.addresses?.[0] ?? this.lobbyBase.replace(/^https?:\/\//, '');
+      this.joinRoom(this.lobbyBase, r.code, mine >= 0 ? 'human' : 'spectator', mine >= 0 ? mine : 0);
+      this.toast(`房間 ${r.code} 已建立：朋友在「線上…」輸入 ${where}，加入 ${r.code}`, 8000);
+    } catch (e) {
+      this.lobbyNote = esc(e instanceof OnlineError ? `建立失敗：${e.message}${e.details.length ? `（${e.details.slice(0, 3).join('；')}）` : ''}` : (e as Error).message);
+      this.openOnlineDialog();
+    }
   }
 
   /** Play through a host: the server that served this page, or a Room in this page (local LLM match). */
-  goRemote(target: string | Connector, role: 'human' | 'spectator' = 'human'): void {
+  goRemote(target: string | Connector, role: 'human' | 'spectator' = 'human', seat?: number): void {
     this.playback = null;
     this.local = null;
     this.remote = new RemoteLink(target, {
       onReject: (reason) => this.toast(reasonText(reason)),
       onReplay: (r) => this.showExport(r),
-      onError: (reason, detail) => this.toast(reason === 'NO_SEAT' ? '伺服器上沒有空的人類座位' : `伺服器：${reason} ${detail ?? ''}`),
+      onError: (reason, detail) => {
+        if (reason === 'NO_ROOM' && this.online) {
+          this.online = null;
+          this.remote?.close();
+          this.remote = null;
+          this.start((Math.random() * 1e9) | 0, this.customContent, this.customMap);
+          this.toast('找不到這個房間（可能已經關閉），回到單機', 5000);
+          return;
+        }
+        this.toast(reason === 'NO_SEAT' ? '這個座位已經有人，或房間沒有空的人類座位' : `伺服器：${reason} ${detail ?? ''}`);
+      },
       onWelcome: () => {
         this.pid = this.remote!.seat;
         this.seed = this.remote!.seed;
@@ -292,8 +406,8 @@ class App {
         overlay.classList.remove('show');
         this.toast(this.llm ? (this.remote!.spectator ? `觀戰：${this.llm.vs === 'llm' ? 'LLM 對 LLM' : '腳本 bot 對 LLM'}` : `LLM 對戰開始，你是 ${PLAYER_NAMES[this.pid]}`) : `已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
       },
-      onClose: () => { if (!this.llm) this.toast('與伺服器的連線中斷，請重新整理頁面'); },
-    }, role);
+      onClose: () => { if (!this.llm && !this.coop) this.toast(this.online ? '和主機的連線中斷：按「離開房間」回到單機，或重新加入' : '與伺服器的連線中斷，請重新整理頁面'); },
+    }, role, seat);
   }
 
   // ---- LLM match in this page: a Room runs here, the LLM plays through the same MCP tools and Gateway ----
@@ -652,11 +766,11 @@ class App {
     if (!r.ok) this.toast(REASON_TEXT[r.reason] ?? r.reason);
   }
 
-  toast(msg: string): void {
+  toast(msg: string, ms = 2200): void {
     const d = document.createElement('div');
     d.textContent = msg;
     toasts.appendChild(d);
-    setTimeout(() => d.remove(), 2200);
+    setTimeout(() => d.remove(), ms);
     while (toasts.children.length > 4) toasts.firstChild!.remove();
   }
 
@@ -1067,7 +1181,13 @@ class App {
     else this.centerOnHq();
   }
 
+  /** Two or more human players: nobody pauses or speeds up the shared game (the server refuses too). */
+  get pvp(): boolean {
+    return !!this.remote && !this.remote.debug && this.remote.seats.filter((s) => s.kind === 'human').length >= 2;
+  }
+
   togglePause(): void {
+    if (this.pvp) return this.toast('多位人類玩家的對局不能暫停');
     if (this.remote) {
       this.remote.control(this.remote.paused ? 'resume' : 'pause');
       return;
@@ -1236,7 +1356,14 @@ class App {
       if (!st) return '?';
       return st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : '人類';
     };
-    if (this.coop?.ownRoom) return `<span class="dim" title="委派後，這場單機遊戲改在頁面內的房間裡跑，AI 分隊和你一起透過閘道下令">單機・AI 分隊 ${this.coop.delegates.length} 個</span>`;
+    if (this.online) {
+      const name = (i: number) => {
+        const st = r.seats[i];
+        return !st ? '?' : st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : i === this.pid && !r.spectator ? '你' : '人類';
+      };
+      return `<span class="dim" title="房號，朋友在「線上…」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b>${r.spectator ? '・觀戰' : ''}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
+    }
+    if (this.coop?.ownRoom) return `<span class="dim" title=""委派後，這場單機遊戲改在頁面內的房間裡跑，AI 分隊和你一起透過閘道下令">單機・AI 分隊 ${this.coop.delegates.length} 個</span>`;
     const where = this.llm ? '本機' : '線上';
     return `<span class="dim" title="${this.llm ? '頁面內的房間：和伺服器同一套規則與閘道' : '伺服器權威模式'}">${where}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
   }
@@ -1311,8 +1438,8 @@ class App {
       ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${unitDef(this.obs, o.hero.id).name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
       <span class="stat" title="有收入的據點（已蓋好據點建築）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（${n} 個還沒有收入）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     const controls = `
-      <button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
-      ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}
+      ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
+      ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}`}
       ${this.remote ? this.onlineLabel() : `
       <button data-action="opponent" title="敵方由誰操控">對手：${opponentName(this.opponent)}</button>
       <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>`}
@@ -1323,7 +1450,8 @@ class App {
       <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
       <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
       <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
-      <button data-action="newMap">新地圖</button>
+      ${this.online ? '<button data-action="onlineLeave" title="離開這個房間，回到單機">離開房間</button>' : `<button data-action="newMap">新地圖</button>`}
+      ${this.remote ? '' : '<button data-action="online" title="連到朋友或自己開的主機，建立或加入房間">線上…</button>'}
       ${this.remote ? '' : '<button data-action="mapEditor" title="畫地形、放據點、對稱編輯，做好直接試玩">地圖編輯器</button>'}
       ${this.remote ? '' : `<button data-action="contentEditor" title="改單位、建築、英雄、技能、天賦與經濟；可以用 bot 對戰比較改動的影響"${this.customContent ? ' class="on"' : ''}>內容編輯器${this.customContent ? `：${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}` : ''}</button>`}
       ${this.remote ? '' : '<button data-action="llm" title="讓 LLM 當紅軍：Anthropic API 或本機 LLM">LLM 對戰…</button>'}
@@ -1505,6 +1633,23 @@ class App {
         break;
       case 'llm':
         this.openLlmDialog();
+        break;
+      case 'online':
+        this.openOnlineDialog();
+        if (this.lobbyBase && !this.lobbyInfo) void this.onlineConnect();
+        break;
+      case 'onlineConnect':
+        void this.onlineConnect();
+        break;
+      case 'onlineCreate':
+        void this.onlineCreate();
+        break;
+      case 'onlineJoin':
+      case 'onlineWatch':
+        this.joinRoom(this.lobbyBase, el.dataset.code!, a === 'onlineJoin' ? 'human' : 'spectator', Number(el.dataset.seat));
+        break;
+      case 'onlineLeave':
+        this.leaveOnline();
         break;
       case 'llmGo':
         this.llmGo();
@@ -1714,8 +1859,15 @@ window.addEventListener('mouseup', () => (minimapDrag = false));
 minimap.addEventListener('contextmenu', (e) => e.preventDefault());
 
 requestAnimationFrame(app.frame);
+// Served by a proxy-war server: join its command-line room (classic `npm run server`), the room in
+// ?room=CODE, or show its lobby. Opened from disk: ?room needs a host, so only the lobby button.
 void detectServer().then((info) => {
-  if (info) app.goOnline(info);
+  const code = new URLSearchParams(location.search).get('room');
+  if (!info) return;
+  app.serverInfo = info;
+  if (code) app.joinRoom(location.origin, code);
+  else if (info.mainRoom) app.joinRoom(location.origin, info.mainRoom);
+  else app.openOnlineDialog(location.origin, info);
 });
 
 function esc(s: string): string {

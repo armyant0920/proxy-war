@@ -65,6 +65,6 @@ export type ServerMessage =
   | { t: 'replay'; data: ReplayFile }
   | {
       t: 'error';
-      reason: 'NO_SEAT' | 'BAD_MESSAGE' | 'NOT_ALLOWED' | 'NO_DETACHMENT' | 'DETACHMENT_TAKEN' | 'AGENT_LIMIT';
+      reason: 'NO_SEAT' | 'BAD_MESSAGE' | 'NOT_ALLOWED' | 'NO_DETACHMENT' | 'DETACHMENT_TAKEN' | 'AGENT_LIMIT' | 'NO_ROOM';
       detail?: string;
     };
