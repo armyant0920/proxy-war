@@ -626,7 +626,7 @@ class App {
   llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm' } | null = null;
 
   /** Red is always an LLM; blue is you, a scripted bot, or a second LLM (`blue`). */
-  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig, doctrine: { red?: string; blue?: string } = {}): void {
+  startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig, doctrine: { red?: string; blue?: string } = {}, every = 20): void {
     this.exitMenu();
     this.leaveLlmMatch(false);
     this.leaveCoop();
@@ -641,8 +641,8 @@ class App {
       windowTimeoutMs: 10 * 60 * 1000,
     });
     const update = () => this.renderLlmPanel();
-    const commanders = [new Commander(cfg, memoryConnector(room, '本機對局'), 1, update, { doctrine: doctrine.red })];
-    if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update, { doctrine: doctrine.blue }));
+    const commanders = [new Commander(cfg, memoryConnector(room, '本機對局'), 1, update, { doctrine: doctrine.red, every })];
+    if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update, { doctrine: doctrine.blue, every }));
     this.llm = { room, commanders, vs };
     this.goRemote(memoryConnector(room, '本機對局'), vs === 'human' ? 'human' : 'spectator');
     for (const c of commanders) void c.run();
@@ -687,6 +687,16 @@ class App {
   coop: { room: Room; ownRoom: boolean; delegates: Delegate[] } | null = null;
   /** LLM settings from the "LLM 對戰" dialog this session (API key included even when not remembered). */
   llmCfg: LlmConfig | null = null;
+  /** LLM match pace: AI strategy updates every this many game seconds; pause the game for them or not. */
+  llmPace: { every: number; pause: boolean } = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('pw-llm-pace') ?? 'null') as { every?: unknown; pause?: unknown } | null;
+      if (v && typeof v.every === 'number' && typeof v.pause === 'boolean') return { every: v.every, pause: v.pause };
+    } catch {
+      // no storage here (some embedded views): defaults
+    }
+    return { every: 20, pause: false };
+  })();
   /** Inside a Claude artifact: Claude on the player's subscription is available (null = still checking). */
   hasClaudeApp: boolean | null = null;
   private pendingDelegate: number[] = [];
@@ -855,7 +865,8 @@ class App {
         <tr id="llmThinkRow"><td>思考</td><td><select id="llmThink"><option value="">端點預設</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select> <span class="dim">關閉送 enable_thinking=false（Qwen3 等）；低／中／高送 reasoning_effort。有沒有生效看面板有無灰色思考。</span></td></tr>
         <tr id="llmExtraRow"><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
         <tr><td>回報語言</td><td><input id="llmLang" size="16" placeholder="留空＝不指定"> <span class="dim">指令理由與戰況回報用的語言，例如 繁體中文、English、日本語。只是要求，模型不一定照做。</span></td></tr>
-        <tr class="llm-match"><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
+        <tr class="llm-match"><td>節奏</td><td>AI 大約每 <input id="llmWin" type="number" min="10" max="60" value="${this.llmPace.every}" style="width:4em"> 秒遊戲時間調整一次戰略　<label><input id="llmPause" type="checkbox"${this.llmPace.pause ? ' checked' : ''}> 暫停遊戲等它下完令</label>
+          <div class="dim">不暫停（預設）：遊戲一直進行，單位的基本操作由內建戰術負責（集火、血少後撤、駐守），AI 慢一點只影響戰略。暫停：每到時間遊戲停住，等 AI 下完令再繼續（適合慢的模型、或想看清每一步）。</div></td></tr>
         <tr class="llm-match"><td>紅軍戰略</td><td><textarea id="llmDocRed" rows="3" cols="46" maxlength="4000" placeholder="選填：開戰前寫好的打法，例如「先拿近的兩個點，錢超過 500 就加蓋兵營，第 5 分鐘前不要主動進攻」"></textarea></td></tr>
         <tr class="llm-match" id="llmDocBlueRow"><td>藍軍戰略</td><td><textarea id="llmDocBlue" rows="3" cols="46" maxlength="4000" placeholder="選填：藍軍是 LLM 時給它的打法"></textarea></td></tr>
       </table>
@@ -929,7 +940,7 @@ class App {
   }
 
   /** Read and save the LLM dialog; null (with a message) when something is missing. */
-  private readLlmDialog(): { cfg: LlmConfig; win: number; vs: 'human' | 'bot' | 'llm'; blueModel: string; doctrine: { red: string; blue: string } } | null {
+  private readLlmDialog(): { cfg: LlmConfig; win: number; every: number; vs: 'human' | 'bot' | 'llm'; blueModel: string; doctrine: { red: string; blue: string } } | null {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const provider = q<HTMLSelectElement>('llmProv').value as Provider;
     let extra: Record<string, unknown> | undefined;
@@ -950,20 +961,29 @@ class App {
       cfg.apiKey = '';
     } else if (!cfg.baseUrl || !cfg.model) { this.toast('請填網址和模型'); return null; }
     if (provider === 'anthropic' && !cfg.apiKey) { this.toast('Anthropic API 需要 API key'); return null; }
-    const win = Math.max(5, Math.min(60, Number(q<HTMLInputElement>('llmWin').value) || 15));
+    const every = Math.max(10, Math.min(60, Number(q<HTMLInputElement>('llmWin').value) || 20));
+    const pause = q<HTMLInputElement>('llmPause').checked;
+    this.llmPace = { every, pause };
+    try {
+      localStorage.setItem('pw-llm-pace', JSON.stringify(this.llmPace));
+    } catch {
+      // not kept: fine
+    }
+    // Paused: decision windows of that length. Not paused: real time, the AI asked about that often.
+    const win = pause ? every : 0;
     const vs = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value as 'human' | 'bot' | 'llm';
     const blueModel = provider === 'claude' ? '' : q<HTMLInputElement>('llmBlueModel').value.trim();
     const doctrine = { red: q<HTMLTextAreaElement>('llmDocRed').value.trim(), blue: q<HTMLTextAreaElement>('llmDocBlue').value.trim() };
     saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked, { extra: extraText, blueModel, doctrine });
     this.llmCfg = cfg;
-    return { cfg, win, vs, blueModel, doctrine };
+    return { cfg, win, every, vs, blueModel, doctrine };
   }
 
   private llmGo(): void {
     const r = this.readLlmDialog();
     if (!r) return;
     overlay.classList.remove('show');
-    this.startLlmMatch(r.cfg, r.vs, r.win, r.blueModel ? { ...r.cfg, model: r.blueModel } : undefined, { red: r.doctrine.red, blue: r.vs === 'llm' ? r.doctrine.blue : undefined });
+    this.startLlmMatch(r.cfg, r.vs, r.win, r.blueModel ? { ...r.cfg, model: r.blueModel } : undefined, { red: r.doctrine.red, blue: r.vs === 'llm' ? r.doctrine.blue : undefined }, r.every);
   }
 
   /** The only data the client draws from. Debug "reveal all" is the single marked exception. */

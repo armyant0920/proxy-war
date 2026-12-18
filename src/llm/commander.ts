@@ -23,9 +23,9 @@ const MAX_CALLS_PER_TURN = 16;
 const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 'disband_detachment']);
 
 const WINDOW_NOTE = `You play with decision windows: the game pauses while you think. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event to end your turn. Keep turns short — at most a handful of tool calls.`;
-const REALTIME_NOTE = `The game runs in real time and does not wait for you: while you think, the battle goes on. Between your orders units act on their stance (they defend themselves, hold or chase as set). Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event — it returns when something important happens. Keep turns short.`;
+const REALTIME_NOTE = `The game runs in real time and does not wait for you: while you think, the battle goes on. Between your orders units fight on their own with the built-in tactics (focus fire, wounded fall back to heal, guards hold their posts) and their stance. You are the strategist, consulted every so often: decide where to expand, what to guard, when and where to attack, what to build — orders that stay good for the next while. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event — it returns when something important happens. Keep turns short.`;
 /** Claude on the subscription: the runtime runs the tool loop, so the turn ends when Claude stops calling tools. */
-const APP_NOTE = `How turns work here: each turn you get the current situation; give your orders with the tools (independent orders can go in one round — they run at the same time), then end your answer with your plan for this turn in one or two sentences. Ending your answer ends your turn; you do not have wait_for_event — the game calls it for you. Keep turns short: a handful of tool calls.`;
+const APP_NOTE = `How turns work here: you are the strategist, consulted every so often while units fight on their own with the built-in tactics; give orders that stay good until your next turn (where to expand, what to guard, when and where to attack, what to build). Each turn you get the current situation; give your orders with the tools (independent orders can go in one round — they run at the same time), then end your answer with your plan for this turn in one or two sentences. Ending your answer ends your turn; you do not have wait_for_event — the game calls it for you. Keep turns short: a handful of tool calls.`;
 const SUB_NOTE = `You command one detachment for a human player, who plays the rest of the side at the same time (their hero and other units are not yours). Your mission — the human's guideline for this detachment — is in the situation report; they may change it or send you messages during the game. Follow them; if something makes that impossible, say why in a report.`;
 
 export const TIER_NAMES: Record<ModelTier, string> = { quick: '快速', default: '均衡', complex: '最強' };
@@ -35,6 +35,12 @@ export interface CommanderOptions {
   detachment?: number;
   /** Strategy written before the match by the human; goes into the system prompt. */
   doctrine?: string;
+  /**
+   * Real time: let at least about this many game seconds pass between turns (wait_for_event's
+   * max_seconds, at most 30; important events still end the wait early). The AI updates the
+   * strategy periodically while built-in tactics fight. Ignored in decision-window mode.
+   */
+  every?: number;
 }
 
 export class Commander {
@@ -116,6 +122,10 @@ export class Commander {
    * failures go back to the model as a tool error instead of ending the commander.
    */
   private async call(name: string, args: Record<string, unknown> = {}): Promise<{ text: string; error: boolean }> {
+    if (name === 'wait_for_event' && this.opts.every && !this.link.windowMode) {
+      const asked = typeof args.max_seconds === 'number' ? args.max_seconds : 0;
+      args = { ...args, max_seconds: Math.min(30, Math.max(asked, this.opts.every)) };
+    }
     try {
       const r = await this.client!.callTool({ name, arguments: args }, undefined, name === 'wait_for_event' ? { timeout: 24 * 3600_000 } : undefined);
       const text = (r.content as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n');
