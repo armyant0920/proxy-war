@@ -41,7 +41,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 #replaybar .tag { color: #8dff7a; font-weight: bold; margin-right: 4px; }
 #replaybar input[type=range] { width: 260px; }
 #replaybar #rbTime { font-variant-numeric: tabular-nums; min-width: 90px; }
-#notes { position: absolute; top: 8px; right: 8px; bottom: 8px; width: 360px; display: none; overflow-y: auto; background: rgba(20,24,17,0.94); border: 1px solid #3c4634; border-radius: 6px; padding: 8px 10px; user-select: text; }
+/* Right-hand column: the AI panel on top, 思考紀錄 below; each scrolls on its own and they never overlap. */
+#dock { position: absolute; top: 8px; right: 8px; bottom: 8px; width: min(420px, 42%); display: flex; flex-direction: column; gap: 8px; pointer-events: none; z-index: 5; }
+#dock > * { pointer-events: auto; }
+#notes { flex: 1 1 0; min-height: 120px; display: none; overflow-y: auto; background: rgba(20,24,17,0.94); border: 1px solid #3c4634; border-radius: 6px; padding: 8px 10px; user-select: text; }
 #notes.show { display: block; }
 #notes .head { font-weight: bold; margin-bottom: 6px; }
 #notes .note { border-top: 1px solid #2c3326; padding: 6px 0; }
@@ -76,8 +79,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 :is(#mapeditor, #contenteditor) .me-dialog[hidden] { display: none; }
 :is(#mapeditor, #contenteditor) .me-dialog .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 18px 22px; width: min(720px, 92vw); max-height: 86%; overflow: auto; user-select: text; }
 :is(#mapeditor, #contenteditor) .me-dialog textarea { width: 100%; height: 300px; background: #0f120c; color: #cfd6c0; border: 1px solid #3c4634; border-radius: 4px; font: 12px/1.3 ui-monospace, monospace; }
-#llmpanel { position: absolute; right: 10px; top: 10px; width: min(420px, 45%); max-height: 72%; overflow-y: auto; display: flex; flex-direction: column; background: rgba(18,22,16,0.94); border: 1px solid #3c4634; border-radius: 8px; padding: 8px 10px; user-select: text; z-index: 5; }
+#llmpanel { flex: 0 1 auto; max-height: 100%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: rgba(18,22,16,0.94); border: 1px solid #3c4634; border-radius: 8px; padding: 8px 10px; user-select: text; z-index: 5; }
 #llmpanel[hidden] { display: none; }
+#dock:has(#notes.show) #llmpanel { max-height: 58%; }
+#llmpanel.folded .llm-log, #llmpanel.folded .llm-guide, #llmpanel.folded .llm-tell, #llmpanel.folded [data-d=meta] { display: none; }
 #llmpanel .head { display: flex; gap: 8px; align-items: center; }
 #llmpanel .grow { flex: 1; }
 #llmpanel .llm-log { overflow: auto; min-height: 70px; max-height: 220px; flex: none; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.4; }
@@ -159,7 +164,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 
 /* ---- title screen (main menu) ---- */
-body.in-menu #topbar, body.in-menu #bottom, body.in-menu #debugbanner, body.in-menu #notes, body.in-menu #llmpanel, body.in-menu #replaybar { display: none !important; }
+body.in-menu #topbar, body.in-menu #bottom, body.in-menu #debugbanner, body.in-menu #dock, body.in-menu #replaybar { display: none !important; }
 #mainmenu { position: fixed; inset: 0; z-index: 30; display: flex; align-items: stretch; animation: mm-in 0.6s ease-out; }
 #mainmenu[hidden] { display: none; }
 @keyframes mm-in { from { opacity: 0; } to { opacity: 1; } }

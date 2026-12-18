@@ -89,8 +89,7 @@ document.getElementById('app')!.innerHTML = `
     <div id="debugbanner"></div>
     <div id="toasts"></div>
     <div id="replaybar"></div>
-    <div id="notes"></div>
-    <div id="llmpanel" hidden></div>
+    <div id="dock"><div id="llmpanel" hidden></div><div id="notes"></div></div>
   </div>
   <div id="bottom">
     <canvas id="minimap" width="220" height="151"></canvas>
