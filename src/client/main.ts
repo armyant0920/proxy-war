@@ -166,6 +166,12 @@ class App {
   renderer = new Renderer(canvas, this.camera);
   /** x, y: on the map canvas; wx, wy: in the window (edge scrolling works at the screen edges, over the HUD too). */
   mouse = { x: 0, y: 0, inside: false, wx: -1, wy: -1, inWindow: false };
+  /**
+   * The pointer left the page through an edge (inside Claude the game is a frame, so pushing
+   * the mouse to the edge leaves it): keep scrolling that way until it comes back or the page
+   * loses focus. Null when it left elsewhere.
+   */
+  mouseGone: { dx: number; dy: number } | null = null;
   /** Shift was held on the last HUD click (queue several at once). */
   shiftClick = false;
   drag: { x0: number; y0: number; x1: number; y1: number; button: number } | null = null;
@@ -1118,6 +1124,9 @@ class App {
         if (w.wx > window.innerWidth - m) dx += 1;
         if (w.wy < m) dy -= 1;
         if (w.wy > window.innerHeight - m) dy += 1;
+      } else if (!w.inWindow && this.mouseGone && this.settings.edgeScroll && !this.touch) {
+        dx += this.mouseGone.dx;
+        dy += this.mouseGone.dy;
       }
       // Also a band along the map's own border.
       if (this.mouse.inside && this.settings.edgeScroll && !this.touch) {
@@ -2251,13 +2260,24 @@ window.addEventListener('mousemove', (e) => {
   app.mouse.wx = e.clientX;
   app.mouse.wy = e.clientY;
   app.mouse.inWindow = true;
+  app.mouseGone = null;
   app.onMouseMove(e);
 });
 canvas.addEventListener('mouseleave', () => (app.mouse.inside = false));
-// The pointer left the browser window (not just the map): stop edge scrolling.
+// The pointer left the page (not just the map). Through an edge (the last position was near it):
+// keep edge-scrolling that way — in a frame (inside Claude) the mouse cannot stay on the edge.
+// Elsewhere, or once the page loses focus (clicked outside), stop.
 document.addEventListener('mouseout', (e) => {
-  if (!e.relatedTarget) app.mouse.inWindow = false;
+  if (e.relatedTarget) return;
+  app.mouse.inWindow = false;
+  const near = 32;
+  const x = e.clientX;
+  const y = e.clientY;
+  const dx = x <= near ? -1 : x >= window.innerWidth - near ? 1 : 0;
+  const dy = y <= near ? -1 : y >= window.innerHeight - near ? 1 : 0;
+  app.mouseGone = dx || dy ? { dx, dy } : null;
 });
+window.addEventListener('blur', () => (app.mouseGone = null));
 window.addEventListener('mouseup', (e) => app.onMouseUp(e));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener(
