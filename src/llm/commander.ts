@@ -3,6 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
 import { fmtTime } from '../mcp/situation';
 import type { Connector } from '../net/channel';
+import { claudeApp, isSampleError, pageTools, sampleErrorText, type ModelTier } from './claude-app';
 import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
 
 // An LLM commander that runs anywhere JavaScript runs (here: the browser).
@@ -23,7 +24,11 @@ const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 
 
 const WINDOW_NOTE = `You play with decision windows: the game pauses while you think. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event to end your turn. Keep turns short — at most a handful of tool calls.`;
 const REALTIME_NOTE = `The game runs in real time and does not wait for you: while you think, the battle goes on. Between your orders units act on their stance (they defend themselves, hold or chase as set). Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event — it returns when something important happens. Keep turns short.`;
+/** Claude on the subscription: the runtime runs the tool loop, so the turn ends when Claude stops calling tools. */
+const APP_NOTE = `How turns work here: each turn you get the current situation; give your orders with the tools (independent orders can go in one round — they run at the same time), then end your answer with your plan for this turn in one or two sentences. Ending your answer ends your turn; you do not have wait_for_event — the game calls it for you. Keep turns short: a handful of tool calls.`;
 const SUB_NOTE = `You command one detachment for a human player, who plays the rest of the side at the same time (their hero and other units are not yours). Your mission — the human's guideline for this detachment — is in the situation report; they may change it or send you messages during the game. Follow them; if something makes that impossible, say why in a report.`;
+
+export const TIER_NAMES: Record<ModelTier, string> = { quick: '快速', default: '均衡', complex: '最強' };
 
 export interface CommanderOptions {
   /** Join as the sub-agent of this detachment (delegated by the human). */
@@ -75,7 +80,11 @@ export class Commander {
     return this.link.wantSeat ?? -1;
   }
   get model(): string {
-    return this.cfg.model;
+    return this.cfg.provider === 'claude' ? `Claude（${TIER_NAMES[this.cfg.model as ModelTier] ?? this.cfg.model}）` : this.cfg.model;
+  }
+  /** Usage is the player's Claude subscription (no token counts to show). */
+  get subscription(): boolean {
+    return this.cfg.provider === 'claude';
   }
 
   stop(): void {
@@ -117,6 +126,73 @@ export class Commander {
     }
   }
 
+  private finish(): void {
+    if (!this.link.over) return;
+    this.set('over');
+    this.note('info', `對局結束，勝方：${this.link.over.winner === null ? '平手' : this.link.over.winner === this.link.seat ? 'LLM' : '對手'}`);
+  }
+
+  /** The prompt for a new turn: the latest situation, what the human said, the model's own recent reports. */
+  private nextTurn(next: string, ending: string): string {
+    const recent = this.reports.slice(-3).map((r) => `- ${r}`).join('\n');
+    const told = this.told.slice(-3).map((r) => `- ${r}`).join('\n');
+    return `${this.link.windowMode ? 'New decision window.' : 'New turn.'}\n${next}${told ? `\n\nWhat your human commander told you this game (latest last):\n${told}` : ''}${recent ? `\n\nYour recent reports (your own earlier read of the game):\n${recent}` : ''}\n\n${ending}`;
+  }
+
+  /**
+   * Claude on the player's subscription (inside a Claude artifact): one sample() call per turn,
+   * the runtime running the tool loop with our MCP tools as page functions. We end each turn
+   * with wait_for_event ourselves. A failed call stops the commander (never retried in a loop).
+   */
+  private async runClaudeApp(system: string, tools: ToolSpec[]): Promise<void> {
+    const sample = await claudeApp();
+    if (!sample) throw new LlmError('「Claude（你的訂閱）」只能在 Claude 裡開啟遊戲時使用（claude.ai 網頁、桌面版或手機 app 的 artifact）。');
+    const lim = await sample.limits().catch(() => null);
+    const max = lim?.tools?.maxCount ?? 0;
+    if (!max) throw new LlmError(sampleErrorText({ code: 'tools_unavailable', message: '' }));
+    const tier = (['quick', 'default', 'complex'].includes(this.cfg.model) ? this.cfg.model : 'default') as ModelTier;
+    const ending = 'Give your orders with the tools, then end with your plan for this turn in one or two sentences.';
+    let prompt = `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\n${ending}`;
+    this.turns = 1;
+    this.note('turn', `第 1 輪・${fmtTime(this.link.tick)}`);
+    while (!this.stopped && !this.link.over) {
+      this.set('thinking');
+      let calls = 0;
+      const run = async (name: string, args: Record<string, unknown>): Promise<string> => {
+        if (this.stopped) throw new Error('the match was stopped');
+        if (++calls > MAX_CALLS_PER_TURN) throw new Error(`turn limit reached (${MAX_CALLS_PER_TURN} tool calls): stop calling tools and write your short plan to end the turn`);
+        this.set('acting');
+        this.note('tool', `${name} ${JSON.stringify(args)}`);
+        if (name === 'report' && typeof args.summary === 'string') this.reports.push(args.summary);
+        const r = await this.call(name, args);
+        if (r.error) {
+          this.note('error', `${name}：${r.text.slice(0, 200)}`);
+          throw new Error(r.text.slice(0, 2000));
+        }
+        return r.text.slice(0, 30_000);
+      };
+      let res: { text: string; truncated: boolean };
+      try {
+        res = await sample(`${system}\n\n# This turn\n${prompt}`, { tools: pageTools(tools, max, run), modelTier: tier, signal: this.abort.signal });
+      } catch (e) {
+        if (isSampleError(e)) {
+          if (this.stopped) return;
+          if (e.text) this.note('say', e.text);
+          throw new LlmError(sampleErrorText(e));
+        }
+        throw e;
+      }
+      if (res.text.trim()) this.note('say', res.text.trim());
+      if (res.truncated) this.note('error', '這一輪的回答被截斷（太長或太久）。');
+      if (this.stopped || this.link.over) break;
+      this.set('waiting');
+      const next = (await this.call('wait_for_event')).text;
+      this.turns++;
+      this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
+      prompt = this.nextTurn(next, ending);
+    }
+  }
+
   async run(): Promise<void> {
     try {
       const mcp = createMcpServer(this.link);
@@ -132,8 +208,14 @@ export class Commander {
       const doctrine = this.opts.doctrine?.trim();
       const docNote = doctrine ? `\n\n# Strategy from your human commander (written before the match)\n${doctrine.slice(0, 4000)}\nFollow it unless the situation clearly makes it impossible; if you deviate, say why in a report.` : '';
       const subNote = this.opts.detachment !== undefined ? `\n\n${SUB_NOTE}` : '';
-      const system = `${INSTRUCTIONS}\n\n${this.link.windowMode ? WINDOW_NOTE : REALTIME_NOTE}${subNote}${docNote}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
+      const app = this.cfg.provider === 'claude';
+      const turnNote = app ? `${APP_NOTE}${this.link.windowMode ? ' The game is paused while you think.' : ' The game runs in real time while you think.'}` : this.link.windowMode ? WINDOW_NOTE : REALTIME_NOTE;
+      const system = `${INSTRUCTIONS}\n\n${turnNote}${subNote}${docNote}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
       this.note('info', `已連上對局，${tools.length} 個工具可用`);
+      if (app) {
+        await this.runClaudeApp(system, tools);
+        return this.finish();
+      }
       let msgs: Msg[] = [{ role: 'user', text: `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\nGive your first orders, then call wait_for_event.` }];
       this.turns = 1;
       this.note('turn', `第 1 輪・${fmtTime(this.link.tick)}`);
@@ -187,16 +269,10 @@ export class Commander {
           this.turns++;
           callsThisTurn = 0;
           this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
-          const recent = this.reports.slice(-3).map((r) => `- ${r}`).join('\n');
-          const told = this.told.slice(-3).map((r) => `- ${r}`).join('\n');
-          msgs = [{
-            role: 'user',
-            text: `${this.link.windowMode ? 'New decision window.' : 'New turn.'}\n${next}${told ? `\n\nWhat your human commander told you this game (latest last):\n${told}` : ''}${recent ? `\n\nYour recent reports (your own earlier read of the game):\n${recent}` : ''}\n\nGive your orders, then call wait_for_event.`,
-          }];
+          msgs = [{ role: 'user', text: this.nextTurn(next, 'Give your orders, then call wait_for_event.') }];
         }
       }
-      if (this.link.over) this.set('over');
-      if (this.link.over) this.note('info', `對局結束，勝方：${this.link.over.winner === null ? '平手' : this.link.over.winner === this.link.seat ? 'LLM' : '對手'}`);
+      this.finish();
     } catch (e) {
       if (this.stopped || (e as Error).name === 'AbortError') return;
       this.note('error', (e as Error).message + (e instanceof LlmError && e.hint ? `\n${e.hint}` : ''));

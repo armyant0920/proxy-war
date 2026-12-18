@@ -127,7 +127,10 @@ export class AgentPanel {
       const log = el.querySelector('[data-d=log]') as HTMLElement | null;
       if (c && log) {
         set(st, STATUS[c.status] ?? c.status, `llm-st llm-${c.status}`);
-        set(meta, `第 ${c.turns} 輪・token 輸入 ${c.tokens.input.toLocaleString()}${c.tokens.cacheReported ? `（快取 ${c.tokens.cached.toLocaleString()}）` : ''}／輸出 ${c.tokens.output.toLocaleString()}${s.note ? `・${s.note}` : ''}`);
+        const usage = c.subscription
+          ? '用量算在你的 Claude 訂閱'
+          : `token 輸入 ${c.tokens.input.toLocaleString()}${c.tokens.cacheReported ? `（快取 ${c.tokens.cached.toLocaleString()}）` : ''}／輸出 ${c.tokens.output.toLocaleString()}`;
+        set(meta, `第 ${c.turns} 輪・${usage}${s.note ? `・${s.note}` : ''}`);
         const html = c.log.slice(-per).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('');
         if (this.logShown.get(s.key) !== html) {
           const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;

@@ -24,6 +24,7 @@ import {
 } from '../sim/index';
 import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
+import { claudeApp } from '../llm/claude-app';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { gameMenuHtml, loadSettings, mainMenuHtml, saveSettings, settingsHtml, skirmishHtml, type Settings } from './menu';
 import { mapFromSource } from '../maps/format';
@@ -675,6 +676,8 @@ class App {
   coop: { room: Room; ownRoom: boolean; delegates: Delegate[] } | null = null;
   /** LLM settings from the "LLM 對戰" dialog this session (API key included even when not remembered). */
   llmCfg: LlmConfig | null = null;
+  /** Inside a Claude artifact: Claude on the player's subscription is available (null = still checking). */
+  hasClaudeApp: boolean | null = null;
   private pendingDelegate: number[] = [];
   private panelAt = 0;
   readonly agentPanel = new AgentPanel(llmPanel, {
@@ -825,26 +828,29 @@ class App {
   /** setup = opened from the delegate dialog: only the endpoint matters, "儲存" returns there. */
   openLlmDialog(setup = false): void {
     const saved = loadLlmSettings();
+    const appOk = this.hasClaudeApp === true;
     overlayCard.innerHTML = `<h3>${setup ? 'LLM 設定' : 'LLM 對戰'}</h3>
-      <p class="dim">LLM 透過和 Claude Desktop 一樣的工具、預算與決策窗口下場（紅軍是 LLM；藍軍可以是你、腳本 bot 或另一個 LLM）。請求從這個瀏覽器直接送出，API key 只存在這台電腦。<br>
-      claude.ai 的 artifact 禁止連外，要在下載的單檔 HTML 或 <code>npm run dev</code> 裡用。</p>
+      <p class="dim">LLM 透過和 Claude 桌面版一樣的工具、預算與決策窗口下場（紅軍是 LLM；藍軍可以是你、腳本 bot 或另一個 LLM）。</p>
       <table class="llm-form">
-        <tr><td>供應商</td><td><select id="llmProv"><option value="anthropic">Anthropic API</option><option value="openai">OpenAI 相容（Ollama、LM Studio、OpenAI…）</option></select></td></tr>
-        <tr><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
-        <tr><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><div id="llmModelInfo" class="dim"></div></td></tr>
-        <tr><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
+        <tr><td>供應商</td><td><select id="llmProv"><option value="claude"${appOk ? '' : ' disabled'}>Claude（你的 Claude 訂閱，不用 API key）${appOk ? '' : '：只能在 Claude 裡開啟遊戲時用'}</option><option value="anthropic">Anthropic API（API key，另外計費）</option><option value="openai">OpenAI 相容（Ollama、LM Studio、OpenAI…）</option></select>
+          <div id="llmProvNote" class="dim"></div></td></tr>
+        <tr id="llmTierRow"><td>模型</td><td><select id="llmTier"><option value="quick">快速（最快、最省用量，判斷較淺）</option><option value="default">均衡</option><option value="complex">最強（最慢、最耗用量）</option></select></td></tr>
+        <tr id="llmUrlRow"><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
+        <tr id="llmModelRow"><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><div id="llmModelInfo" class="dim"></div></td></tr>
+        <tr id="llmKeyRow"><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
         <tr><td>藍軍</td><td><label><input type="radio" name="llmVs" value="human" checked> 你自己</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot</label> <label><input type="radio" name="llmVs" value="llm"> 另一個 LLM（同一個端點）</label><span class="dim">　紅軍一律是 LLM</span></td></tr>
         <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" list="llmModelList" placeholder="留空 = 和紅軍同一個模型"></td></tr>
-        <tr><td>最大輸出</td><td><input id="llmMax" type="number" min="512" max="65536" step="512" style="width:6em"> token（思考型模型要給多一點）　逾時 <input id="llmTimeout" type="number" min="30" max="1800" style="width:5em"> 秒</td></tr>
+        <tr id="llmMaxRow"><td>最大輸出</td><td><input id="llmMax" type="number" min="512" max="65536" step="512" style="width:6em"> token（思考型模型要給多一點）　逾時 <input id="llmTimeout" type="number" min="30" max="1800" style="width:5em"> 秒</td></tr>
         <tr id="llmThinkRow"><td>思考</td><td><select id="llmThink"><option value="">端點預設</option><option value="off">關閉</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select> <span class="dim">關閉送 enable_thinking=false（Qwen3 等）；低／中／高送 reasoning_effort。有沒有生效看面板有無灰色思考。</span></td></tr>
-        <tr><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
+        <tr id="llmExtraRow"><td>額外參數</td><td><input id="llmExtra" size="38" placeholder='JSON，例如 {"chat_template_kwargs":{"enable_thinking":false}}'></td></tr>
         <tr><td>回報語言</td><td><input id="llmLang" size="16" placeholder="留空＝不指定"> <span class="dim">指令理由與戰況回報用的語言，例如 繁體中文、English、日本語。只是要求，模型不一定照做。</span></td></tr>
         <tr class="llm-match"><td>決策窗口</td><td>每 <input id="llmWin" type="number" min="5" max="60" value="15" style="width:4em"> 秒遊戲時間暫停一次，等 LLM 下完令</td></tr>
         <tr class="llm-match"><td>紅軍戰略</td><td><textarea id="llmDocRed" rows="3" cols="46" maxlength="4000" placeholder="選填：開戰前寫好的打法，例如「先拿近的兩個點，錢超過 500 就加蓋兵營，第 5 分鐘前不要主動進攻」"></textarea></td></tr>
         <tr class="llm-match" id="llmDocBlueRow"><td>藍軍戰略</td><td><textarea id="llmDocBlue" rows="3" cols="46" maxlength="4000" placeholder="選填：藍軍是 LLM 時給它的打法"></textarea></td></tr>
       </table>
       <p class="dim llm-match">對戰中可以在右側面板對任一方喊話，它下一輪就會看到。</p>
-      <p class="dim">本機 LLM 要允許跨網域請求，例如 Ollama 啟動前設定 <code>OLLAMA_ORIGINS=*</code>；LM Studio 在伺服器設定裡開啟 CORS。地圖用目前這張${this.customMap?.file ? `（${esc(this.customMap.file.name)}）` : ''}。</p>
+      <p class="dim" id="llmApiNote">API key 與本機 LLM：請求從這個瀏覽器直接送出，key 只存在這台電腦。claude.ai 裡的遊戲不能連外，這兩種要在下載的單檔 HTML 或 <code>npm run dev</code> 裡用。本機 LLM 要允許跨網域請求，例如 Ollama 啟動前設定 <code>OLLAMA_ORIGINS=*</code>；LM Studio 在伺服器設定裡開啟 CORS。</p>
+      <p class="dim">地圖用目前這張${this.customMap?.file ? `（${esc(this.customMap.file.name)}）` : ''}。</p>
       <p>${setup ? '' : '<button data-action="llmGo">開始</button> '}<button data-action="llmSave" title="存好設定，之後委派分隊給 LLM 時使用">${setup ? '儲存並返回' : '只儲存設定'}</button> <button data-action="${setup ? 'delegate' : 'closeOverlay'}">${setup ? '返回' : '取消'}</button></p>`;
     overlay.classList.add('show');
     if (setup) overlayCard.querySelectorAll<HTMLElement>('.llm-match, .llm-form tr:has(input[name=llmVs]), #llmBlueRow').forEach((e) => (e.hidden = true));
@@ -855,6 +861,15 @@ class App {
     const prov = $$<HTMLSelectElement>('llmProv');
     const fill = (p: Provider, keep: boolean) => {
       const s = saved[p];
+      const app = p === 'claude';
+      for (const id of ['llmUrlRow', 'llmModelRow', 'llmKeyRow', 'llmMaxRow', 'llmExtraRow', 'llmApiNote']) $$<HTMLElement>(id).hidden = app;
+      $$<HTMLElement>('llmTierRow').hidden = !app;
+      $$<HTMLElement>('llmProvNote').textContent = app
+        ? '用量算在你的 Claude 訂閱（和聊天共用額度）。第一次會詢問是否允許這個遊戲使用 Claude。每個決策窗口是一次呼叫，裡面下令的每一輪都會用到額度。'
+        : p === 'anthropic'
+          ? 'Anthropic API 和 Claude 訂閱分開計費，要在 platform.claude.com 儲值。'
+          : '';
+      if (app) $$<HTMLSelectElement>('llmTier').value = s?.model && ['quick', 'default', 'complex'].includes(s.model) ? s.model : 'default';
       $$<HTMLInputElement>('llmUrl').value = keep && s?.baseUrl ? s.baseUrl : DEFAULTS[p].baseUrl;
       $$<HTMLInputElement>('llmModel').value = keep && s?.model ? s.model : DEFAULTS[p].model;
       $$<HTMLInputElement>('llmKey').value = s?.apiKey ?? '';
@@ -865,18 +880,20 @@ class App {
       $$<HTMLSelectElement>('llmThink').value = s?.thinking ?? '';
       $$<HTMLInputElement>('llmLang').value = s?.language ?? '繁體中文';
       $$<HTMLElement>('llmThinkRow').hidden = p !== 'openai';
+      showBlue();
       $$<HTMLInputElement>('llmBlueModel').value = s?.blueModel ?? '';
     };
     const blueRow = $$<HTMLElement>('llmBlueRow');
-    const showBlue = () => {
+    function showBlue(): void {
       if (setup) return;
       const isLlm = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value === 'llm';
-      blueRow.hidden = !isLlm;
+      blueRow.hidden = !isLlm || prov.value === 'claude';
       $$<HTMLElement>('llmDocBlueRow').hidden = !isLlm;
-    };
+    }
     overlayCard.querySelectorAll<HTMLInputElement>('input[name=llmVs]').forEach((r) => (r.onchange = showBlue));
     showBlue();
-    prov.value = saved.last ?? 'anthropic';
+    // Inside Claude the subscription is the natural choice; elsewhere it cannot work.
+    prov.value = saved.last && (saved.last !== 'claude' || appOk) ? saved.last : appOk ? 'claude' : 'anthropic';
     fill(prov.value as Provider, true);
     prov.onchange = () => fill(prov.value as Provider, true);
   }
@@ -916,11 +933,15 @@ class App {
       thinking: provider === 'openai' ? ((q<HTMLSelectElement>('llmThink').value || undefined) as LlmConfig['thinking']) : undefined,
       language: q<HTMLInputElement>('llmLang').value.trim(),
     };
-    if (!cfg.baseUrl || !cfg.model) { this.toast('請填網址和模型'); return null; }
+    if (provider === 'claude') {
+      cfg.model = q<HTMLSelectElement>('llmTier').value;
+      cfg.baseUrl = '';
+      cfg.apiKey = '';
+    } else if (!cfg.baseUrl || !cfg.model) { this.toast('請填網址和模型'); return null; }
     if (provider === 'anthropic' && !cfg.apiKey) { this.toast('Anthropic API 需要 API key'); return null; }
     const win = Math.max(5, Math.min(60, Number(q<HTMLInputElement>('llmWin').value) || 15));
     const vs = (overlayCard.querySelector('input[name=llmVs]:checked') as HTMLInputElement).value as 'human' | 'bot' | 'llm';
-    const blueModel = q<HTMLInputElement>('llmBlueModel').value.trim();
+    const blueModel = provider === 'claude' ? '' : q<HTMLInputElement>('llmBlueModel').value.trim();
     const doctrine = { red: q<HTMLTextAreaElement>('llmDocRed').value.trim(), blue: q<HTMLTextAreaElement>('llmDocBlue').value.trim() };
     saveLlmSettings(provider, cfg, q<HTMLInputElement>('llmRemember').checked, { extra: extraText, blueModel, doctrine });
     this.llmCfg = cfg;
@@ -2205,6 +2226,7 @@ for (const root of [mainMenu, overlay]) {
 
 app.enterMenu();
 requestAnimationFrame(app.frame);
+void claudeApp().then((f) => (app.hasClaudeApp = !!f));
 // Served by a proxy-war server: join its command-line room (classic `npm run server`), the room in
 // ?room=CODE, or show its lobby. Opened from disk: ?room needs a host, so only the lobby button.
 void detectServer().then((info) => {
@@ -2230,7 +2252,7 @@ function cfgFromSaved(): LlmConfig | null {
   const s = loadLlmSettings();
   const p = s.last;
   const c = p ? s[p] : undefined;
-  if (!p || !c?.baseUrl || !c.model || (p === 'anthropic' && !c.apiKey)) return null;
+  if (!p || !c?.model || (p !== 'claude' && !c.baseUrl) || (p === 'anthropic' && !c.apiKey)) return null;
   let extra: Record<string, unknown> | undefined;
   try { extra = c.extra ? (JSON.parse(c.extra) as Record<string, unknown>) : undefined; } catch { extra = undefined; }
   return {
