@@ -44,6 +44,11 @@ export class AgentPanel {
       const key = sec?.dataset.key ?? '';
       const p = b.dataset.p;
       if (p === 'close') this.h.close();
+      else if (p === 'fold') {
+        // Fold to the status lines: the battlefield (and 思考紀錄 below) get the room.
+        this.root.classList.toggle('folded');
+        b.textContent = this.root.classList.contains('folded') ? '展開' : '收合';
+      }
       else if (p === 'recall') this.h.recall(key);
       else if (p === 'tell') this.sendTell(sec!);
       else if (p === 'guide') {
@@ -89,7 +94,7 @@ export class AgentPanel {
     if (shape !== this.shape) {
       this.shape = shape;
       this.logShown.clear();
-      this.root.innerHTML = `<div class="head"><b>${esc(title)}</b><span class="grow"></span>${closeLabel ? `<button data-p="close">${esc(closeLabel)}</button>` : ''}</div>${sections.map((s) => this.frame(s)).join('')}`;
+      this.root.innerHTML = `<div class="head"><b>${esc(title)}</b><span class="grow"></span><button data-p="fold" title="只留狀態列，讓出畫面">${this.root.classList.contains('folded') ? '展開' : '收合'}</button>${closeLabel ? `<button data-p="close">${esc(closeLabel)}</button>` : ''}</div>${sections.map((s) => this.frame(s)).join('')}`;
     }
     // A guideline changed elsewhere (another device, undo) updates the box unless the player is editing it.
     for (const s of sections) {
