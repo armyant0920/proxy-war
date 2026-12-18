@@ -1,3 +1,4 @@
+import { saveFile } from '../client/save-file';
 import { generateMap, MAP_H, MAP_W } from '../sim/map';
 import type { Content, GameMap, Vec } from '../sim/index';
 import { formatMap, mapFromSource, mapRulesFor, mapToSource, validateMap, type MapError, type MapSource } from '../maps/format';
@@ -37,6 +38,9 @@ export class MapEditor {
   private terrainImg = document.createElement('canvas');
   private dirtyTerrain = true;
   private drag: { kind: 'paint' | 'pan' | 'point' | 'hq'; idx?: number; sx: number; sy: number; cx: number; cy: number } | null = null;
+  /** Fingers on the canvas (touch screens): two of them pan and pinch-zoom instead of painting. */
+  private touches = new Map<number, { x: number; y: number }>();
+  private pinch: { d: number; mx: number; my: number } | null = null;
   private selPoint: number | null = null;
   private hover: Vec | null = null;
   private raf = 0;
@@ -55,7 +59,7 @@ export class MapEditor {
         <button data-me="import">匯入…</button>
         <button data-me="export">匯出…</button>
         <button data-me="play" class="me-play">試玩這張地圖</button>
-        <button data-me="close">返回遊戲</button>
+        <button data-me="close">返回</button>
       </div>
       <div class="me-body">
         <div class="me-tools">
@@ -64,7 +68,7 @@ export class MapEditor {
           <label class="me-check"><input id="meMirror" type="checkbox" checked> 對稱編輯</label>
           <button data-me="undo" title="Ctrl+Z">復原</button>
           <button data-me="redo" title="Ctrl+Y">重做</button>
-          <p class="dim">滾輪縮放，右鍵或中鍵拖曳移動畫面。</p>
+          <p class="dim me-hint">滾輪縮放，右鍵或中鍵拖曳移動畫面。觸控：單指編輯，雙指移動與縮放。</p>
         </div>
         <div class="me-stage"><canvas id="meCanvas"></canvas></div>
         <div class="me-side">
@@ -213,12 +217,27 @@ export class MapEditor {
     const r = this.canvas.getBoundingClientRect();
     return this.cam.toWorld(e.clientX - r.left, e.clientY - r.top);
   }
+  private pinchOf(): { d: number; mx: number; my: number } | null {
+    const [a, b] = [...this.touches.values()];
+    if (!a || !b) return null;
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
   private bind(): void {
     const c = this.canvas;
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('wheel', (e) => { e.preventDefault(); const r = c.getBoundingClientRect(); this.cam.zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
       c.setPointerCapture(e.pointerId);
+      if (e.pointerType === 'touch') {
+        this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.touches.size >= 2) {
+          // A second finger: stop editing, move the view instead (one stroke may already be painted; Undo takes it back).
+          if (this.drag && this.drag.kind !== 'pan') this.changed(this.drag.kind === 'paint');
+          this.drag = null;
+          this.pinch = this.pinchOf();
+          return;
+        }
+      }
       const w = this.world(e);
       if (e.button === 1 || e.button === 2) {
         if (e.button === 2 && this.tool === 'point') { const i = this.pointAt(w.x, w.y); if (i >= 0) { this.removePoint(i); return; } }
@@ -245,6 +264,20 @@ export class MapEditor {
       }
     });
     c.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) {
+        this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.pinch) {
+          const p = this.pinchOf();
+          if (p) {
+            const r = c.getBoundingClientRect();
+            this.cam.x -= (p.mx - this.pinch.mx) / this.cam.zoom;
+            this.cam.y -= (p.my - this.pinch.my) / this.cam.zoom;
+            if (this.pinch.d > 0 && p.d > 0) this.cam.zoomAt(p.mx - r.left, p.my - r.top, p.d / this.pinch.d);
+            this.pinch = p;
+          }
+          return;
+        }
+      }
       const w = this.world(e);
       this.hover = w;
       const d = this.drag;
@@ -254,10 +287,19 @@ export class MapEditor {
       else if (d.kind === 'point') this.movePoint(d.idx!, w.x, w.y);
       else if (d.kind === 'hq') this.moveHq(d.idx!, w.x, w.y);
     });
-    c.addEventListener('pointerup', () => {
+    const lift = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        this.touches.delete(e.pointerId);
+        if (this.pinch) {
+          if (!this.touches.size) this.pinch = null;
+          return; // the other finger lifting later does not start painting
+        }
+      }
       if (this.drag && this.drag.kind !== 'pan') this.changed(this.drag.kind === 'paint');
       this.drag = null;
-    });
+    };
+    c.addEventListener('pointerup', lift);
+    c.addEventListener('pointercancel', lift);
     c.addEventListener('pointerleave', () => { this.hover = null; });
     window.addEventListener('resize', () => { if (this.isOpen) this.resize(); });
     window.addEventListener('keydown', (e) => {
@@ -288,6 +330,7 @@ export class MapEditor {
       else if (a === 'goto') { const x = Number(b.dataset.x), y = Number(b.dataset.y); this.cam.zoom = Math.max(this.cam.zoom, 14); this.cam.centerOn(x, y); }
       else if (a === 'dlgClose') this.dialog(null);
       else if (a === 'copyOut') { const ta = this.root.querySelector('#meOut') as HTMLTextAreaElement; ta.select(); navigator.clipboard?.writeText(ta.value).then(() => this.toast('已複製地圖'), () => this.toast('已選取，按 Ctrl+C 複製')); }
+      else if (a === 'saveOut') void saveFile(`${this.src.id || 'map'}.json`, formatMap(this.src)).then((m) => m && this.toast(m));
       else if (a === 'doImport') this.doImport();
       else if (a === 'doNew') this.doNew();
     });
@@ -332,7 +375,7 @@ export class MapEditor {
   private exportDialog(): void {
     this.dialog(`<h3>匯出地圖</h3><p class="dim">存成 <code>maps/${esc(this.src.id)}.json</code>；AI 可以直接改這個檔，再用 <code>npm run map:validate</code> 檢查。</p>
       <textarea id="meOut" readonly></textarea>
-      <p><button data-me="copyOut">複製</button> <button data-me="dlgClose">關閉</button></p>`);
+      <p><button data-me="copyOut">複製</button> <button data-me="saveOut">存成檔案</button> <button data-me="dlgClose">關閉</button></p>`);
     (this.root.querySelector('#meOut') as HTMLTextAreaElement).value = formatMap(this.src);
   }
   private importDialog(): void {
