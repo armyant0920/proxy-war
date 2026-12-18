@@ -73,6 +73,8 @@ export const NOTES = {
  * Explicit orders still win: move and attack are never interrupted.
  */
 export const TACTICS = {
+  /** Units choosing their own target shoot the weakest (share of hp) enemy unit in range first. */
+  focusFire: true,
   /** Fighting units (stance defensive or skirmish) fall back to heal at this share of their hp. 0 = never. */
   retreatAt: 0.3,
   /** ...and go back to what they were doing once healed to this share. */

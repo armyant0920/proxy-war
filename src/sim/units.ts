@@ -67,7 +67,7 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
     if (e.hp <= 0 || e.owner === u.owner) continue;
     const d = edgeDistance(u, e);
     if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
-    const group = d <= range ? 0 : 1;
+    const group = d <= range && TACTICS.focusFire ? 0 : 1;
     const share = group === 0 ? hpShare(state, e) : 0;
     if (group < bestGroup || (group === bestGroup && (share < bestShare - 1e-9 || (Math.abs(share - bestShare) <= 1e-9 && d < bestD)))) {
       best = e;
@@ -307,7 +307,7 @@ export function updateUnits(state: GameState): void {
       if (edgeDistance(u, target) <= st.range) {
         u.path = null;
         u.pathGoal = null;
-        if (u.cooldown === 0 && u.order.type !== 'attack') {
+        if (TACTICS.focusFire && u.cooldown === 0 && u.order.type !== 'attack') {
           // Focus fire: about to shoot, switch to a weaker unit in range (or from a building to a unit).
           const w = acquire(state, u, st.range, st.range);
           if (w && w !== target && !('tx' in w) && ('tx' in target || hpShare(state, w) < hpShare(state, target) - 1e-9)) {
