@@ -33,7 +33,7 @@
 - `npm test` — 單元測試
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
 - `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
-- `npm run server -- --p0 human --p1 bot:balanced [--debug] [--map maps/x.json] [--content pack.json]` — 權威伺服器（`http://localhost:8787`），帶一個命令列房間（房號 MAIN）；`--lobby` 只開大廳，房間在網頁「線上…」建立（`docs/protocol.md`「大廳」）
+- `npm run server -- --p0 human --p1 bot:balanced [--debug] [--map maps/x.json] [--content pack.json]` — 權威伺服器（`http://localhost:8787`），帶一個命令列房間（房號 MAIN）；`--lobby` 只開大廳，房間在網頁主選單「線上對戰」建立（`docs/protocol.md`「大廳」）
 - `npm run package:host` — 免安裝主機程式（`dist-host/`）；CI「Host executables」在 Windows、macOS、Linux 打包並試跑
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
@@ -42,7 +42,7 @@
 
 ## 除錯回報
 
-- 使用者回報對局問題時，請他用遊戲上方「重播…」複製重播 JSON 貼給你；存成檔案後用 `npm run replay -- 檔案.json [tick]` 在 Node 重建同一局、列出所有單位狀態。只給種子時，用同種子與相同 bot 組合無頭重現。
+- 使用者回報對局問題時，請他按 F10 打開選單、用「匯出這一局」複製重播 JSON 貼給你；存成檔案後用 `npm run replay -- 檔案.json [tick]` 在 Node 重建同一局、列出所有單位狀態。只給種子時，用同種子與相同 bot 組合無頭重現。
 - 先重現、找到根因，再修；修正要附上在修正前會失敗的回歸測試。
 
 ## 試玩版 artifact

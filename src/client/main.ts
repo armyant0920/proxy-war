@@ -24,7 +24,9 @@ import {
 } from '../sim/index';
 import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
-import { MapEditor } from '../editor/map-editor';
+import { EXAMPLES, MapEditor } from '../editor/map-editor';
+import { gameMenuHtml, loadSettings, mainMenuHtml, saveSettings, settingsHtml, skirmishHtml, type Settings } from './menu';
+import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
 import { AgentPanel, type PanelSection } from './agent-panel';
@@ -86,13 +88,14 @@ document.getElementById('app')!.innerHTML = `
     <div id="replaybar"></div>
     <div id="notes"></div>
     <div id="llmpanel" hidden></div>
-    <div id="overlay"><div class="card"></div></div>
   </div>
   <div id="bottom">
     <canvas id="minimap" width="220" height="151"></canvas>
     <div id="info"></div>
     <div id="commands"></div>
-  </div>`;
+  </div>
+  <div id="mainmenu" hidden></div>
+  <div id="overlay"><div class="card"></div></div>`;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('game');
@@ -110,6 +113,9 @@ const debugBanner = $('debugbanner');
 const replayBar = $('replaybar');
 const notesEl = $('notes');
 const llmPanel = $('llmpanel');
+const mainMenu = $('mainmenu');
+mainMenu.innerHTML = mainMenuHtml(BUILD);
+const mmPanel = $('mmPanel');
 replayBar.innerHTML = `
   <span class="tag">重播中</span>
   <button data-action="pause" id="rbPlay"></button>
@@ -180,6 +186,7 @@ class App {
       () => this.state.content,
       () => this.customMap,
       (content) => {
+        this.exitMenu();
         this.start((Math.random() * 1e9) | 0, content, this.customMap);
         this.paused = false;
         this.toast(`試玩內容：${content.name}`);
@@ -196,6 +203,7 @@ class App {
     this.editor ??= new MapEditor(
       () => this.state.content,
       (map) => {
+        this.exitMenu();
         this.start((Math.random() * 1e9) | 0, this.customContent, map);
         this.paused = false;
         this.toast(`試玩地圖：${map.file?.name ?? ''}`);
@@ -207,6 +215,198 @@ class App {
     this.paused = true;
     const src = this.customMap?.file?.source as MapSource | undefined;
     this.editor.open(src);
+  }
+
+  // ---- main menu (title screen) and the in-game menu (F10) ----
+  /** On the title screen: a bot-vs-bot match plays behind it, the HUD is hidden. */
+  inMenu = false;
+  settings: Settings = loadSettings();
+  gameMenuOpen = false;
+  private pausedBeforeMenu = false;
+  private demoT = 0;
+  private demoOverAt = 0;
+  /** The main menu's 開始遊戲 choices, kept between visits. */
+  private skirmish = { side: 0, opponent: 'balanced', map: 'random', seed: '', content: 'default' };
+
+  /** Back to the title screen from wherever we are (a match, a room, a replay, an LLM match). */
+  enterMenu(): void {
+    this.closeGameMenu(false);
+    this.leaveLlmMatch(false);
+    this.leaveCoop();
+    if (this.online) {
+      this.online = null;
+      this.remote?.close();
+      this.remote = null;
+    }
+    this.playback = null;
+    overlay.classList.remove('show');
+    this.helpShown = false;
+    this.inMenu = true;
+    document.body.classList.add('in-menu');
+    mainMenu.hidden = false;
+    mmPanel.hidden = true;
+    this.startDemo();
+  }
+
+  /** Leave the title screen (a match is about to start). */
+  exitMenu(): void {
+    if (!this.inMenu) return;
+    this.inMenu = false;
+    document.body.classList.remove('in-menu');
+    mainMenu.hidden = true;
+    this.spectate = false;
+    this.revealAll = false;
+    this.speed = 1;
+    this.paused = false;
+    this.renderer.resize();
+  }
+
+  /** The battle behind the title screen: both sides scripted bots, the camera drifting over it. */
+  private startDemo(): void {
+    this.spectate = true;
+    this.opponent = 'balanced';
+    this.revealAll = true;
+    this.paused = false;
+    this.speed = 1.5;
+    this.demoOverAt = 0;
+    this.start((Math.random() * 1e9) | 0, this.customContent, this.customMap);
+    // Skip the opening so the title screen shows armies, not workers walking out.
+    const until = this.state.tick + 100 * TICK_RATE;
+    while (this.state.tick < until && !this.state.over) step(this.state, this.botCommands());
+    this.obs = this.observe();
+    this.prev = null;
+    this.demoFocus = null;
+    this.demoLook = 0;
+    this.renderer.resize();
+  }
+
+  private demoFocus: { x: number; y: number } | null = null;
+  private demoLook = 0;
+  /** Demo camera: drift toward where the fighting is (or the armies' middle), a little sway on top. */
+  private demoCamera(dt: number): void {
+    this.demoT += dt / 1000;
+    this.demoLook -= dt;
+    const m = this.obs.map;
+    if (this.demoLook <= 0 || !this.demoFocus) {
+      this.demoLook = 2500;
+      const units = this.obs.units;
+      let sx = 0, sy = 0, n = 0;
+      for (const a of units) {
+        if (units.some((b) => b.owner !== a.owner && (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) < 64)) {
+          sx += a.x; sy += a.y; n++;
+        }
+      }
+      if (!n) for (const a of units) { sx += a.x; sy += a.y; n++; }
+      const target = n ? { x: sx / n, y: sy / n } : { x: m.width / 2, y: m.height / 2 };
+      if (!this.demoFocus) this.camera.centerOn(target.x, target.y);
+      this.demoFocus = target;
+    }
+    const t = this.demoT;
+    const f = this.demoFocus;
+    const cx = this.camera.x + this.camera.viewW / this.camera.zoom / 2;
+    const cy = this.camera.y + this.camera.viewH / this.camera.zoom / 2;
+    const k = Math.min(1, dt / 2500);
+    this.camera.zoom = 24;
+    // Sit right of centre: the menu covers the left side of the screen.
+    const offX = (this.camera.viewW * 0.14) / this.camera.zoom;
+    const tx = f.x - offX + Math.sin(t * 0.21) * 3;
+    const ty = f.y + Math.sin(t * 0.17 + 1) * 2;
+    this.camera.centerOn(cx + (tx - cx) * k, cy + (ty - cy) * k);
+  }
+
+  showMenuPanel(kind: 'skirmish' | 'settings'): void {
+    mmPanel.hidden = false;
+    if (kind === 'settings') {
+      mmPanel.innerHTML = settingsHtml(this.settings);
+      return;
+    }
+    const k = this.skirmish;
+    const maps = [{ value: 'random', name: '隨機產生（種子）' }];
+    if (this.customMap?.file) maps.push({ value: 'custom', name: `自訂：${this.customMap.file.name}` });
+    EXAMPLES.forEach((m, i) => maps.push({ value: `ex:${i}`, name: `範例：${m.name}` }));
+    const contents = [{ value: 'default', name: '預設內容' }];
+    if (this.customContent) contents.push({ value: 'custom', name: `自訂：${this.customContent.source.id === 'default' ? '已修改的預設內容' : this.customContent.name}` });
+    mmPanel.innerHTML = skirmishHtml({
+      side: k.side,
+      opponent: k.opponent,
+      opponents: OPPONENTS.map((o) => ({ value: String(o), name: opponentName(o) })),
+      maps,
+      map: maps.some((m) => m.value === k.map) ? k.map : 'random',
+      seed: k.seed,
+      contents,
+      content: contents.some((c) => c.value === k.content) ? k.content : 'default',
+      sideNames: [PLAYER_NAMES[0]!, PLAYER_NAMES[1]!],
+      sideColors: [playerColor(0), playerColor(1)],
+    });
+  }
+
+  /** 開始遊戲 → 開始. */
+  private startSkirmish(): void {
+    const q = <T extends HTMLElement>(id: string) => mmPanel.querySelector('#' + id) as T;
+    const k = this.skirmish;
+    k.side = Number((mmPanel.querySelector('input[name=skSide]:checked') as HTMLInputElement | null)?.value ?? 0);
+    k.opponent = q<HTMLSelectElement>('skOpp').value;
+    k.map = q<HTMLSelectElement>('skMap').value;
+    k.seed = q<HTMLInputElement>('skSeed')?.value.trim() ?? '';
+    k.content = q<HTMLSelectElement>('skContent').value;
+    let map: GameMap | undefined;
+    if (k.map === 'custom') map = this.customMap;
+    else if (k.map.startsWith('ex:')) map = mapFromSource(EXAMPLES[Number(k.map.slice(3))]!);
+    const content = k.content === 'custom' ? this.customContent : undefined;
+    const seedNum = Number(k.seed);
+    const seed = k.map === 'random' && k.seed && Number.isInteger(seedNum) && seedNum > 0 ? seedNum : (Math.random() * 1e9) | 0;
+    this.exitMenu();
+    this.opponent = (OPPONENTS.find((o) => String(o) === k.opponent) ?? 'balanced') as Opponent;
+    // Keep the user's custom content/map available for next time even when this match uses the defaults.
+    const keepContent = this.customContent;
+    const keepMap = this.customMap;
+    this.start(seed, content, map);
+    if (!content) this.customContent = keepContent;
+    if (!map) this.customMap = keepMap;
+    if (k.side !== this.pid) {
+      this.pid = k.side;
+      this.rebuildBots();
+      this.obs = this.observe();
+      this.centerOnHq();
+    }
+  }
+
+  openGameMenu(): void {
+    if (this.inMenu) return;
+    this.gameMenuOpen = true;
+    if (!this.remote && !this.paused) {
+      this.pausedBeforeMenu = false;
+      this.paused = true;
+    } else this.pausedBeforeMenu = this.paused;
+    this.renderGameMenu();
+    overlay.classList.add('show');
+  }
+
+  renderGameMenu(): void {
+    const local = !this.remote && !this.playback;
+    const leave = this.online ? '離開房間' : this.llm ? '結束 LLM 對戰' : this.coop?.ownRoom ? '收回 AI 分隊，結束這一局' : this.playback ? '離開重播' : '結束這一局';
+    overlayCard.dataset.kind = 'gamemenu';
+    overlayCard.innerHTML = gameMenuHtml({
+      local,
+      canRestart: !this.pvp && !(this.remote?.spectator && this.online),
+      playback: !!this.playback,
+      opponentName: opponentName(this.opponent),
+      spectate: this.spectate,
+      reveal: !this.remote || this.remote.debug ? (this.remote ? this.remote.reveal : this.revealAll) : null,
+      canSwitch: local,
+      seed: this.seed,
+      frameMs: this.renderer.frameMs,
+      leaveLabel: leave,
+      paused: this.paused,
+    });
+  }
+
+  closeGameMenu(resume = true): void {
+    if (!this.gameMenuOpen) return;
+    this.gameMenuOpen = false;
+    overlay.classList.remove('show');
+    delete overlayCard.dataset.kind;
+    if (resume && !this.remote) this.paused = this.pausedBeforeMenu;
   }
 
   start(seed: number, content?: Content, map?: GameMap): void {
@@ -229,6 +429,7 @@ class App {
     this.renderer.resize();
     this.centerOnHq();
     overlay.classList.remove('show');
+    this.gameMenuOpen = false;
     const url = new URL(location.href);
     url.searchParams.set('seed', String(seed));
     try {
@@ -281,10 +482,12 @@ class App {
 
   /** Join a room on a server as a player (or watch it from one side). */
   joinRoom(base: string, code: string, role: 'human' | 'spectator' = 'human', seat?: number): void {
+    this.exitMenu();
     this.leaveLlmMatch(false);
     this.leaveCoop();
     if (this.remote) this.remote.close();
     overlay.classList.remove('show');
+    this.gameMenuOpen = false;
     this.online = { base, code };
     try { localStorage.setItem('pw-host', base); } catch { /* no storage */ }
     this.goRemote(wsUrl(base, code), role, seat);
@@ -292,11 +495,8 @@ class App {
 
   leaveOnline(): void {
     if (!this.online) return;
-    this.online = null;
-    this.remote?.close();
-    this.remote = null;
-    this.start((Math.random() * 1e9) | 0, this.customContent, this.customMap);
-    this.toast('已離開房間，回到單機');
+    this.enterMenu();
+    this.toast('已離開房間');
   }
 
   openOnlineDialog(base?: string, info?: ServerInfo): void {
@@ -373,7 +573,7 @@ class App {
       });
       const where = this.lobbyInfo?.addresses?.[0] ?? this.lobbyBase.replace(/^https?:\/\//, '');
       this.joinRoom(this.lobbyBase, r.code, mine >= 0 ? 'human' : 'spectator', mine >= 0 ? mine : 0);
-      this.toast(`房間 ${r.code} 已建立：朋友在「線上…」輸入 ${where}，加入 ${r.code}`, 8000);
+      this.toast(`房間 ${r.code} 已建立：朋友在主選單「線上對戰」輸入 ${where}，加入 ${r.code}`, 8000);
     } catch (e) {
       this.lobbyNote = esc(e instanceof OnlineError ? `建立失敗：${e.message}${e.details.length ? `（${e.details.slice(0, 3).join('；')}）` : ''}` : (e as Error).message);
       this.openOnlineDialog();
@@ -389,11 +589,8 @@ class App {
       onReplay: (r) => this.showExport(r),
       onError: (reason, detail) => {
         if (reason === 'NO_ROOM' && this.online) {
-          this.online = null;
-          this.remote?.close();
-          this.remote = null;
-          this.start((Math.random() * 1e9) | 0, this.customContent, this.customMap);
-          this.toast('找不到這個房間（可能已經關閉），回到單機', 5000);
+          this.enterMenu();
+          this.toast('找不到這個房間（可能已經關閉）', 5000);
           return;
         }
         this.toast(reason === 'NO_SEAT' ? '這個座位已經有人，或房間沒有空的人類座位' : `伺服器：${reason} ${detail ?? ''}`);
@@ -418,6 +615,7 @@ class App {
 
   /** Red is always an LLM; blue is you, a scripted bot, or a second LLM (`blue`). */
   startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig, doctrine: { red?: string; blue?: string } = {}): void {
+    this.exitMenu();
     this.leaveLlmMatch(false);
     this.leaveCoop();
     const style = this.opponent === 'rush' ? 'rush' : 'balanced';
@@ -449,7 +647,7 @@ class App {
     this.remote?.close();
     this.remote = null;
     this.agentPanel.hide();
-    if (restart) this.start(this.seed, this.customContent, this.customMap);
+    if (restart) this.enterMenu();
   }
 
   /** The AI panel: whole-side LLMs of an LLM match, then the player's delegated detachments. */
@@ -553,7 +751,7 @@ class App {
     if (this.obs.detachments.some((d) => d.name === name)) return this.toast('已經有同名的分隊');
     if (!kind) return this.toast('請選執行者');
     const cfg = kind === 'llm' ? (this.llmCfg ?? cfgFromSaved()) : null;
-    if (kind === 'llm' && !cfg) return this.toast('先按「LLM 設定…」填好端點');
+    if (kind === 'llm' && !cfg) return this.toast('先到「設定」→「LLM 連線」填好端點');
     const ids = this.pendingDelegate;
     this.pendingDelegate = [];
     overlay.classList.remove('show');
@@ -633,7 +831,7 @@ class App {
       <table class="llm-form">
         <tr><td>供應商</td><td><select id="llmProv"><option value="anthropic">Anthropic API</option><option value="openai">OpenAI 相容（Ollama、LM Studio、OpenAI…）</option></select></td></tr>
         <tr><td>網址</td><td><input id="llmUrl" size="38"></td></tr>
-        <tr><td>模型</td><td><input id="llmModel" size="38" list="llmModelList" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><datalist id="llmModelList"></datalist><div id="llmModelInfo" class="dim"></div></td></tr>
+        <tr><td>模型</td><td><input id="llmModel" size="38" placeholder="例如 claude-sonnet-5-5、qwen2.5:14b"> <button data-action="llmModels" title="向端點查詢可用的模型 id（填好網址和 key 後按）">取得清單</button><div id="llmModelInfo" class="dim"></div></td></tr>
         <tr><td>API key</td><td><input id="llmKey" type="password" size="38" placeholder="本機 LLM 通常不用"> <label><input id="llmRemember" type="checkbox"> 記在這個瀏覽器</label></td></tr>
         <tr><td>藍軍</td><td><label><input type="radio" name="llmVs" value="human" checked> 你自己</label> <label><input type="radio" name="llmVs" value="bot"> 腳本 bot</label> <label><input type="radio" name="llmVs" value="llm"> 另一個 LLM（同一個端點）</label><span class="dim">　紅軍一律是 LLM</span></td></tr>
         <tr id="llmBlueRow"><td>藍軍模型</td><td><input id="llmBlueModel" size="38" list="llmModelList" placeholder="留空 = 和紅軍同一個模型"></td></tr>
@@ -692,8 +890,11 @@ class App {
     info.textContent = '查詢中…';
     try {
       const ids = await listModels(cfg);
-      q<HTMLDataListElement>('llmModelList').innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join('');
-      info.textContent = ids.length ? `可用（點輸入框可選）：${ids.join('、')}` : '端點回報沒有可用的模型。';
+      // A real drop-down: an <input list> only offers entries matching what is already typed, so a filled-in model hid the others.
+      const cur = q<HTMLInputElement>('llmModel').value.trim();
+      info.innerHTML = ids.length
+        ? `<select id="llmModelPick"><option value="">從 ${ids.length} 個可用模型選一個…</option>${ids.map((id) => `<option value="${esc(id)}"${id === cur ? ' selected' : ''}>${esc(id)}</option>`).join('')}</select>`
+        : '端點回報沒有可用的模型。';
     } catch (e) {
       info.textContent = (e as Error).message + (e instanceof LlmError && e.hint ? ` ${e.hint}` : '');
     }
@@ -843,7 +1044,8 @@ class App {
       if (steps === 12) this.acc = 0;
     }
     this.pruneSelection();
-    this.edgeScroll(dt);
+    if (this.inMenu) this.demoCamera(dt);
+    else this.edgeScroll(dt);
     this.camera.clamp(this.obs.map.width, this.obs.map.height);
     this.renderer.render({
       obs: this.obs,
@@ -863,12 +1065,16 @@ class App {
       this.renderLlmPanel();
     }
     const over = this.remote ? !!this.remote.over : this.state.over;
-    if (over && !overlay.classList.contains('show')) this.showGameOver();
+    if (this.inMenu) {
+      // The demo battle ended: a new one after a short pause.
+      if (over && !this.demoOverAt) this.demoOverAt = now;
+      if (this.demoOverAt && now - this.demoOverAt > 3000) this.startDemo();
+    } else if (over && !overlay.classList.contains('show')) this.showGameOver();
     requestAnimationFrame(this.frame);
   };
 
   edgeScroll(dt: number): void {
-    const speed = (dt / 1000) * 900 / this.camera.zoom;
+    const speed = ((dt / 1000) * 900 * this.settings.scrollSpeed) / this.camera.zoom;
     let dx = 0;
     let dy = 0;
     if (this.keys.has('ArrowLeft')) dx -= 1;
@@ -881,14 +1087,14 @@ class App {
       // mouse up or down lands on them; scroll there as at the left and right edges.
       const m = 6;
       const w = this.mouse;
-      if (w.inWindow) {
+      if (w.inWindow && this.settings.edgeScroll) {
         if (w.wx < m) dx -= 1;
         if (w.wx > window.innerWidth - m) dx += 1;
         if (w.wy < m) dy -= 1;
         if (w.wy > window.innerHeight - m) dy += 1;
       }
       // Also a band along the map's own border.
-      if (this.mouse.inside) {
+      if (this.mouse.inside && this.settings.edgeScroll) {
         const b = 10;
         if (this.mouse.x < b) dx -= 1;
         if (this.mouse.x > this.camera.viewW - b) dx += 1;
@@ -1080,6 +1286,28 @@ class App {
       return;
     }
     const k = e.key;
+    if (this.inMenu) {
+      // Title screen: only Esc (close the open dialog or panel).
+      if (k === 'Escape') {
+        if (overlay.classList.contains('show')) this.closeDialog();
+        else mmPanel.hidden = true;
+      }
+      return;
+    }
+    if (k === 'F10') {
+      e.preventDefault();
+      if (this.gameMenuOpen) this.closeGameMenu();
+      else this.openGameMenu();
+      return;
+    }
+    if (this.gameMenuOpen) {
+      // A dialog opened from the menu goes back to the menu; the menu itself closes.
+      if (k === 'Escape') {
+        if (overlayCard.querySelector('.gm')) this.closeGameMenu();
+        else this.closeDialog();
+      }
+      return;
+    }
     if (k.startsWith('Arrow')) {
       this.keys.add(k);
       e.preventDefault();
@@ -1107,7 +1335,8 @@ class App {
     switch (lower) {
       case 'escape':
         if (this.mode.kind !== 'normal') this.setMode({ kind: 'normal' });
-        else this.selection.clear();
+        else if (this.selection.size) this.selection.clear();
+        else if (!overlay.classList.contains('show')) this.openGameMenu();
         break;
       case 'a':
         if (this.selectedUnits().length) this.setMode({ kind: 'attackMove' });
@@ -1230,13 +1459,18 @@ class App {
   }
 
   toggleHelp(): void {
-    this.helpShown = !this.helpShown;
-    if (this.helpShown) {
-      overlayCard.innerHTML = HELP_HTML + '<p><button data-action="closeHelp">關閉（Esc）</button></p>';
-      overlay.classList.add('show');
-    } else {
-      overlay.classList.remove('show');
-    }
+    if (this.helpShown) return this.closeDialog();
+    this.helpShown = true;
+    overlayCard.innerHTML = HELP_HTML + `<p><button data-action="closeHelp">${this.gameMenuOpen ? '返回選單' : '關閉'}（Esc）</button></p>`;
+    overlay.classList.add('show');
+  }
+
+  /** Close a dialog: back to the in-game menu if it was opened from there, otherwise to the game (or title screen). */
+  closeDialog(): void {
+    this.helpShown = false;
+    this.pendingDelegate = [];
+    if (this.gameMenuOpen) this.renderGameMenu();
+    else overlay.classList.remove('show');
   }
 
   copy(text: string, done: string): void {
@@ -1253,13 +1487,15 @@ class App {
   }
 
   showReplay(): void {
-    if (!this.paused) this.togglePause();
-    const json = this.replayJson();
-    overlayCard.innerHTML = `<h3>匯出這一局</h3>
+    const exportPart = this.inMenu
+      ? ''
+      : `<h3>匯出這一局</h3>
       <p class="dim">種子 ${this.seed}・遊戲時間 ${fmtTime(this.state.tick)}・${this.log.length} 個指令・版本 ${BUILD}<br>
       內容是種子＋這一局到目前為止的所有指令。遇到問題時複製貼給 Claude，就能精確重建到這一刻。</p>
-      <textarea id="replayOut" readonly rows="4" style="width:100%">${escapeHtml(json)}</textarea>
-      <p><button data-action="copyReplay">複製這一局</button> <button data-action="copySeed">只複製種子</button></p>
+      <textarea id="replayOut" readonly rows="4" style="width:100%">${escapeHtml(this.replayJson())}</textarea>
+      <p><button data-action="copyReplay">複製這一局</button> <button data-action="copySeed">只複製種子</button></p>`;
+    if (!this.inMenu && !this.paused) this.togglePause();
+    overlayCard.innerHTML = `${exportPart}
       <h3>觀看重播</h3>
       <p class="dim">貼上之前複製的對局，從頭播放（可暫停、加速、拖曳時間軸），或直接跳到記錄的最後一刻。
       看完可以「接手繼續玩」。</p>
@@ -1278,6 +1514,7 @@ class App {
       this.toast(e instanceof Error ? e.message : '重播格式錯誤');
       return;
     }
+    this.exitMenu();
     if (!replayCompatible(file)) {
       this.toast(`這個重播是 ${file.build ?? '舊'} 版錄的，規則已經改了（目前 ${BUILD}），無法正確重現`);
       return;
@@ -1289,6 +1526,7 @@ class App {
     this.spectate = file.spectate ?? false;
     if (file.opponent !== undefined) this.opponent = (file.opponent as Opponent) ?? null;
     this.helpShown = false;
+    this.gameMenuOpen = false;
     overlay.classList.remove('show');
     rbSlider.max = String(file.tick);
     if (toEnd) this.seek(file.tick);
@@ -1391,7 +1629,7 @@ class App {
         const st = r.seats[i];
         return !st ? '?' : st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : i === this.pid && !r.spectator ? '你' : '人類';
       };
-      return `<span class="dim" title="房號，朋友在「線上…」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b>${r.spectator ? '・觀戰' : ''}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
+      return `<span class="dim" title="房號，朋友在主選單「線上對戰」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b>${r.spectator ? '・觀戰' : ''}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
     }
     if (this.coop?.ownRoom) return `<span class="dim" title=""委派後，這場單機遊戲改在頁面內的房間裡跑，AI 分隊和你一起透過閘道下令">單機・AI 分隊 ${this.coop.delegates.length} 個</span>`;
     const where = this.llm ? '本機' : '線上';
@@ -1433,7 +1671,7 @@ class App {
     overlayCard.innerHTML = `<h2>${win ? '勝利' : '戰敗'}</h2>
       <p>${winner === null ? '平手' : `${PLAYER_NAMES[winner]}摧毀了敵方主堡。`}</p>
       <p class="dim">遊戲時間 ${fmtTime(tick)}　種子 ${this.seed}</p>
-      <p><button data-action="restart">同一張地圖再來一場</button> <button data-action="newMap">換新地圖</button></p>`;
+      <p>${this.pvp ? '' : '<button data-action="restart">同一張地圖再來一場</button> <button data-action="newMap">換新地圖</button> '}<button data-action="replay">匯出這一局</button> <button data-action="toMenu">回主選單</button></p>`;
     overlay.classList.add('show');
   }
 
@@ -1467,25 +1705,13 @@ class App {
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
       ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${unitDef(this.obs, o.hero.id).name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
       <span class="stat" title="有收入的據點（已蓋好據點建築）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（${n} 個還沒有收入）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
+    // In a match the top bar keeps what the battle needs; the rest is behind 選單 (F10).
     const controls = `
-      ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
-      ${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}`}
-      ${this.remote ? this.onlineLabel() : `
-      <button data-action="opponent" title="敵方由誰操控">對手：${opponentName(this.opponent)}</button>
-      <button data-action="spectate" class="${this.spectate ? 'on' : ''}" title="我方也交給 bot，觀看 bot 對戰">觀戰</button>`}
-      <span class="dim">除錯：</span>
-      <span class="dim" title="平均每一幀的繪圖時間">繪圖 ${Math.max(1, Math.round(this.renderer.frameMs))} ms</span>
-      ${!this.remote || this.remote.debug ? `<button data-action="reveal" class="${(this.remote ? this.remote.reveal : this.revealAll) ? 'on' : ''}">全圖</button>` : ''}
-      ${this.remote ? '' : '<button data-action="switch">切換操控方</button>'}
+      ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}" title="P">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
+      <span class="speeds">${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</span>`}
+      ${this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : ''}
       <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
-      <button data-action="copySeed" title="複製地圖種子">種子 ${this.seed} ⧉</button>
-      <button data-action="replay" title="匯出這一局給 Claude、或觀看重播">匯出／重播…</button>
-      ${this.online ? '<button data-action="onlineLeave" title="離開這個房間，回到單機">離開房間</button>' : `<button data-action="newMap">新地圖</button>`}
-      ${this.remote ? '' : '<button data-action="online" title="連到朋友或自己開的主機，建立或加入房間">線上…</button>'}
-      ${this.remote ? '' : '<button data-action="mapEditor" title="畫地形、放據點、對稱編輯，做好直接試玩">地圖編輯器</button>'}
-      ${this.remote ? '' : `<button data-action="contentEditor" title="改單位、建築、英雄、技能、天賦與經濟；可以用 bot 對戰比較改動的影響"${this.customContent ? ' class="on"' : ''}>內容編輯器${this.customContent ? `：${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}` : ''}</button>`}
-      ${this.remote ? '' : '<button data-action="llm" title="讓 LLM 當紅軍：Anthropic API 或本機 LLM">LLM 對戰…</button>'}
-      <button data-action="help">說明 (H)</button>`;
+      <button data-action="gameMenu" class="menu-btn" title="F10，或沒有選取東西時按 Esc">選單</button>`;
     if (stats !== this.hudParts.stats) {
       this.hudParts.stats = stats;
       statsEl.innerHTML = stats;
@@ -1626,6 +1852,55 @@ class App {
   onHudAction(el: HTMLElement): void {
     const a = el.dataset.action;
     switch (a) {
+      // ---- title screen ----
+      case 'mmPlay':
+        this.showMenuPanel('skirmish');
+        return;
+      case 'mmSettings':
+        this.showMenuPanel('settings');
+        return;
+      case 'mmBack':
+        if (this.inMenu) mmPanel.hidden = true;
+        else this.renderGameMenu();
+        return;
+      case 'skStart':
+        this.startSkirmish();
+        return;
+      case 'mmOnline':
+        this.openOnlineDialog();
+        if (this.lobbyBase && !this.lobbyInfo) void this.onlineConnect();
+        return;
+      case 'mmLlm':
+        this.openLlmDialog();
+        return;
+      case 'mmReplay':
+        this.showReplay();
+        return;
+      case 'mmMapEditor':
+        this.openEditor();
+        return;
+      case 'mmContentEditor':
+        this.openContentEditor();
+        return;
+      case 'mmHelp':
+        this.toggleHelp();
+        return;
+      // ---- in-game menu ----
+      case 'gameMenu':
+        if (this.gameMenuOpen) this.closeGameMenu();
+        else this.openGameMenu();
+        return;
+      case 'gmClose':
+        this.closeGameMenu();
+        return;
+      case 'toMenu':
+        this.enterMenu();
+        return;
+      case 'settingsInGame':
+        overlayCard.innerHTML = settingsHtml(this.settings);
+        return;
+    }
+    switch (a) {
       case 'pause':
         this.togglePause();
         break;
@@ -1641,18 +1916,21 @@ class App {
         this.revealAll = !this.revealAll;
         this.obs = this.observe();
         this.prev = null;
+        if (this.gameMenuOpen) this.renderGameMenu();
         break;
       case 'opponent': {
         const i = OPPONENTS.indexOf(this.opponent);
         this.opponent = OPPONENTS[(i + 1) % OPPONENTS.length]!;
         this.rebuildBots();
         this.toast(`對手：${opponentName(this.opponent)}`);
+        if (this.gameMenuOpen) this.renderGameMenu();
         break;
       }
       case 'spectate':
         this.spectate = !this.spectate;
         this.rebuildBots();
         this.toast(this.spectate ? '觀戰：雙方都由 bot 操控' : '觀戰結束：你重新操控' + PLAYER_NAMES[this.pid]);
+        if (this.gameMenuOpen) this.renderGameMenu();
         break;
       case 'switch':
         this.pid = (this.pid + 1) % this.state.players.length;
@@ -1663,6 +1941,7 @@ class App {
         this.prev = null;
         this.centerOnHq();
         this.toast(`現在操控：${PLAYER_NAMES[this.pid]}`);
+        if (this.gameMenuOpen) this.renderGameMenu();
         break;
       case 'llm':
         this.openLlmDialog();
@@ -1690,7 +1969,7 @@ class App {
       case 'llmSave':
         if (this.readLlmDialog()) {
           if (this.pendingDelegate.length) this.openDelegateDialog();
-          else { overlay.classList.remove('show'); this.toast('已儲存 LLM 設定'); }
+          else { this.closeDialog(); this.toast('已儲存 LLM 設定'); }
         }
         break;
       case 'llmSetup':
@@ -1727,7 +2006,9 @@ class App {
           this.start((Math.random() * 1e9) | 0, this.customContent);
         } else if (this.remote) this.remote.control('restart');
         else this.start((Math.random() * 1e9) | 0, this.customContent);
+        this.closeGameMenu(false);
         overlay.classList.remove('show');
+        this.paused = false;
         break;
       case 'restart':
         if (this.coop?.ownRoom) {
@@ -1735,7 +2016,9 @@ class App {
           this.start(this.seed, this.customContent, this.customMap);
         } else if (this.remote) this.remote.control('restart', this.seed);
         else this.start(this.seed, this.customContent, this.customMap);
+        this.closeGameMenu(false);
         overlay.classList.remove('show');
+        this.paused = false;
         break;
       case 'notes':
         this.showNotes = !this.showNotes;
@@ -1764,13 +2047,11 @@ class App {
         this.takeOver();
         break;
       case 'exitPlayback':
-        this.start(this.seed, this.customContent, this.customMap);
+        this.enterMenu();
         this.toast('已離開重播');
         break;
       case 'closeOverlay':
-        overlay.classList.remove('show');
-        this.helpShown = false;
-        this.pendingDelegate = [];
+        this.closeDialog();
         break;
       case 'help':
       case 'closeHelp':
@@ -1858,7 +2139,7 @@ rbSlider.addEventListener('change', () => {
   app.seeking = false;
   app.seek(Number(rbSlider.value));
 });
-for (const el of [topbar, commands, overlay, replayBar, llmPanel]) {
+for (const el of [topbar, commands, overlay, replayBar, llmPanel, mainMenu]) {
   el.addEventListener('mousedown', (e) => {
     const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {
@@ -1899,6 +2180,30 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', () => (minimapDrag = false));
 minimap.addEventListener('contextmenu', (e) => e.preventDefault());
 
+// Settings (title screen panel or in-game menu) and the skirmish map choice apply as they change.
+for (const root of [mainMenu, overlay]) {
+  root.addEventListener('input', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.id === 'llmModelPick') {
+      const input = root.querySelector('#llmModel') as HTMLInputElement | null;
+      if (input && t.value) input.value = t.value;
+      return;
+    }
+    if (t.id === 'stEdge') app.settings.edgeScroll = t.checked;
+    else if (t.id === 'stSpeed') {
+      app.settings.scrollSpeed = Number(t.value);
+      const v = root.querySelector('#stSpeedV');
+      if (v) v.textContent = `${Number(t.value).toFixed(1)}×`;
+    } else if (t.id === 'skMap') {
+      const row = root.querySelector('#skSeedRow') as HTMLElement | null;
+      if (row) row.hidden = t.value !== 'random';
+      return;
+    } else return;
+    saveSettings(app.settings);
+  });
+}
+
+app.enterMenu();
 requestAnimationFrame(app.frame);
 // Served by a proxy-war server: join its command-line room (classic `npm run server`), the room in
 // ?room=CODE, or show its lobby. Opened from disk: ?room needs a host, so only the lobby button.

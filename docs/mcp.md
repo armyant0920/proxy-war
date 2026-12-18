@@ -11,7 +11,6 @@ Claude 桌面版 ──stdio(MCP)──► proxy-war-mcp.mjs ──WebSocket─�
 ```bash
 git clone https://github.com/armyant0920/proxy-war.git
 cd proxy-war
-git checkout m3-mcp
 npm install
 npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules）
 ```
@@ -102,7 +101,7 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 
 ## 在瀏覽器裡讓 LLM 下場（v0.15）
 
-不裝 Node、不開伺服器也能讓 LLM 當紅軍：遊戲上方「LLM 對戰…」。
+不裝 Node、不開伺服器也能讓 LLM 當紅軍：主選單「LLM 對戰」。
 
 - 頁面裡直接跑一個和伺服器相同的對局（`Room`），LLM 透過**同一套 MCP 工具**（記憶體內的 MCP 用戶端）下令，所以預算、決策窗口、思考紀錄都和 Claude 桌面版一樣。
 - 支援 Anthropic API，以及 OpenAI 相容的端點（Ollama、LM Studio、vLLM、OpenAI…）。請求從瀏覽器直接送出，API key 只存在這台電腦（勾選才記住）。
