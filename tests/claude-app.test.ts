@@ -69,6 +69,31 @@ describe('Claude on the subscription (artifact runtime)', () => {
     expect(cmd.log.some((e) => e.kind === 'say' && e.text === 'plan 0')).toBe(true);
   }, 30_000);
 
+  it('real time: the game does not pause; turns come about every `every` game seconds', async () => {
+    fakeRuntime(async () => 'plan');
+    const room = new Room({ seats: [{ kind: 'bot', style: 'balanced' }, { kind: 'agent' }], seed: 5, tickMs: 5 });
+    const cmd = new Commander({ provider: 'claude', baseUrl: '', model: 'default', apiKey: '' }, memoryConnector(room, 'x'), 1, () => {}, { every: 12 });
+    void cmd.run();
+    const t0 = Date.now();
+    const starts: number[] = [];
+    let last = 0;
+    while (cmd.turns < 3 && Date.now() - t0 < 20_000 && cmd.status !== 'error') {
+      if (cmd.turns !== last) {
+        last = cmd.turns;
+        starts.push(room.state.tick);
+      }
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    cmd.stop();
+    room.stop();
+    expect(cmd.status).not.toBe('error');
+    expect(cmd.turns).toBeGreaterThanOrEqual(3);
+    // No decision windows; quiet early game, so each wait runs its full 12 s (240 ticks), never the default 10 s.
+    expect(room.summary().window).toBe(0);
+    expect(starts.length).toBeGreaterThanOrEqual(2);
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(12 * 20 - 20);
+  }, 30_000);
+
   it('a refused tool call goes back to Claude as an error and the turn goes on', async () => {
     let seen = '';
     fakeRuntime(async (_i, tools) => {
