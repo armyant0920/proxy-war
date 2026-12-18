@@ -25,6 +25,7 @@ import {
 import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
+import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { gameMenuHtml, loadSettings, mainMenuHtml, saveSettings, settingsHtml, skirmishHtml, type Settings } from './menu';
 import { mapFromSource } from '../maps/format';
@@ -168,6 +169,10 @@ class App {
   /** Shift was held on the last HUD click (queue several at once). */
   shiftClick = false;
   drag: { x0: number; y0: number; x1: number; y1: number; button: number } | null = null;
+  /** Played with a touch screen (set on the first touch): touch buttons shown, no edge scrolling. */
+  touch = false;
+  /** Build mode on touch: the first tap puts the ghost there, a second tap on it builds. */
+  private touchGhostAt: { x: number; y: number } | null = null;
   pan: { x: number; y: number; cx: number; cy: number } | null = null;
   keys = new Set<string>();
   lastClick = { t: 0, id: -1 };
@@ -1108,14 +1113,14 @@ class App {
       // mouse up or down lands on them; scroll there as at the left and right edges.
       const m = 6;
       const w = this.mouse;
-      if (w.inWindow && this.settings.edgeScroll) {
+      if (w.inWindow && this.settings.edgeScroll && !this.touch) {
         if (w.wx < m) dx -= 1;
         if (w.wx > window.innerWidth - m) dx += 1;
         if (w.wy < m) dy -= 1;
         if (w.wy > window.innerHeight - m) dy += 1;
       }
       // Also a band along the map's own border.
-      if (this.mouse.inside && this.settings.edgeScroll) {
+      if (this.mouse.inside && this.settings.edgeScroll && !this.touch) {
         const b = 10;
         if (this.mouse.x < b) dx -= 1;
         if (this.mouse.x > this.camera.viewW - b) dx += 1;
@@ -1301,6 +1306,65 @@ class App {
     }
   }
 
+  private fakeMouse(sx: number, sy: number): MouseEvent {
+    const r = canvas.getBoundingClientRect();
+    return { button: 0, clientX: sx + r.left, clientY: sy + r.top, shiftKey: false, preventDefault() {} } as MouseEvent;
+  }
+
+  /**
+   * A tap on the map. With units selected, a tap on anything that is not ours gives the
+   * smart order (what a right click does: move, attack, capture); otherwise it selects
+   * (what a click does). Pending modes (attack move, guard, skill target) take the tap.
+   */
+  touchTap(sx: number, sy: number): void {
+    this.mouse.x = sx;
+    this.mouse.y = sy;
+    if (this.mode.kind === 'build') {
+      const at = this.touchGhostAt;
+      if (at && Math.abs(at.x - sx) + Math.abs(at.y - sy) < 48) {
+        this.mouse.x = at.x;
+        this.mouse.y = at.y;
+        this.onMouseDown(this.fakeMouse(at.x, at.y));
+        this.touchGhostAt = null;
+      } else {
+        this.touchGhostAt = { x: sx, y: sy };
+        this.toast('再點一次建築位置就蓋在這裡', 1800);
+      }
+      return;
+    }
+    if (this.mode.kind !== 'normal') {
+      this.onMouseDown(this.fakeMouse(sx, sy));
+      return;
+    }
+    const w = this.camera.toWorld(sx, sy);
+    const hit = pickEntity(this.obs, w.x, w.y);
+    const ours = (hit.unit && hit.unit.owner === this.pid) || (hit.building && hit.building.owner === this.pid);
+    if (!ours && this.selectedUnits().length && !this.remote?.spectator && !this.spectate) {
+      this.rightClick(w.x, w.y);
+      return;
+    }
+    this.drag = { x0: sx, y0: sy, x1: sx, y1: sy, button: 0 };
+    this.onMouseUp(this.fakeMouse(sx, sy));
+  }
+
+  /** Selection box from a hold-and-drag on a touch screen. */
+  touchBox(phase: 'start' | 'move' | 'end' | 'cancel', sx: number, sy: number): void {
+    if (phase === 'start') this.drag = { x0: sx, y0: sy, x1: sx, y1: sy, button: 0 };
+    else if (phase === 'move' && this.drag) {
+      this.drag.x1 = sx;
+      this.drag.y1 = sy;
+    } else if (phase === 'end' && this.drag) {
+      this.drag.x1 = sx;
+      this.drag.y1 = sy;
+      this.onMouseUp(this.fakeMouse(sx, sy));
+    } else this.drag = null;
+  }
+
+  /** All our units (touch screens have no box-select shortcut keys). */
+  selectArmy(): void {
+    this.selection = new Set(this.ownUnits().map((u) => u.id));
+  }
+
   /** Guard order for the selection: a capture point when the spot is on one, else that spot. */
   guardAt(x: number, y: number): void {
     const ids = this.selectedUnits().map((u) => u.id);
@@ -1313,6 +1377,7 @@ class App {
 
   setMode(m: Mode): void {
     this.mode = m;
+    this.touchGhostAt = null;
     canvas.classList.toggle('target', m.kind !== 'normal');
   }
 
@@ -1809,7 +1874,10 @@ class App {
           .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
           .join('')}</div>`
       : '';
-    return `${detHtml}<div class="dim">左鍵選取單位或建築。佔領據點後在範圍內蓋採集點（C）才有收入，再用防禦塔（T）保護它；己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。按 H 看完整操作說明。</div>
+    const how = this.touch
+      ? '點一下選取；選了部隊後點地面移動、點敵人攻擊、點據點佔領。單指拖曳移動畫面，雙指縮放，按住再拖曳框選。'
+      : '左鍵選取單位或建築。';
+    return `${detHtml}<div class="dim">${how}佔領據點後在範圍內蓋採集點${this.touch ? '' : '（C）'}才有收入，再用防禦塔${this.touch ? '' : '（T）'}保護它；己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。${this.touch ? '「選單」裡有完整操作說明。' : '按 H 看完整操作說明。'}</div>
       <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
   }
 
@@ -1861,6 +1929,11 @@ class App {
     }
     parts.push(...this.heroButtons());
     const sel = this.selectedUnits();
+    if (this.touch && !this.spectate && !this.remote?.spectator && !this.playback) {
+      parts.push(`<button data-action="selectArmy" title="選取所有部隊">全選部隊</button>`);
+      if (this.selection.size) parts.push(`<button data-action="deselect">取消選取</button>`);
+      if (this.mode.kind !== 'normal') parts.push(`<button data-action="cancelMode" class="on">取消（${this.mode.kind === 'build' ? '建造' : '指定目標'}）</button>`);
+    }
     if (sel.length) {
       parts.push(`<button data-action="attackMove" class="${this.mode.kind === 'attackMove' ? 'on' : ''}">攻擊移動 <small>(A)</small></button>`);
       parts.push(`<button data-action="guard" class="${this.mode.kind === 'guard' ? 'on' : ''}" title="點一個地點或據點：守在那裡，敵人靠近才打、不追遠，打完走回來；血少時退回據點回血再回來">駐守 <small>(G)</small></button>`);
@@ -2107,6 +2180,15 @@ class App {
       case 'guard':
         this.setMode({ kind: 'guard' });
         break;
+      case 'selectArmy':
+        this.selectArmy();
+        break;
+      case 'deselect':
+        this.selection.clear();
+        break;
+      case 'cancelMode':
+        this.setMode({ kind: 'normal' });
+        break;
       case 'attackMove':
         this.setMode({ kind: 'attackMove' });
         break;
@@ -2226,6 +2308,56 @@ window.addEventListener('mousemove', (e) => {
 });
 window.addEventListener('mouseup', () => (minimapDrag = false));
 minimap.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Touch screens: gestures on the map (src/client/gestures.ts), taps on the minimap.
+const gestures = new GestureRecognizer({
+  tap: (x, y) => app.touchTap(x, y),
+  pan: (dx, dy) => {
+    app.camera.x -= dx / app.camera.zoom;
+    app.camera.y -= dy / app.camera.zoom;
+  },
+  zoom: (x, y, f) => app.camera.zoomAt(x, y, f),
+  box: (phase, x, y) => app.touchBox(phase, x, y),
+});
+const markTouch = () => {
+  if (app.touch) return;
+  app.touch = true;
+  document.body.classList.add('touch');
+};
+window.addEventListener('touchstart', markTouch, { passive: true, capture: true });
+const onTouches = (e: TouchEvent, fn: (id: number, x: number, y: number, t: number) => void) => {
+  e.preventDefault(); // no page scroll, zoom or mouse emulation over the map
+  const r = canvas.getBoundingClientRect();
+  for (const t of Array.from(e.changedTouches)) fn.call(gestures, t.identifier, t.clientX - r.left, t.clientY - r.top, performance.now());
+};
+canvas.addEventListener('touchstart', (e) => onTouches(e, gestures.down), { passive: false });
+canvas.addEventListener('touchmove', (e) => onTouches(e, gestures.move), { passive: false });
+canvas.addEventListener('touchend', (e) => onTouches(e, gestures.up), { passive: false });
+canvas.addEventListener('touchcancel', (e) => {
+  e.preventDefault();
+  gestures.cancel();
+});
+const tickGestures = () => {
+  gestures.tick(performance.now());
+  requestAnimationFrame(tickGestures);
+};
+requestAnimationFrame(tickGestures);
+const minimapTouch = (e: TouchEvent, first: boolean) => {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  if (!t) return;
+  const w = minimapTo(t as unknown as MouseEvent);
+  if (first && app.mode.kind === 'attackMove') {
+    const ids = app.selectedUnits().map((u) => u.id);
+    if (ids.length) app.send({ type: 'attackMove', unitIds: ids, x: w.x, y: w.y });
+    app.setMode({ kind: 'normal' });
+  } else if (first && app.mode.kind === 'guard') {
+    app.guardAt(w.x, w.y);
+    app.setMode({ kind: 'normal' });
+  } else app.camera.centerOn(w.x, w.y);
+};
+minimap.addEventListener('touchstart', (e) => minimapTouch(e, true), { passive: false });
+minimap.addEventListener('touchmove', (e) => minimapTouch(e, false), { passive: false });
 
 // Settings (title screen panel or in-game menu) and the skirmish map choice apply as they change.
 for (const root of [mainMenu, overlay]) {
