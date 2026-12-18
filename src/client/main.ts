@@ -25,6 +25,7 @@ import {
 import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
+import { saveFile } from './save-file';
 import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { gameMenuHtml, loadSettings, mainMenuHtml, saveSettings, settingsHtml, skirmishHtml, type Settings } from './menu';
@@ -1598,13 +1599,14 @@ class App {
       <p class="dim">種子 ${this.seed}・遊戲時間 ${fmtTime(this.state.tick)}・${this.log.length} 個指令・版本 ${BUILD}<br>
       內容是種子＋這一局到目前為止的所有指令。遇到問題時複製貼給 Claude，就能精確重建到這一刻。</p>
       <textarea id="replayOut" readonly rows="4" style="width:100%">${escapeHtml(this.replayJson())}</textarea>
-      <p><button data-action="copyReplay">複製這一局</button> <button data-action="copySeed">只複製種子</button></p>`;
+      <p><button data-action="copyReplay">複製這一局</button> <button data-action="saveReplay">存成檔案</button> <button data-action="copySeed">只複製種子</button></p>`;
     if (!this.inMenu && !this.paused) this.togglePause();
     overlayCard.innerHTML = `${exportPart}
       <h3>觀看重播</h3>
-      <p class="dim">貼上之前複製的對局，從頭播放（可暫停、加速、拖曳時間軸），或直接跳到記錄的最後一刻。
+      <p class="dim">貼上之前複製的對局，或選擇存下來的檔案，從頭播放（可暫停、加速、拖曳時間軸），或直接跳到記錄的最後一刻。
       看完可以「接手繼續玩」。</p>
       <textarea id="replayIn" rows="3" style="width:100%" placeholder="貼上對局 JSON"></textarea>
+      <p><label>或選擇檔案：<input type="file" id="replayFile" accept=".json,application/json"></label></p>
       <p><button data-action="playReplay">▶ 從頭播放</button> <button data-action="jumpReplay">跳到最後一刻</button>
       <button data-action="closeOverlay">關閉（Esc）</button></p>`;
     overlay.classList.add('show');
@@ -1763,7 +1765,7 @@ class App {
       <p class="dim">種子 ${r.seed}・遊戲時間 ${fmtTime(r.tick)}・${r.commands.length} 個指令・版本 ${r.build}<br>
       複製貼給 Claude 即可精確重建。觀看重播請用離線版（試玩版 artifact 或 npm run dev）。</p>
       <textarea id="replayOut" readonly rows="5" style="width:100%">${escapeHtml(JSON.stringify(r))}</textarea>
-      <p><button data-action="copyReplay">複製這一局</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
+      <p><button data-action="copyReplay">複製這一局</button> <button data-action="saveReplay">存成檔案</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
     overlay.classList.add('show');
     this.helpShown = true;
   }
@@ -2180,6 +2182,19 @@ class App {
       case 'guard':
         this.setMode({ kind: 'guard' });
         break;
+      case 'saveReplay':
+      {
+        // What the dialog shows: this page's log, or the server's record in an online room.
+        const text = (overlayCard.querySelector('#replayOut') as HTMLTextAreaElement | null)?.value ?? this.replayJson();
+        let r: { seed?: number; tick?: number } = {};
+        try {
+          r = JSON.parse(text) as typeof r;
+        } catch {
+          // keep the default name
+        }
+        void saveFile(`proxy-war-${r.seed ?? this.seed}-${fmtTime(r.tick ?? this.state.tick).replace(':', 'm')}s.json`, text).then((m) => m && this.toast(m, 4000));
+      }
+        break;
       case 'selectArmy':
         this.selectArmy();
         break;
@@ -2358,6 +2373,16 @@ const minimapTouch = (e: TouchEvent, first: boolean) => {
 };
 minimap.addEventListener('touchstart', (e) => minimapTouch(e, true), { passive: false });
 minimap.addEventListener('touchmove', (e) => minimapTouch(e, false), { passive: false });
+
+// A replay file picked in the 觀看重播 dialog goes into its text box.
+overlay.addEventListener('change', (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.id !== 'replayFile' || !t.files?.[0]) return;
+  void t.files[0].text().then((text) => {
+    const box = overlayCard.querySelector('#replayIn') as HTMLTextAreaElement | null;
+    if (box) box.value = text;
+  });
+});
 
 // Settings (title screen panel or in-game menu) and the skirmish map choice apply as they change.
 for (const root of [mainMenu, overlay]) {
