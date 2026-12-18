@@ -6,3 +6,4 @@ dist-single/
 dist-mcp/
 dist-host/
 .cache/
+dist-mcpb/

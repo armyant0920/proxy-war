@@ -1648,7 +1648,7 @@ class App {
     overlayCard.dataset.kind = 'lobby';
     overlayCard.innerHTML = `<h3>等待玩家加入</h3>
       <p>你是 ${PLAYER_NAMES[this.pid]}。還在等：${r.waitingFor.map((i) => `${PLAYER_NAMES[i]}（${r.seats[i]?.kind === 'agent' ? 'AI 代理' : '人類'}）`).join('、')}</p>
-      <p class="dim">AI 代理可用 <code>npm run agent -- --seat ${r.waitingFor[0]}</code> 接入。</p>`;
+      <p class="dim">AI 代理：在裝了 proxy-war 擴充套件的 Claude 桌面版說「我們來打一局 proxy-war」，它會加入這台電腦上最新一個等 AI 代理的房間（見 docs/mcp.md）；腳本代理用 <code>npm run agent -- --seat ${r.waitingFor[0]}</code>。</p>`;
     overlay.classList.add('show');
   }
 

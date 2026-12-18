@@ -38,7 +38,8 @@
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）
-- `npm run build:mcp` — 打包 MCP 橋接（`dist-mcp/proxy-war-mcp.mjs`）；給 AI 的工具描述與戰況文字用英文
+- `npm run build:mcp` — 打包 MCP 橋接（`dist-mcp/proxy-war-mcp.mjs`，內含遊戲頁面）；給 AI 的工具描述與戰況文字用英文
+- `npm run package:mcpb` — Claude 桌面版擴充套件（`dist-mcpb/proxy-war.mcpb`）；`node scripts/smoke-mcp.mjs` 用 Claude 桌面版的方式跑橋接並檢查能自己開局
 
 ## 除錯回報
 

@@ -1,16 +1,16 @@
 /**
  * The packaged host (proxy-war-host.exe and friends): a lobby server with the
  * browser client built in. Double-click it, and friends on the same network
- * open the address it prints (or type it into the game's 「線上…」).
+ * open the address it prints (or type it into the main menu's 「線上對戰」).
  *
  *   proxy-war-host [--port 8787] [--no-open] [--max-rooms 20]
  *
  * Built by `npm run package:host` (scripts/package-host.ts) into a single
  * executable with Node's single-executable-application support.
  */
-import { spawn } from 'node:child_process';
 import { BUILD } from '../bots/replay';
 import { lanAddresses } from './addresses';
+import { openBrowser } from './open-browser';
 import { serve } from './main';
 
 declare const __CLIENT_HTML__: string;
@@ -28,18 +28,6 @@ function fail(msg: string): void {
   setTimeout(() => process.exit(1), 10 * 60_000).unref();
 }
 
-function openBrowser(url: string): void {
-  const [cmd, args] =
-    process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-  try {
-    const p = spawn(cmd, args as string[], { detached: true, stdio: 'ignore' });
-    p.on('error', () => {});
-    p.unref();
-  } catch {
-    // no browser to open (a server without a desktop): the address is printed anyway
-  }
-}
-
 const port = Number(arg('port') ?? process.env.PORT ?? 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`埠號不對：${arg('port')}`);
 else {
@@ -53,7 +41,7 @@ else {
     console.log(`proxy-war 主機 ${BUILD} 已啟動`);
     console.log('');
     console.log(`  你自己：  ${local}`);
-    for (const a of lan) console.log(`  朋友：    http://${a}:${p}   （或在遊戲的「線上…」輸入 ${a}:${p}）`);
+    for (const a of lan) console.log(`  朋友：    http://${a}:${p}   （或在遊戲主選單的「線上對戰」輸入 ${a}:${p}）`);
     if (!lan.length) console.log('  （找不到區網位址：這台電腦可能沒有連上網路）');
     console.log('');
     console.log('朋友連不進來時：確認在同一個網路，並在 Windows 防火牆的詢問視窗按「允許」。');

@@ -1,14 +1,15 @@
 name: Host executables
 
 # Package the lobby server (with the browser client built in) as a single
-# executable on each OS, start it, and check the lobby answers. The files are
-# kept as workflow artifacts (Actions → this run → Artifacts).
+# executable on each OS, start it, and check the lobby answers. Also build the
+# Claude Desktop extension (proxy-war.mcpb) and run its bridge the way Claude
+# Desktop does. The files are kept as workflow artifacts (Actions → this run → Artifacts).
 on:
   pull_request:
-    paths: ['src/**', 'scripts/package-host.ts', 'scripts/smoke-host.mjs', 'package*.json', '.github/workflows/host.yml']
+    paths: ['src/**', 'scripts/**', 'assets/**', 'package*.json', '.github/workflows/host.yml']
   push:
     branches: [main]
-    paths: ['src/**', 'scripts/package-host.ts', 'scripts/smoke-host.mjs', 'package*.json', '.github/workflows/host.yml']
+    paths: ['src/**', 'scripts/**', 'assets/**', 'package*.json', '.github/workflows/host.yml']
   workflow_dispatch:
 
 jobs:
@@ -33,4 +34,13 @@ jobs:
         with:
           name: proxy-war-host-${{ runner.os }}
           path: dist-host/proxy-war-host-*
+          retention-days: 30
+      - run: npm run package:mcpb -- --no-client
+      - name: Smoke test (Claude Desktop extension bridge)
+        run: node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: proxy-war-claude-desktop-extension
+          path: dist-mcpb/proxy-war.mcpb
           retention-days: 30

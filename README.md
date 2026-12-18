@@ -6,8 +6,9 @@
 
 > 開發代號，正式名稱待定。目前進度：委派給 AI（v0.17）、內容編輯器（v0.16）、瀏覽器 LLM 對戰（v0.15）、地圖編輯器（v0.14）待驗收。
 
-## 目前功能（v0.19.1）
+## 目前功能（v0.20.0）
 
+- Claude 桌面版擴充套件（`proxy-war.mcpb`）：用你的 Claude 訂閱讓 Claude 當紅軍；不用裝 Node、不用開伺服器，說一聲「打一局」就在瀏覽器開好對局（`docs/mcp.md`）
 - 主選單：標誌、背景播放一場 bot 對戰；從這裡開始遊戲（選陣營、對手、地圖、內容）、線上對戰、LLM 對戰、看重播、地圖與內容編輯器、設定。對局中頂部只留戰鬥用的資訊，其餘收在選單（F10，或沒選東西時按 Esc）
 - 線上對戰：一台主機同時開多個房間；主選單「線上對戰」輸入主機位址，建立房間（選雙方是人、腳本 bot 或 AI 代理，帶上目前的地圖和內容）或用房號加入、觀戰；從硬碟打開的單檔 HTML 也能連。開主機可以用免安裝的主機程式（Windows、macOS、Linux），雙擊就啟動並列出朋友要輸入的位址（見下方「開主機」）
 - 向量風格畫面：單位照碰撞半徑畫、依能力決定外形；開火、受擊、陣亡、爆炸特效；柔和的迷霧邊緣
@@ -57,7 +58,8 @@
 | `npm run server -- --p0 human --p1 bot:balanced` | 主機加一個命令列房間（房號 MAIN），瀏覽器開 http://localhost:8787 直接進去 |
 | `npm run package:host` | 打包免安裝主機程式到 `dist-host/`（Windows、Linux；`-- --native` 打包這台的作業系統） |
 | `npm run agent -- --seat 1 --style rush` | 用 WebSocket 接上一個代理 |
-| `npm run build:mcp` | 打包 MCP 橋接 `dist-mcp/proxy-war-mcp.mjs` |
+| `npm run build:mcp` | 打包 MCP 橋接 `dist-mcp/proxy-war-mcp.mjs`（內含遊戲頁面） |
+| `npm run package:mcpb` | Claude 桌面版擴充套件 `dist-mcpb/proxy-war.mcpb` |
 
 ### 開主機
 
