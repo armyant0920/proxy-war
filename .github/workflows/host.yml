@@ -8,7 +8,7 @@ on:
   pull_request:
     paths: ['src/**', 'scripts/**', 'assets/**', 'package*.json', '.github/workflows/host.yml']
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ['src/**', 'scripts/**', 'assets/**', 'package*.json', '.github/workflows/host.yml']
   workflow_dispatch:
 
