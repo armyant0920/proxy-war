@@ -41,6 +41,8 @@ export class GameLink {
   over: { winner: number | null } | null = null;
   lastObs: Obs | null = null;
   groups = new Map<string, number[]>();
+  /** What went wrong lately (connection, refusals), for the diagnose tool. */
+  problems: string[] = [];
   /** Events not yet shown to the commander. `human` = a message from the player: wait_for_event returns at once. */
   events: { text: string; major: boolean; human?: boolean }[] = [];
 
@@ -60,11 +62,32 @@ export class GameLink {
     this.events.push({ text, major: true, human: true });
   }
 
+  /** The state of this connection and the game, for when the player says something is wrong. */
+  diagnostics(): Record<string, unknown> {
+    return {
+      server: this.connector.label ?? 'the game',
+      connected: !!this.ch,
+      seat: this.seat,
+      role: this.role,
+      started: this.started,
+      over: this.over,
+      decisionWindows: this.windowMode,
+      windowOpen: this.windowOpen,
+      tick: this.tick,
+      problems: this.problems.slice(-10),
+    };
+  }
+
   /** Connect (once) and wait for the seat to be assigned. */
   ensure(): Promise<void> {
     if (this.ready) return this.ready;
     const where = this.connector.label ?? 'the game';
-    this.ready = new Promise<void>((ok, fail) => {
+    this.ready = new Promise<void>((ok, fail0) => {
+      const fail = (e: Error) => {
+        this.problems.push(`${new Date().toISOString()} ${e.message}`);
+        if (this.problems.length > 20) this.problems.shift();
+        fail0(e);
+      };
       const ch = this.connector({
         error: (e) => {
           this.ready = null;
@@ -254,7 +277,8 @@ Every order and every look costs budget; one order can move a whole group, so co
 Units fight well on their own: they focus the weakest enemy in range, wounded ones fall back to an owned point to heal and return, guards hold their post. Your job is the battle plan — where to expand, what to guard, when and where to attack, what to build — not moving single units around.
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
 You may split your army into detachments (create_detachment) with a mission and a share of your order budget; separate sub-agents can then command them in parallel.
-The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
+The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).
+If the player says something is wrong or the game does not respond, call diagnose and explain the result in plain words.`;
 
 const whySchema = z
   .string()
@@ -619,6 +643,25 @@ export function createMcpServer(link: GameLink): McpServer {
       await link.ensure();
       link.report(a.summary);
       return 'noted';
+    }),
+  );
+
+  server.registerTool(
+    'diagnose',
+    {
+      description:
+        'When the player says the game is stuck, not responding or something looks wrong (or a tool keeps failing), call this: it reports the connection, the game state, the version and recent problems. Explain the result to the player in plain words with what to do next; if they want to report it, give them the "report" text to copy. Free.',
+    },
+    guard(async () => {
+      let joined = 'joined';
+      try {
+        await Promise.race([link.ensure(), new Promise((_, no) => setTimeout(() => no(new Error('no answer from the game server within 5 s')), 5000))]);
+      } catch (e) {
+        joined = `could not join: ${(e as Error).message}`;
+      }
+      const d = { kind: 'proxy-war-bridge-diagnostics', build: BUILD, joined, ...link.diagnostics() };
+      const fence = '`'.repeat(3);
+      return `${JSON.stringify(d, null, 1)}\n\nreport (for the player to copy):\nproxy-war 問題回報（Claude 桌面版擴充套件 v${BUILD}）\n${joined === 'joined' ? '已連上遊戲' : `連不上遊戲：${joined}`}\n${fence}json proxy-war-report\n${JSON.stringify({ kind: 'proxy-war-report', where: 'Claude 桌面版擴充套件', bridge: d })}\n${fence}`;
     }),
   );
 

@@ -28,6 +28,7 @@ import { claudeApp } from '../llm/claude-app';
 import { saveFile } from './save-file';
 import { bigScreenHelpHtml, GAME_PAGE_URL, isFullscreen, toggleFullscreen } from './screen';
 import { pageAiStatus, seatStatus, type SideStatus } from './status';
+import { buildReport } from './report';
 import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { aiMatchHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type Settings } from './menu';
@@ -646,7 +647,12 @@ class App {
     this.local = null;
     this.remote = new RemoteLink(target, {
       onReject: (reason) => this.toast(reasonText(reason)),
-      onReplay: (r) => this.showExport(r),
+      onReplay: (r) => {
+        if (this.replayWaiter) {
+          this.replayWaiter(r);
+          this.replayWaiter = null;
+        } else this.showExport(r);
+      },
       onError: (reason, detail) => {
         if (reason === 'NO_ROOM' && this.online) {
           this.enterMenu();
@@ -1072,7 +1078,14 @@ class App {
     if (!r.ok) this.toast(REASON_TEXT[r.reason] ?? r.reason);
   }
 
+  /** Messages the player saw recently (for 回報問題). */
+  problems: string[] = [];
+  /** A problem report is waiting for the server's record of the match. */
+  replayWaiter: ((r: ReplayFile) => void) | null = null;
+
   toast(msg: string, ms = 2200): void {
+    this.problems.push(`${new Date().toLocaleTimeString()} ${msg}`);
+    if (this.problems.length > 30) this.problems.shift();
     const d = document.createElement('div');
     d.textContent = msg;
     toasts.appendChild(d);
@@ -1670,6 +1683,76 @@ class App {
     );
   }
 
+  /** What the player is doing, in words (for 回報問題). */
+  modeLabel(): string {
+    if (this.inMenu) return '主選單';
+    const l = this.llm;
+    if (l) return l.vs === 'human' ? '和 Claude 對戰' : l.vs === 'llm' ? '看 AI 對打（Claude 對 Claude）' : '看 AI 對打（Claude 對電腦）';
+    if (this.playback) return '觀看重播';
+    if (this.online) return `線上房間 ${this.online.code}`;
+    if (this.remote) return '遊戲伺服器上的對局（例如 Claude 桌面版開的）';
+    if (this.coop) return '開始遊戲＋AI 分隊';
+    return '開始遊戲（你對電腦）';
+  }
+
+  /** The match so far as a replay: this page's game, the in-page room, or the server's record. */
+  private async reportReplay(): Promise<ReplayFile | null> {
+    if (this.inMenu) return null;
+    if (this.llm) return this.llm.room.exportReplay(this.pid);
+    if (this.remote) {
+      if (!this.remote.welcomeSeen()) return null;
+      return new Promise((ok) => {
+        this.replayWaiter = ok;
+        this.remote!.control('export');
+        setTimeout(() => {
+          if (this.replayWaiter === ok) {
+            this.replayWaiter = null;
+            ok(null);
+          }
+        }, 3000);
+      });
+    }
+    return JSON.parse(this.replayJson()) as ReplayFile;
+  }
+
+  /** 回報問題: one text to copy (or save) and paste to any AI. */
+  async showReport(): Promise<void> {
+    const sides = this.sideStatuses();
+    const replay = await this.reportReplay().catch(() => null);
+    const where = this.hasClaudeApp ? '在 Claude 裡打開（用你的 Claude 訂閱）' : location.protocol === 'file:' ? '下載到電腦的遊戲檔' : this.serverInfo ? `遊戲伺服器 ${location.host}（${this.serverInfo.build}）` : location.host || location.protocol;
+    const text = buildReport({
+      build: BUILD,
+      where,
+      mode: this.modeLabel(),
+      time: fmtTime(this.remote?.obs?.tick ?? this.state.tick),
+      over: (this.remote ? this.remote.over : this.state.over ? { winner: this.state.winner } : null) ? '已結束' : null,
+      sides: (sides ?? this.state.players.map(() => null)).map((st, i) => ({ name: PLAYER_NAMES[i] ?? `P${i}`, status: st })),
+      problems: this.problems,
+      ais: (this.llm?.commanders ?? []).concat((this.coop?.delegates ?? []).flatMap((d) => (d.commander ? [d.commander] : []))).map((c) => ({
+        side: PLAYER_NAMES[c.seat] ?? `P${c.seat}`, model: c.model, status: c.status, lastError: c.lastError, turns: c.turns,
+        log: c.log.slice(-60).map((e) => ({ kind: e.kind, text: e.text.slice(0, 600), ...(e.raw ? { raw: e.raw.slice(0, 600) } : {}) })),
+      })),
+      details: {
+        pace: this.llmPace,
+        screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, fullscreen: isFullscreen(), touch: this.touch },
+        browser: navigator.userAgent,
+        claudeAvailable: this.hasClaudeApp,
+        server: this.serverInfo ? { build: this.serverInfo.build, mainRoom: this.serverInfo.mainRoom } : null,
+        remote: this.remote ? { welcomed: this.remote.welcomeSeen(), started: this.remote.started, spectator: this.remote.spectator, seat: this.pid, seats: this.remote.seats, room: this.online?.code ?? null } : null,
+        seed: this.seed,
+      },
+      replay,
+    });
+    overlayCard.dataset.kind = 'report';
+    overlayCard.innerHTML = `<h3>回報問題</h3>
+      <p>按「複製」，貼給 Claude（或任何 AI），再用一兩句話說你遇到什麼狀況，它就能判斷原因、告訴你怎麼做。</p>
+      <textarea id="reportOut" readonly rows="8" style="width:100%">${escapeHtml(text)}</textarea>
+      <p><button data-action="copyReport" class="mm-go">複製</button> <button data-action="saveReport">存成檔案</button> <button data-action="closeOverlay">關閉</button></p>
+      <p class="dim">內容是這一局的狀態與紀錄，不含你的帳號或個人資料。</p>`;
+    overlay.classList.add('show');
+    this.helpShown = true;
+  }
+
   showReplay(): void {
     const exportPart = this.inMenu
       ? ''
@@ -1841,7 +1924,7 @@ class App {
   sidesHtml(): string {
     const st = this.sideStatuses();
     const banner = (st ?? [])
-      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}</div>` : ''))
+      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}${x.level === 'bad' ? ' <button data-action="report">回報問題</button>' : ''}</div>` : ''))
       .join('');
     if (sideBanner.innerHTML !== banner) sideBanner.innerHTML = banner;
     if (!st) return '';
@@ -2319,6 +2402,23 @@ class App {
       case 'guard':
         this.setMode({ kind: 'guard' });
         break;
+      case 'mmReport':
+      case 'report':
+        void this.showReport();
+        break;
+      case 'copyReport': {
+        const ta = overlayCard.querySelector('#reportOut') as HTMLTextAreaElement;
+        ta.select();
+        this.copy(ta.value, '已複製，貼給 AI 就可以了');
+        break;
+      }
+      case 'saveReport': {
+        const ta = overlayCard.querySelector('#reportOut') as HTMLTextAreaElement;
+        const d = new Date();
+        const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+        void saveFile(`proxy-war 問題回報 ${stamp}.txt`, ta.value).then((m) => m && this.toast(m, 4000));
+        break;
+      }
       case 'saveReplay':
       {
         // What the dialog shows: this page's log, or the server's record in an online room.
