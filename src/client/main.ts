@@ -115,6 +115,7 @@ const controlsEl = $('controls');
 const info = $('info');
 const commands = $('commands');
 const moreCue = $('morecue');
+moreCue.addEventListener('click', () => commands.scrollBy({ top: commands.clientHeight * 0.7, behavior: 'smooth' }));
 commands.addEventListener('scroll', () => {
   const more = commands.scrollHeight - commands.scrollTop - commands.clientHeight > 4;
   commands.classList.toggle('more', more);
@@ -351,7 +352,7 @@ class App {
     mmPanel.hidden = false;
     this.menuPanel = kind;
     if (kind === 'desktop') {
-      mmPanel.innerHTML = desktopHtml({ extensionUrl: EXTENSION_URL, desktopUrl: DESKTOP_APP_URL, version: BUILD, servedByExtension: this.serverInfo?.kind === 'extension', update: this.update, inClaude: this.hasClaudeApp === true });
+      mmPanel.innerHTML = desktopHtml({ extensionUrl: EXTENSION_URL, desktopUrl: DESKTOP_APP_URL, version: BUILD, servedByExtension: this.serverInfo?.kind === 'extension', update: this.update, inClaude: this.hasClaudeApp === true, gamePageUrl: GAME_PAGE_URL });
       return;
     }
     if (kind === 'settings') {
@@ -372,7 +373,7 @@ class App {
     const k = this.skirmish;
     const maps = [{ value: 'random', name: '隨機產生' }];
     if (this.customMap?.file) maps.push({ value: 'custom', name: `自訂：${this.customMap.file.name}` });
-    EXAMPLES.forEach((m, i) => maps.push({ value: `ex:${i}`, name: `範例：${m.name.replace(/^種子地圖 ?/, '範例地圖 ')}` }));
+    EXAMPLES.forEach((m, i) => maps.push({ value: `ex:${i}`, name: m.name.replace(/^種子地圖 ?/, '範例地圖 ').replace(/^(?!範例)/, '範例：') }));
     const contents = [{ value: 'default', name: '標準' }];
     if (this.customContent) contents.push({ value: 'custom', name: `自訂：${this.customContent.source.id === 'default' ? '已修改的預設內容' : this.customContent.name}` });
     mmPanel.innerHTML = skirmishHtml({
@@ -788,7 +789,7 @@ class App {
       });
     }
     if (!sections.length) return this.agentPanel.hide();
-    this.agentPanel.show(l ? 'AI 的想法' : 'AI 分隊', l ? '結束對戰' : '全部收回', sections);
+    this.agentPanel.show(l ? (l.vs === 'human' ? '對手' : 'AI 的想法') : 'AI 分隊', l ? '結束對戰' : '全部收回', sections);
   }
 
   // ---- delegation (M4f): units handed to an AI detachment with a guideline, in real time ----
@@ -1697,6 +1698,7 @@ class App {
 
   togglePause(): void {
     if (this.pvp) return this.toast('多位人類玩家的對局不能暫停');
+    if (this.aiPaused) return this.toast('遊戲在等 Claude 恢復：按「再試一次」，或按「改由電腦接手」繼續這一局');
     if (this.remote) {
       this.remote.control(this.remote.paused ? 'resume' : 'pause');
       return;
@@ -2107,7 +2109,7 @@ class App {
       <span class="stat" title="有收入的據點（已蓋好採集點）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（另有 ${n} 個還沒蓋採集點）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     // In a match the top bar keeps what the battle needs; the rest is behind 選單 (F10).
     const controls = `
-      ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}" title="P">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
+      ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}" title="${this.aiPaused ? '等 Claude 恢復，或按畫面下方的「改由電腦接手」' : 'P'}"${this.aiPaused ? ' disabled' : ''}>${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       <span class="speeds">${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</span>`}
 
       ${this.llm ? '' : `<button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="電腦（或分隊）下令的理由與判斷">思考紀錄</button>`}
@@ -2119,6 +2121,7 @@ class App {
       statsEl.innerHTML = stats;
     }
     this.patch(controlsEl, 'controls', controls);
+    if (this.lost && sideBanner.innerHTML) sideBanner.innerHTML = '';
     const sides = this.lost ? '<span class="dim">這一局已經停止</span>' : this.sidesHtml() || (this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : '');
     if (sides !== this.sidesShown) {
       this.sidesShown = sides;

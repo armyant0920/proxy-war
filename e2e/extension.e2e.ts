@@ -69,6 +69,7 @@ describe('the extension stops (Claude Desktop closed)', () => {
     await page.click('#overlay [data-action=closeOverlay]');
     expect(await page.textContent('#topbar')).not.toContain('正在想');
     expect((await page.textContent('#sidebanner')) ?? '').not.toContain('繼續');
+    expect(await page.isHidden('#sidebanner .sb')).toBe(true);
     await ctx.close();
   });
 });
