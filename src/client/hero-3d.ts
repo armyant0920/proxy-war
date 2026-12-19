@@ -1,0 +1,281 @@
+// Live 3D bodies for the hero test area. RTS units are baked to small sprites; a hero that one
+// person plays up close is drawn live instead: it turns smoothly toward where it aims, its legs
+// run while its arms play a skill, it flinches when hit and sways when stunned. Obstacles stand
+// up as 3D models too. Reads observations only (and events, for when to play a clip).
+import { build, dispose, layer, pose, THREE, type ModelDef } from '../art/rig';
+import { defaultModels } from '../art/bake';
+import trooperModel from '../art/models/heroes/trooper.json';
+import dummyModel from '../art/models/heroes/dummy.json';
+import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
+import { unitDef } from '../sim/index';
+import { Camera, playerColor } from './view';
+
+/** Models for unit types: the hero test area's own, then the 未來戰爭 set for RTS units. */
+export function labModels(): Record<string, ModelDef> {
+  return { ...defaultModels('grim').units, trooper: trooperModel as unknown as ModelDef, dummy: dummyModel as unknown as ModelDef };
+}
+
+const PROP_MODELS: Record<string, ModelDef> = {
+  rocks: {
+    palette: { a: '#8d877b', b: '#6d685f', c: '#a39d90' },
+    parts: [
+      { shape: 'rock', size: [0.62, 0.5, 0.58], at: [-0.12, 0.22, -0.06], color: 'a', detail: 0 },
+      { shape: 'rock', size: [0.5, 0.4, 0.46], at: [0.2, 0.18, 0.14], color: 'b', detail: 0 },
+      { shape: 'rock', size: [0.36, 0.32, 0.34], at: [0.12, 0.42, -0.12], color: 'c', detail: 0 },
+      { shape: 'rock', size: [0.3, 0.22, 0.28], at: [-0.28, 0.1, 0.26], color: 'b', detail: 0 },
+    ],
+  },
+  cover: {
+    palette: { bag: '#b39d6e', bag2: '#9c8a62', tie: '#5e5238' },
+    parts: [
+      ...[-0.75, -0.25, 0.25, 0.75].map((x) => ({ shape: 'capsule' as const, size: [0.17, 0.22], at: [x, 0.17, 0] as [number, number, number], rot: [0, 0, 90] as [number, number, number], color: 'bag' })),
+      ...[-0.5, 0, 0.5].map((x) => ({ shape: 'capsule' as const, size: [0.16, 0.22], at: [x, 0.46, 0] as [number, number, number], rot: [0, 0, 90] as [number, number, number], color: 'bag2' })),
+      ...[-0.25, 0.25].map((x) => ({ shape: 'capsule' as const, size: [0.15, 0.2], at: [x, 0.72, 0.02] as [number, number, number], rot: [0, 0, 90] as [number, number, number], color: 'bag' })),
+    ],
+  },
+  crate: {
+    palette: { wood: '#9a6a3a', dark: '#5a3a1e', metal: '#6b6f74' },
+    parts: [
+      { shape: 'box', size: [0.74, 0.7, 0.74], at: [0, 0.35, 0], color: 'wood', round: 0.03 },
+      { shape: 'box', size: [0.78, 0.08, 0.78], at: [0, 0.68, 0], color: 'dark', round: 0.02 },
+      { shape: 'box', size: [0.78, 0.08, 0.78], at: [0, 0.04, 0], color: 'dark', round: 0.02 },
+      { shape: 'box', size: [0.08, 0.66, 0.08], at: [0.35, 0.35, 0.35], color: 'metal', mirror: true },
+      { shape: 'box', size: [0.08, 0.66, 0.08], at: [0.35, 0.35, -0.35], color: 'metal', mirror: true },
+    ],
+  },
+};
+
+interface Body {
+  id: number;
+  type: string;
+  def: ModelDef;
+  root: THREE.Group;
+  model: THREE.Group;
+  face: number;
+  /** Skill or attack clip playing on the upper body, from `at` (ms). */
+  action: { clip: string; at: number } | null;
+  dead: number | null;
+  seen: number;
+  lastX: number;
+  lastY: number;
+  moving: number;
+  height: number;
+}
+
+const DEG = Math.PI / 180;
+
+function shade(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (s: number) => Math.round(((n >> s) & 255) * k).toString(16).padStart(2, '0');
+  return `#${c(16)}${c(8)}${c(0)}`;
+}
+
+export class Hero3D {
+  readonly canvas = document.createElement('canvas');
+  private gl: THREE.WebGLRenderer | null = null;
+  private scene = new THREE.Scene();
+  private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
+  private bodies = new Map<number, Body>();
+  private props = new Map<number, THREE.Group>();
+  private models: Record<string, ModelDef>;
+  /** Where the player is aiming their own hero (ARPG): it faces this point. */
+  aim: { id: number; x: number; y: number } | null = null;
+  /** Elevation of the camera in degrees (90: straight down). */
+  el = 55;
+  failed = false;
+
+  constructor(models = labModels()) {
+    this.models = models;
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    sun.position.set(-4, 10, 6);
+    this.scene.add(sun);
+    try {
+      this.gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+      this.gl.setClearColor(0x000000, 0);
+    } catch {
+      this.failed = true;
+    }
+  }
+
+  /** This unit's body is drawn here (the 2D renderer then only draws its ground marks). */
+  has(u: ObsUnit): boolean {
+    return !this.failed && !!this.models[u.type];
+  }
+
+  /** Height of a unit's body in tiles (for bars and marks over its head). */
+  heightOf(u: ObsUnit): number {
+    return this.bodies.get(u.id)?.height ?? 1.6;
+  }
+
+  /**
+   * From a unit's feet to just above its head, in the ground layer's units (the 2D renderer
+   * draws marks inside the ground squash of a tilted camera).
+   */
+  headLift(u: ObsUnit, z: number): number {
+    const e = this.el * DEG;
+    return ((this.heightOf(u) * Math.cos(e)) / Math.max(0.2, Math.sin(e)) + 0.3) * z;
+  }
+
+  reset(): void {
+    for (const b of this.bodies.values()) {
+      this.scene.remove(b.root);
+      dispose(b.root);
+    }
+    this.bodies.clear();
+    for (const g of this.props.values()) {
+      this.scene.remove(g);
+      dispose(g);
+    }
+    this.props.clear();
+  }
+
+  /** Events of one tick: start clips (shots, skills, hits). */
+  events(events: ShotEvent[], obs: Observation, now: number): void {
+    for (const e of events) {
+      const b = this.bodies.get(e.shooterId);
+      if (b && b.dead === null) {
+        if (e.fx === 'cast') {
+          const clip = e.skill && b.def.anims?.[e.skill] ? e.skill : 'attack';
+          b.action = { clip, at: now };
+          b.face = Math.atan2(e.x2 - e.x1, e.y2 - e.y1);
+        } else if (!e.fx && !e.blast && (!b.action || now - b.action.at > 350)) {
+          b.action = { clip: b.def.anims?.rifle ? 'rifle' : 'attack', at: now };
+          b.face = Math.atan2(e.x2 - e.x1, e.y2 - e.y1);
+        }
+      }
+      if (e.fx === 'impact' && e.targetId) this.hit(e.targetId, now);
+    }
+    void obs;
+  }
+
+  private hit(id: number, now: number): void {
+    const t = this.bodies.get(id);
+    if (t && t.dead === null && t.def.anims?.hit && (!t.action || t.action.clip === 'hit' || now - t.action.at > 600)) t.action = { clip: 'hit', at: now };
+  }
+
+  /** Draw the bodies for this frame into the canvas (same size as the 2D canvas). */
+  render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number): HTMLCanvasElement | null {
+    if (!this.gl) return null;
+    const w = Math.round(cam.viewW * dpr), h = Math.round(cam.viewH * dpr);
+    if (this.canvas.width !== w || this.canvas.height !== h) this.gl.setSize(w, h, false);
+    const sinE = Math.sin(this.el * DEG), cosE = Math.cos(this.el * DEG);
+    const z = cam.zoom;
+    // A ground point at the screen's centre, and the camera looking at it from the tilt.
+    const tx = cam.x + cam.viewW / (2 * z);
+    const tz = cam.y + cam.viewH / (2 * z * sinE);
+    this.cam.left = -cam.viewW / (2 * z);
+    this.cam.right = cam.viewW / (2 * z);
+    this.cam.top = cam.viewH / (2 * z);
+    this.cam.bottom = -cam.viewH / (2 * z);
+    this.cam.position.set(tx, sinE * 100, tz + cosE * 100);
+    this.cam.up.set(0, cosE, -sinE);
+    this.cam.lookAt(tx, 0, tz);
+    this.cam.updateProjectionMatrix();
+
+    // Obstacles.
+    const liveProps = new Set<number>();
+    for (const p of obs.props ?? []) {
+      liveProps.add(p.id);
+      let g = this.props.get(p.id);
+      if (!g) {
+        const def = PROP_MODELS[p.type];
+        if (!def) continue;
+        g = new THREE.Group();
+        const m = build(def, ['#888888', '#555555'], 'toon');
+        g.add(m);
+        g.position.set(p.tx + p.w / 2, 0, p.ty + p.h / 2);
+        g.rotation.y = p.w >= p.h ? 0 : Math.PI / 2;
+        if (p.type === 'rocks') g.rotation.y = ((p.tx * 7 + p.ty * 13) % 6) * 0.5;
+        this.scene.add(g);
+        this.props.set(p.id, g);
+      }
+      // Worn down: sinks and tilts a little.
+      const k = p.maxHp > 0 ? p.hp / p.maxHp : 1;
+      g.scale.set(1, 0.7 + 0.3 * k, 1);
+      g.rotation.z = (1 - k) * 0.12;
+    }
+    for (const [id, g] of this.props) if (!liveProps.has(id)) { this.scene.remove(g); dispose(g); this.props.delete(id); }
+
+    // Units.
+    const before = new Map((prev?.units ?? []).map((u) => [u.id, u]));
+    const live = new Set<number>();
+    for (const u of obs.units) {
+      const def = this.models[u.type];
+      if (!def) continue;
+      live.add(u.id);
+      let b = this.bodies.get(u.id);
+      if (!b) {
+        const model = build(def, [playerColor(u.owner), shade(playerColor(u.owner), 0.6)], 'toon');
+        const root = new THREE.Group();
+        root.add(model);
+        const r = unitDef(obs, u.type).radius;
+        const s = r * 3;
+        model.scale.setScalar(s);
+        const box = new THREE.Box3().setFromObject(model);
+        b = { id: u.id, type: u.type, def, root, model, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
+        this.scene.add(root);
+        this.bodies.set(u.id, b);
+      }
+      const p = before.get(u.id);
+      const x = p ? p.x + (u.x - p.x) * alpha : u.x;
+      const y = p ? p.y + (u.y - p.y) * alpha : u.y;
+      b.root.position.set(x, 0, y);
+      // Moving (smoothed, so a one-tick stop does not flicker to idle).
+      const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
+      b.moving = b.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
+      // Facing: the aim for the player's hero, a fresh action's aim, else where it walks.
+      let want = b.face;
+      if (this.aim && this.aim.id === u.id && !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit')) want = Math.atan2(this.aim.x - x, this.aim.y - y);
+      else if (!(b.action && now - b.action.at < 700) && p && step > 0.005 && !u.pushed) want = Math.atan2(u.x - p.x, u.y - p.y);
+      let d = want - b.face;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      b.face += d * Math.min(1, 0.35);
+      b.root.rotation.y = b.face;
+      this.posed(b, u, now);
+      b.seen = now;
+    }
+    // The dead: play the death, lie there, sink away.
+    for (const [id, b] of this.bodies) {
+      if (live.has(id)) continue;
+      if (b.dead === null) b.dead = now;
+      const t = (now - b.dead) / 1000;
+      pose(b.model, b.def, b.def.anims?.death ? 'death' : 'idle', t);
+      if (!b.def.anims?.death) b.model.rotation.x = Math.min(1, t * 2) * -1.4;
+      if (t > 2.2) b.root.position.y = -(t - 2.2) * 0.8;
+      if (t > 3.2) {
+        this.scene.remove(b.root);
+        dispose(b.root);
+        this.bodies.delete(id);
+      }
+    }
+    this.gl.render(this.scene, this.cam);
+    return this.canvas;
+  }
+
+  private posed(b: Body, u: ObsUnit, now: number): void {
+    const def = b.def;
+    const stunned = (u.buffs ?? []).includes('status:stun');
+    const t = now / 1000;
+    const base = stunned && def.anims?.stun ? 'stun' : b.moving > 0.5 && def.anims?.walk ? 'walk' : 'idle';
+    pose(b.model, def, base, t + b.id * 0.37);
+    if (stunned) return;
+    const a = b.action;
+    if (!a) return;
+    const clip = def.anims?.[a.clip];
+    const at = (now - a.at) / 1000;
+    if (!clip || at > clip.length) {
+      b.action = null;
+      return;
+    }
+    // Standing: the whole body plays the skill. Running: the legs keep running.
+    const legs = /^(leg|shin|foot|hip)/;
+    layer(b.model, def, a.clip, at, base === 'walk' ? (bone) => !legs.test(bone) : () => true);
+  }
+
+  dispose(): void {
+    this.reset();
+    this.gl?.dispose();
+  }
+}

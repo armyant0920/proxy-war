@@ -10,6 +10,7 @@ import type { GameMap, GameState, PlayerId } from './types';
 import { separateUnits, updateUnits } from './units';
 import { updateStructures } from './structures';
 import { awardXp, heroDied, updateHeroes } from './heroes';
+import { clearProps, updateEffects } from './effects';
 
 export interface GameOptions {
   seed: number;
@@ -45,6 +46,9 @@ export function createGame(opts: GameOptions): GameState {
     points: [],
     detachments: [],
     strikes: [],
+    missiles: [],
+    pending: [],
+    props: [],
     heroes: opts.heroes ?? true,
     vision: map.starts.map(() => new Uint8Array(n)),
     memory: map.starts.map(() => new Map()),
@@ -81,15 +85,17 @@ export interface QueuedCommand {
  * order given. Returns one result per command.
  */
 export function step(state: GameState, commands: QueuedCommand[] = []): CommandResult[] {
+  // Events of this tick start now: skills cast by a command show up in it too.
+  if (!state.over) state.events = [];
   const results = commands.map((c) => applyCommand(state, c.player, c.command));
   if (state.over) return results;
-  state.events = [];
   state.tick++;
 
   updateIncome(state);
   updateConstruction(state);
   updateProduction(state);
   updateHeroes(state);
+  updateEffects(state);
   updateUnits(state);
   updateStructures(state);
   separateUnits(state);
@@ -105,6 +111,7 @@ function cleanup(state: GameState): void {
   for (const b of state.buildings) if (b.hp <= 0) awardXp(state, b);
   for (const u of state.units) if (u.hp <= 0) heroDied(state, u);
   state.units = state.units.filter((u) => u.hp > 0);
+  clearProps(state);
   for (const u of state.units) if (u.dash && !state.units.some((t) => t.id === u.dash!.targetId)) u.dash = null;
   // A side that is gone keeps no detachments.
   state.detachments = state.detachments.filter((d) => state.players[d.owner]?.alive !== false);
@@ -120,6 +127,7 @@ function cleanup(state: GameState): void {
     }
   }
   state.buildings = state.buildings.filter((b) => b.hp > 0);
+  if (state.sandbox) return;
   for (const p of state.players) {
     if (!p.alive) continue;
     const hasHq = state.buildings.some((b) => b.owner === p.id && b.type === state.content.hq);

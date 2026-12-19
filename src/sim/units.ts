@@ -6,6 +6,7 @@ import { canOccupy, nearestFreeSpot, pointWalkable } from './map';
 import { buildingCenter, dist, edgeDistance } from './geometry';
 import { findPath } from './pathfinding';
 import { applyDamage, dashStep, unitStats } from './heroes';
+import { pushStep, rooted, stunned } from './effects';
 import type { Building, GameState, Unit, Vec } from './types';
 
 const REPATH_COOLDOWN = 10;
@@ -138,6 +139,7 @@ function aimPoint(u: Unit, target: Unit | Building): Vec {
 
 /** Advance one tick toward goal. Returns true when the goal is reached (or unreachable). */
 function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
+  if (rooted(u)) return false;
   const def = unitDef(state, u.type);
   const step = unitStats(state, u).speed / TICK_RATE;
   const r = def.radius * 0.9;
@@ -243,6 +245,17 @@ export function updateUnits(state: GameState): void {
     if (u.hp <= 0) continue;
     const def = unitDef(state, u.type);
     const st = unitStats(state, u);
+    // Knocked back, or dashing by its own skill: carried along, nothing else.
+    if (u.push) {
+      pushStep(state, u);
+      continue;
+    }
+    // Stunned, or winding up a skill: stands still, cooldowns still run.
+    if (stunned(u) || state.tick < u.busyUntil) {
+      if (u.cooldown > 0) u.cooldown--;
+      if (stunned(u)) u.dash = null;
+      continue;
+    }
     // A charging hero (skill "dash") does nothing else until it connects.
     if (u.dash && dashStep(state, u, (x, y) => canOccupy(state, u.x, u.y, x, y, def.radius * 0.9))) continue;
     // Safety net: a unit whose center ended up on a blocked tile can never move; put it on the nearest free spot.
@@ -257,6 +270,25 @@ export function updateUnits(state: GameState): void {
     }
     if (u.cooldown > 0) u.cooldown--;
     if (u.repathCooldown > 0) u.repathCooldown--;
+
+    if (u.order.type === 'steer') {
+      // Direct control: walk the given way (sliding along walls) and shoot what is
+      // already in range, never chasing.
+      const o = u.order;
+      if ((o.dx !== 0 || o.dy !== 0) && !rooted(u)) steerStep(state, u, o.dx, o.dy, st.speed / TICK_RATE);
+      let t = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
+      if (t && (!visibleTo(state, t, u.owner) || edgeDistance(u, t) > st.range)) t = undefined;
+      if (!t) t = acquire(state, u, st.range, st.range);
+      u.targetId = t ? t.id : null;
+      if (t && u.cooldown === 0) {
+        hits.push({ target: t, damage: 'tx' in t ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
+        u.cooldown = st.cooldown;
+        u.lastCombat = state.tick;
+        const aim = aimPoint(u, t);
+        state.events.push({ shooterId: u.id, targetId: t.id, x1: u.x, y1: u.y, x2: aim.x, y2: aim.y, melee: def.range < 1 });
+      }
+      continue;
+    }
 
     maybeRetreat(state, u, st.maxHp);
     if (u.order.type === 'retreat') {
@@ -374,6 +406,18 @@ export function updateUnits(state: GameState): void {
     }
   }
   for (const h of hits) applyDamage(state, h.target, h.damage, h.from);
+}
+
+/** One step of direct movement: straight, or sliding along whatever blocks it. */
+function steerStep(state: GameState, u: Unit, dx: number, dy: number, step: number): void {
+  const r = unitDef(state, u.type).radius * 0.9;
+  const nx = Math.max(0.01, Math.min(state.map.width - 0.01, u.x + dx * step));
+  const ny = Math.max(0.01, Math.min(state.map.height - 0.01, u.y + dy * step));
+  if (canOccupy(state, u.x, u.y, nx, ny, r)) {
+    u.x = nx;
+    u.y = ny;
+  } else if (dx !== 0 && canOccupy(state, u.x, u.y, nx, u.y, r)) u.x = nx;
+  else if (dy !== 0 && canOccupy(state, u.x, u.y, u.x, ny, r)) u.y = ny;
 }
 
 /** Push overlapping units apart a little each tick. */

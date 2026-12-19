@@ -48,6 +48,8 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     lastCombat: NO_COMBAT,
     buffs: [],
     dash: null,
+    push: null,
+    busyUntil: 0,
   };
   state.units.push(u);
   return u;

@@ -30,6 +30,8 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   HERO_DEAD: '英雄陣亡中，等復活',
   SKILL_LOCKED: '技能還沒解鎖（需要更高等級）',
   ON_COOLDOWN: '技能冷卻中',
+  STUNNED: '被暈眩了，暫時不能行動',
+  BUSY: '正在施放另一個技能',
   NO_TALENT_PENDING: '現在沒有可選的天賦',
   FORTIFIED: '敵方在這個據點範圍內還有建築，要全部打掉才能佔',
 };
@@ -58,6 +60,8 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
   switch (o.type) {
     case 'idle':
       return '待命';
+    case 'steer':
+      return o.dx || o.dy ? '移動' : '待命';
     case 'move':
       return '移動';
     case 'attackMove':

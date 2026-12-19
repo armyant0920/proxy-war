@@ -259,6 +259,43 @@ export function pose(model: THREE.Object3D, def: ModelDef, clip: string, t: numb
   }
 }
 
+/**
+ * Layer one clip over what is already posed (the hero test area plays legs from the run
+ * cycle and the upper body from a skill): bones the clip moves, and that `only` accepts,
+ * are put back to rest first and then moved by the clip.
+ */
+export function layer(model: THREE.Object3D, def: ModelDef, clip: string, t: number, only: (bone: string) => boolean = () => true): void {
+  const bones = model.userData.bones as Record<string, THREE.Object3D>;
+  const c = def.anims?.[clip];
+  if (!c) return;
+  const tt = c.loop === false ? Math.min(t, c.length) : t % c.length;
+  const touched = new Set<string>();
+  for (const name of Object.keys(c.tracks)) {
+    const bone = name.split('.')[0]!;
+    if (!only(bone) || touched.has(bone)) continue;
+    touched.add(bone);
+    const b = bones[bone];
+    const r = b?.userData.rest as { pos: THREE.Vector3; rot: THREE.Euler; scl: THREE.Vector3 } | undefined;
+    if (!b || !r) continue;
+    b.position.copy(r.pos);
+    b.rotation.copy(r.rot);
+    b.scale.copy(r.scl);
+  }
+  for (const [name, keys] of Object.entries(c.tracks)) {
+    const [bone, kind, axis] = name.split('.') as [string, string, 'x' | 'y' | 'z' | 'all'];
+    const b = bones[bone];
+    if (!b || !keys.length || !touched.has(bone)) continue;
+    const v = sampleKeys(keys, tt);
+    if (kind === 'rot' && axis !== 'all') b.rotation[axis] += v * DEG;
+    else if (kind === 'pos' && axis !== 'all') b.position[axis] += v;
+    else if (kind === 'scale') {
+      const k = Math.max(1e-4, v);
+      if (axis === 'all') b.scale.setScalar(k);
+      else b.scale[axis] = k;
+    }
+  }
+}
+
 /** Problems a person (or Claude) should fix, in plain words; empty when the model builds. */
 export function check(def: ModelDef): string[] {
   const out: string[] = [];

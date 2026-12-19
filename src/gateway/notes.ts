@@ -27,6 +27,8 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       return `攻擊移動 ${n(c.unitIds)} 單位 → ${at(c.x, c.y)}`;
     case 'attack':
       return `${n(c.unitIds)} 單位攻擊 #${c.targetId}`;
+    case 'steer':
+      return `操控 ${n(c.unitIds)} 單位 ${c.dx || c.dy ? `往 (${c.dx.toFixed(2)},${c.dy.toFixed(2)})` : '停下'}`;
     case 'stop':
       return `停止 ${n(c.unitIds)} 單位`;
     case 'capture': {

@@ -154,8 +154,95 @@ export function validateContent(src: unknown): ContentError[] {
   if (!Array.isArray(s.startUnits)) err('startUnits', 'must be a list of unit ids');
   else s.startUnits.forEach((t, i) => typeof t === 'string' && isObj(units[t]) ? undefined : err(`startUnits[${i}]`, `unknown unit "${String(t)}"`));
 
-  const KINDS = ['buff', 'strike', 'dash'];
-  const TARGETS = ['self', 'point', 'unit'];
+  const statuses = (isObj(s.statuses) ? s.statuses : {}) as unknown as Record<string, Record<string, unknown>>;
+  for (const [k, st] of Object.entries(statuses)) {
+    const p = `statuses.${k}`;
+    if (!isObj(st)) { err(p, 'must be an object'); continue; }
+    str(`${p}.name`, st.name);
+    str(`${p}.text`, st.text);
+    for (const key of ['speedMult', 'damageMult', 'damageTakenMult']) num(`${p}.${key}`, st[key], 0, 10, true);
+    for (const key of ['stun', 'root']) if (st[key] !== undefined && typeof st[key] !== 'boolean') err(`${p}.${key}`, 'must be true or false');
+  }
+  const props = (isObj(s.props) ? s.props : {}) as unknown as Record<string, Record<string, unknown>>;
+  for (const [k, pr] of Object.entries(props)) {
+    const p = `props.${k}`;
+    if (!isObj(pr)) { err(p, 'must be an object'); continue; }
+    str(`${p}.name`, pr.name);
+    num(`${p}.w`, pr.w, 1, 8);
+    num(`${p}.h`, pr.h, 1, 8);
+    num(`${p}.hp`, pr.hp, 1);
+  }
+
+  /** An effect tree: known blocks, numbers or "$key" of the skill's p, known statuses. */
+  const effectsOk = (path: string, list: unknown, params: Record<string, unknown>, depth: number): void => {
+    if (!Array.isArray(list)) {
+      err(path, 'must be a list of effects');
+      return;
+    }
+    if (depth > 6) {
+      err(path, 'effects nest too deep (at most 6 levels)');
+      return;
+    }
+    list.forEach((e, i) => {
+      const ep = `${path}[${i}]`;
+      if (!isObj(e)) {
+        err(ep, 'must be an object');
+        return;
+      }
+      const n = (key: string, optional = false, min = 0, max = 1000) => {
+        const v = e[key];
+        if (v === undefined) {
+          if (!optional) err(`${ep}.${key}`, 'is required');
+          return;
+        }
+        if (typeof v === 'string') {
+          if (!(v.startsWith('$') && isNum(params[v.slice(1)]))) err(`${ep}.${key}`, `"${v}" must name a number in this skill's "p" (as "$name")`);
+          return;
+        }
+        num(`${ep}.${key}`, v, min, max);
+      };
+      switch (e.do) {
+        case 'projectile':
+          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5);
+          effectsOk(`${ep}.onHit`, e.onHit, params, depth + 1);
+          if (e.onEnd !== undefined) effectsOk(`${ep}.onEnd`, e.onEnd, params, depth + 1);
+          break;
+        case 'lob':
+          n('speed', false, 0.1, 200);
+          effectsOk(`${ep}.onLand`, e.onLand, params, depth + 1);
+          break;
+        case 'area':
+          if (!['circle', 'cone', 'line'].includes(e.shape as string)) err(`${ep}.shape`, 'must be circle, cone or line');
+          n('radius', false, 0, 50); n('delay', true, 0, 60); n('structures', true, 0, 10);
+          if (e.shape === 'cone') n('angle', false, 1, 360);
+          if (e.shape === 'line') n('width', false, 0.05, 20);
+          if (e.at !== undefined && e.at !== 'caster' && e.at !== 'here') err(`${ep}.at`, 'must be "caster" or "here"');
+          if (e.who !== undefined && !['enemies', 'allies', 'all'].includes(e.who as string)) err(`${ep}.who`, 'must be enemies, allies or all');
+          effectsOk(`${ep}.onHit`, e.onHit, params, depth + 1);
+          break;
+        case 'damage':
+        case 'heal':
+          n('amount', false, 0, 100000);
+          break;
+        case 'knockback':
+          n('distance', false, 0, 30); n('time', true, 0.02, 5);
+          break;
+        case 'status':
+          if (typeof e.id !== 'string' || !isObj(statuses[e.id])) err(`${ep}.id`, `must be one of the statuses (${Object.keys(statuses).join(', ') || 'none defined'})`);
+          n('duration', false, 0, 120);
+          break;
+        case 'dash':
+          n('distance', false, 0, 30); n('speed', false, 0.1, 200);
+          if (e.onEnd !== undefined) effectsOk(`${ep}.onEnd`, e.onEnd, params, depth + 1);
+          break;
+        default:
+          err(`${ep}.do`, 'must be projectile, lob, area, damage, heal, knockback, status or dash');
+      }
+    });
+  };
+
+  const KINDS = ['buff', 'strike', 'dash', 'effects'];
+  const TARGETS = ['self', 'point', 'unit', 'direction'];
   for (const [k, sk] of Object.entries(skills)) {
     const p = `skills.${k}`;
     if (!isObj(sk)) {
@@ -173,6 +260,11 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.unlock`, sk.unlock, 1, 100);
     if (!isObj(sk.p)) err(`${p}.p`, 'must be an object of numbers');
     else for (const [pk, pv] of Object.entries(sk.p)) num(`${p}.p.${pk}`, pv);
+    if (sk.kind === 'effects') {
+      effectsOk(`${p}.effects`, sk.effects, isObj(sk.p) ? sk.p : {}, 0);
+      num(`${p}.windup`, sk.windup, 0, 10, true);
+      if (sk.target === 'unit') err(`${p}.target`, 'an effects skill aims at a direction, a point or itself');
+    } else if (sk.target === 'direction') err(`${p}.target`, 'only an "effects" skill aims at a direction');
   }
 
   for (const [k, t] of Object.entries(talents)) {
@@ -258,13 +350,19 @@ export function compileContent(src: ContentSource): Content {
   const skills: Record<string, SkillDef> = {};
   for (const [k, sk] of Object.entries(src.skills)) {
     const p = { ...sk.p };
-    if (p.duration !== undefined) p.duration = ticks(p.duration);
-    if (p.delay !== undefined) p.delay = ticks(p.delay);
-    skills[k] = { ...sk, cooldown: ticks(sk.cooldown), p };
+    // "effects" skills keep seconds in p (their effects turn times into ticks when cast).
+    if (sk.kind !== 'effects') {
+      if (p.duration !== undefined) p.duration = ticks(p.duration);
+      if (p.delay !== undefined) p.delay = ticks(p.delay);
+    }
+    skills[k] = { ...sk, cooldown: ticks(sk.cooldown), p, ...(sk.effects ? { effects: JSON.parse(JSON.stringify(sk.effects)) } : {}) };
   }
   const talents: Record<string, TalentDef> = {};
   for (const [k, t] of Object.entries(src.talents))
-    talents[k] = { ...t, mods: t.mods.map((m) => (TIME_KEYS.has(m.key) && m.add !== undefined ? { ...m, add: ticks(m.add) } : { ...m })) };
+    talents[k] = {
+      ...t,
+      mods: t.mods.map((m) => (TIME_KEYS.has(m.key) && m.add !== undefined && src.skills[m.on]?.kind !== 'effects' ? { ...m, add: ticks(m.add) } : { ...m })),
+    };
   const r = src.heroRules;
   return {
     id: src.id,
@@ -289,6 +387,8 @@ export function compileContent(src: ContentSource): Content {
       autoPickAt: ticks(r.autoPickAt),
       dashMax: ticks(r.dashMax),
     },
+    statuses: JSON.parse(JSON.stringify(src.statuses ?? {})),
+    props: JSON.parse(JSON.stringify(src.props ?? {})),
     heroIds: Object.keys(src.heroes),
     hq: Object.keys(src.buildings).find((k) => src.buildings[k]!.main)!,
     hash: hashSource(src),

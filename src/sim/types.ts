@@ -1,4 +1,5 @@
 import type { BuildingType, Content, HeroId, SkillParams, Stance, UnitType } from './config';
+import type { Effect } from '../content/types';
 
 export type PlayerId = number;
 export type EntityId = number;
@@ -30,6 +31,8 @@ export type Order =
   | { type: 'capture'; pointId: EntityId; x: number; y: number }
   /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
   | { type: 'guard'; x: number; y: number; radius: number }
+  /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
+  | { type: 'steer'; dx: number; dy: number }
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
   | { type: 'retreat'; x: number; y: number; resume: Order | null };
 
@@ -64,6 +67,71 @@ export interface Unit {
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */
   dash: { targetId: EntityId; damage: number; speedMult: number; until: number } | null;
+  /** Moved by force (knockback) or by its own skill (an effects dash): per-tick step, ticks left, what follows. */
+  push: { vx: number; vy: number; left: number; then: PendingEffects | null } | null;
+  /** Winding up a skill: stands still and does nothing else until this tick. */
+  busyUntil: number;
+}
+
+/** Effects waiting to happen: a thrown grenade in the air, a fuse, a wind-up, a dash's ending. */
+export interface PendingEffects {
+  id: EntityId;
+  /** What it is, for the picture: a lob in the air, an area about to go off, a skill being wound up. */
+  kind: 'lob' | 'area' | 'cast' | 'then';
+  owner: PlayerId;
+  casterId: EntityId;
+  skill: string;
+  at: number;
+  /** Where it happens, and the aim (unit vector). */
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  /** The skill's target point. */
+  px: number;
+  py: number;
+  /** The skill's reach when it was cast. */
+  range: number;
+  /** A lob's start (for its flight). */
+  fromX?: number;
+  fromY?: number;
+  born: number;
+  /** For an area: its shape, to show the warning. */
+  shape?: { shape: 'circle' | 'cone' | 'line'; radius: number; angle?: number; width?: number };
+  effects: Effect[];
+}
+
+/** A shot in flight (effects "projectile"). */
+export interface Missile {
+  id: EntityId;
+  owner: PlayerId;
+  casterId: EntityId;
+  skill: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  /** Tiles per tick, tiles still to fly, hit radius. */
+  step: number;
+  left: number;
+  width: number;
+  pierce: boolean;
+  /** Units already hit (pierce). */
+  hit: EntityId[];
+  onHit: Effect[];
+  onEnd: Effect[];
+}
+
+/** A destructible obstacle on the map: blocks movement and shots until destroyed. */
+export interface Prop {
+  id: EntityId;
+  type: string;
+  tx: number;
+  ty: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
 }
 
 export interface Buff {
@@ -171,6 +239,17 @@ export interface ShotEvent {
   melee: boolean;
   /** A strike landing: blast radius at (x1, y1). */
   blast?: number;
+  /**
+   * Effects skills, for the picture: "cast" (a hero starts a skill; x2,y2 = aim point),
+   * "area" (a shape goes off at x1,y1 toward x2,y2), "impact" (a shot hits at x2,y2).
+   */
+  fx?: 'cast' | 'area' | 'impact';
+  skill?: string;
+  shape?: 'circle' | 'cone' | 'line';
+  r?: number;
+  /** Cone: full angle in degrees. Line: width. */
+  angle?: number;
+  width?: number;
 }
 
 export interface GameState {
@@ -191,8 +270,15 @@ export interface GameState {
   detachments: Detachment[]; // sorted by id
   /** Strikes on their way down (sorted by id). */
   strikes: Strike[];
+  /** Effects skills: shots in flight and effects waiting to happen (sorted by id). */
+  missiles: Missile[];
+  pending: PendingEffects[];
+  /** Destructible obstacles (sorted by id); their tiles are in `occupancy` too. */
+  props: Prop[];
   /** Heroes are on in this game (auto-picked at HERO_RULES.autoPickAt). */
   heroes: boolean;
+  /** A test area (sandbox.ts): nobody wins or loses, heroes come back at their start. */
+  sandbox?: boolean;
   /** Per player: 0 unexplored, 1 explored, 2 visible now. */
   vision: Uint8Array[];
   memory: Map<EntityId, BuildingMemory>[];

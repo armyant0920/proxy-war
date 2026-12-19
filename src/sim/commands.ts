@@ -18,6 +18,8 @@ export type CommandBody =
   | { type: 'attackMove'; unitIds: EntityId[]; x: number; y: number }
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
   | { type: 'stop'; unitIds: EntityId[] }
+  /** Direct control (ARPG style): walk this way until told otherwise; (0, 0) stands still. Shoots what is in range, never chases. */
+  | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
   | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
@@ -73,6 +75,8 @@ export type RejectReason =
   | 'HERO_DEAD'
   | 'SKILL_LOCKED'
   | 'ON_COOLDOWN'
+  | 'STUNNED'
+  | 'BUSY'
   | 'NO_TALENT_PENDING'
   | 'FORTIFIED';
 
@@ -156,6 +160,23 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
         u.targetId = null;
         resetMotion(u);
       });
+      return { ok: true };
+    }
+    case 'steer': {
+      if (!isNum(cmd.dx) || !isNum(cmd.dy)) return reject('BAD_ARGS');
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      // Any length in, a unit vector (or nothing) out.
+      const len = Math.sqrt(cmd.dx * cmd.dx + cmd.dy * cmd.dy);
+      const dx = len > 1e-6 ? cmd.dx / len : 0;
+      const dy = len > 1e-6 ? cmd.dy / len : 0;
+      for (const u of units) {
+        if (u.order.type !== 'steer') {
+          u.targetId = null;
+          resetMotion(u);
+        }
+        u.order = { type: 'steer', dx, dy };
+      }
       return { ok: true };
     }
     case 'attack': {
