@@ -84,7 +84,7 @@ export function serve(opts: ServerOptions): Promise<Server> {
       content: opts.content,
       map: opts.map,
     });
-    lobby.add(main, '主房間', MAIN_ROOM);
+    lobby.add(main, '主房間', MAIN_ROOM, true);
   }
   const root = resolve(opts.staticDir ?? 'dist');
   const json = (res: ServerResponse, status: number, body: unknown) => {

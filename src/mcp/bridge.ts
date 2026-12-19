@@ -74,10 +74,13 @@ export class GameLink {
         close: () => {
           this.ready = null;
           this.ch = null;
+          // Closed before we got a seat: give up now instead of leaving the tool call waiting.
+          fail(new Error(`the game server at ${where} closed the connection before giving us a seat`));
         },
         open: () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment }),
         message: (m) => {
           if (m.t === 'welcome') ok();
+          if (m.t === 'error' && m.reason === 'NO_ROOM') fail(new Error(`${m.detail ?? 'no such room'} — the room may have been closed; restart the game server`));
           if (m.t === 'error' && m.reason === 'NO_SEAT') fail(new Error(`the server has no free agent seat (${m.detail ?? ''})`));
           if (m.t === 'error' && (m.reason === 'NO_DETACHMENT' || m.reason === 'DETACHMENT_TAKEN' || m.reason === 'AGENT_LIMIT')) {
             ch.close();
