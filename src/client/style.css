@@ -455,3 +455,5 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #herolab .hl-skills:has(.hl-fire) { grid-template-columns: repeat(2, 64px) 96px; }
   #herolab .hl-skills .hl-fire { grid-row: span 2; grid-column: 3; }
 }
+#herolab .hl-fire.held { border-color: #fff1c2; box-shadow: 0 0 18px #e0a040; }
+#herolab .hl-fire::after { content: '◀ 滑動轉身 ▶'; display: block; font-size: 10px; font-weight: 600; color: #e9c890; margin-top: 2px; }
