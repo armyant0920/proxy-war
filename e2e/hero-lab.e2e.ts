@@ -152,6 +152,23 @@ describe('英雄測試區', () => {
     await phone.tap('#hlHelp [data-hl=help]');
     await phone.tap('#herolab [data-hl="mode:follow"]');
     await phone.tap('#hlHelp [data-hl=help]');
+    // Both thumbs at once: the left one on the stick, the right one holding fire and sliding to turn.
+    const cdp = await phone.context().newCDPSession(phone);
+    const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
+    const fb = (await phone.locator('#hlHud [data-fire]').boundingBox())!;
+    const fx = fb.x + fb.width / 2, fy = fb.y + fb.height / 2;
+    const h0 = Number(await phone.getAttribute('#herolab', 'data-heading'));
+    await touch('touchStart', [{ x: 150, y: 250, id: 1 }]);
+    await touch('touchMove', [{ x: 150, y: 200, id: 1 }]);
+    await touch('touchStart', [{ x: 150, y: 200, id: 1 }, { x: fx, y: fy, id: 2 }]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [{ x: 150, y: 200, id: 1 }, { x: fx - i * 12, y: fy, id: 2 }]);
+      await phone.waitForTimeout(40);
+    }
+    await cooling(phone, 0);
+    const h1 = Number(await phone.getAttribute('#herolab', 'data-heading'));
+    expect(Math.abs(h1 - h0)).toBeGreaterThan(0.4);
+    await touch('touchEnd', []);
     await phone.tap('#hlHud [data-weapon="2"]');
     await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"].on'));
     await phone.tap('#hlHud [data-fire]');

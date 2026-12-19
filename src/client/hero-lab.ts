@@ -348,10 +348,6 @@ export class HeroLab {
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
       if (this.stick?.id === e.pointerId) { this.stick.x = e.clientX; this.stick.y = e.clientY; }
       if (this.armed?.touch?.id === e.pointerId) { this.armed.touch.x = e.clientX; this.armed.touch.y = e.clientY; }
-      if (this.turnDrag?.id === e.pointerId) {
-        this.heading += (e.clientX - this.turnDrag.x) * TURN_DRAG;
-        this.turnDrag.x = e.clientX;
-      }
     });
     cv.addEventListener('pointerleave', () => { this.mouse.in = false; });
     cv.addEventListener('wheel', (e) => {
@@ -405,7 +401,15 @@ export class HeroLab {
         const fire = t.closest('[data-fire]');
         const w = t.closest('[data-weapon]') as HTMLElement | null;
         const sk = t.closest('[data-slot]');
-        if (fire) { e.preventDefault(); this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
+        if (fire) {
+          // The fire button is also the turning control: hold to fire, slide the same thumb to
+          // turn. Two thumbs then cover all three: left moves, right fires and turns.
+          e.preventDefault();
+          this.firing = { id: e.pointerId };
+          this.shotUntil = performance.now() + 300;
+          this.turnDrag = { id: e.pointerId, x: e.clientX };
+          (fire as HTMLElement).classList.add('held');
+        }
         else if (w) { e.preventDefault(); this.selectWeapon(Number(w.dataset.weapon)); }
         else if (t.closest('[data-next]')) { e.preventDefault(); this.selectWeapon(this.weapon + 1); }
         else if (sk) { e.preventDefault(); this.followSkill(); }
@@ -427,9 +431,15 @@ export class HeroLab {
     // The finger may leave the button while aiming: follow it and let go anywhere on the screen.
     window.addEventListener('pointermove', (e) => {
       if (this.armed?.touch?.id === e.pointerId) { this.armed.touch.x = e.clientX; this.armed.touch.y = e.clientY; }
+      // Turning: a drag on the right side of the field, the right mouse button, or the fire button.
+      if (this.turnDrag?.id === e.pointerId) {
+        this.heading += (e.clientX - this.turnDrag.x) * TURN_DRAG;
+        this.turnDrag.x = e.clientX;
+      }
     });
+    const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
     window.addEventListener('pointerup', (e) => {
-      if (this.firing?.id === e.pointerId) this.firing = null;
+      if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
       if (this.armed?.touch?.id !== e.pointerId) return;
       this.cast(this.armed.slot);
@@ -437,7 +447,8 @@ export class HeroLab {
     });
     window.addEventListener('pointercancel', (e) => {
       if (this.armed?.touch?.id === e.pointerId) this.armed = null;
-      if (this.firing?.id === e.pointerId) this.firing = null;
+      if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
+      if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
     });
   }
 
@@ -589,6 +600,7 @@ export class HeroLab {
     this.pivot.x = this.cam.viewW / 2;
     this.pivot.y = this.cam.viewH * 0.66;
     this.pivot.angle = -Math.PI / 2 - this.heading;
+    this.root.dataset.heading = this.heading.toFixed(3);
     void now;
   }
 
@@ -911,7 +923,7 @@ export class HeroLab {
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
       : '<li><b>右鍵</b>點地面走過去，點敵人攻擊；<b>S</b> 停下</li><li><b>Q W E R</b>：按住看範圍，放開往滑鼠方向施放</li>';
     const follow = this.touch
-      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>右半邊螢幕左右拖曳：轉身（畫面跟著轉）</li><li>按住「開火」連續射擊；點武器按鈕換武器；震盪衝擊點一下就往前施放</li>'
+      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>；不想開火時，在右半邊空地左右拖曳也能轉身</li><li>點武器按鈕換武器；震盪衝擊點一下就往前施放</li>'
       : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li>';
     el.innerHTML = this.mode === 'follow'
       ? `<h3>跟隨視角（測試中）</h3>
