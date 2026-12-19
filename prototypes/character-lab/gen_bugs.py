@@ -14,7 +14,22 @@ PALETTE = {
 }
 
 
+def death_curl(bones, length=0.9):
+    """Dying bug: legs curl up under it, the body drops to the ground and rolls a little onto its side."""
+    body = next(b for b in bones if b['id'] == 'body')
+    h = body['at'][1]
+    t = {'body.pos.y': [[0, 0], [0.15 * length, 0.05, 'out'], [0.7 * length, -(h - 0.14), 'in'], [length, -(h - 0.16)]],
+         'body.rot.z': [[0, 0], [0.7 * length, 16, 'in'], [length, 14]]}
+    for b in bones:
+        if b['id'][:1] in 'lr' and b['id'][1:].isdigit():
+            s = 1 if b['id'][0] == 'l' else -1
+            t[f"{b['id']}.rot.z"] = [[0, 0], [0.25 * length, s * -15], [0.7 * length, s * 62, 'in'], [length, s * 58]]
+    return {'length': length, 'loop': False, 'tracks': t}
+
+
 def model(name, bones, parts, anims):
+    if any(b['id'] == 'body' for b in bones) and 'death' not in anims and 'walk' in anims:
+        anims = anims | {'death': death_curl(bones)}
     return {'name': name, 'palette': copy.deepcopy(PALETTE), 'bones': bones, 'parts': parts, 'anims': anims}
 
 

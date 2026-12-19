@@ -20,7 +20,9 @@ import type { ArtSkin } from '../art/bake';
 // you see touching really is touching.
 
 export interface Effect {
-  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal' | 'pulse' | 'label' | 'spark' | 'streak';
+  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal' | 'pulse' | 'label' | 'spark' | 'streak' | 'collapse';
+  /** wreck / collapse (art test): the unit or building type, to find its model. */
+  type?: string;
   /** label: the text (a skill's name). */
   text?: string;
   r?: number;
@@ -294,7 +296,8 @@ export class Renderer {
     for (const u of prev.units) {
       if (live.has(u.id) || !inView(u.x, u.y)) continue;
       const def = unitDef(obs, u.type);
-      this.effects.push({ kind: 'wreck', x1: u.x, y1: u.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: 1600, r: def.radius, look: lookOf(def), angle: this.face.get(u.id) ?? 0 });
+      // With the art test's models the body plays its death and lies there a while before fading.
+      this.effects.push({ kind: 'wreck', type: u.type, x1: u.x, y1: u.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: this.skin ? 3200 : 1600, r: def.radius, look: lookOf(def), angle: this.face.get(u.id) ?? 0 });
       for (let i = 0; i < 5; i++) this.debris(u.x, u.y, now, 0.9, i);
       this.face.delete(u.id); this.fired.delete(u.id); this.hit.delete(u.id);
     }
@@ -304,6 +307,7 @@ export class Renderer {
       const cx = b.tx + b.w / 2, cy = b.ty + b.h / 2;
       if (!inView(cx, cy)) continue;
       this.effects.push({ kind: 'boom', x1: cx, y1: cy, x2: cx, y2: cy, owner: b.owner, born: now, life: 1100, r: Math.max(b.w, b.h) * 0.8 });
+      if (this.skin) this.effects.push({ kind: 'collapse', type: b.type, x1: cx, y1: cy, x2: b.w, y2: b.h, owner: b.owner, born: now, life: 1800 });
       for (let i = 0; i < 16; i++) this.debris(cx, cy, now, 2.6, i);
       for (let i = 0; i < 5; i++) this.effects.push({ kind: 'smoke', x1: cx + (i - 2) * 0.4, y1: cy + ((i * 7) % 3 - 1) * 0.4, x2: 0, y2: 0, owner: 0, born: now + i * 60, life: 2200, r: 0.5 + (i % 3) * 0.2 });
       this.decals.push({ x: cx, y: cy, r: Math.max(b.w, b.h) * 0.7 });
@@ -504,6 +508,8 @@ export class Renderer {
       for (const b of obs.buildings) items.push({ y: b.ty + b.h - 0.3, id: b.id, draw: () => this.artBuilding(r, b, now) });
       for (const it of placed) items.push({ y: it.y, id: it.u.id, draw: () => this.artUnit(r, it.u, it.p, it.x, it.y, now) });
       items.sort((a, b) => a.y - b.y || a.id - b.id);
+      // The fallen lie under the living.
+      for (const e of this.effects) if (e.kind === 'wreck' || e.kind === 'collapse') this.artDeath(e, now);
       for (const it of items) it.draw();
       for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
     } else {
@@ -765,7 +771,7 @@ export class Renderer {
     const aiming = f && now - f.at < 1200;
     const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
     const face = this.turn(u.id, want, 0.3);
-    const atk = skin.clipLength(u.type, 'attack');
+    const atk = skin.clipLength(u.type, 'attack', u.owner);
     const [clip, t] = f && now - f.at < atk * 1000 ? ['attack', (now - f.at) / 1000] : moving ? ['walk', now / 1000 + u.id * 0.37] : ['idle', now / 1000 + u.id * 0.53];
     const sp = skin.unit(u.type, u.owner, clip, t, face);
     if (!sp) return this.ground1(() => this.drawUnit(r, u, p, x, y, now));
@@ -821,7 +827,7 @@ export class Renderer {
     const skin = this.skin!;
     const z = cam.zoom;
     const f = this.fired.get(b.id);
-    const atk = skin.clipLength(b.type, 'attack');
+    const atk = skin.clipLength(b.type, 'attack', b.owner);
     const [clip, t] = f && atk && now - f.at < atk * 1000 ? ['attack', (now - f.at) / 1000] : ['idle', now / 1000 + b.id * 0.41];
     const sp = skin.building(b.type, b.owner, clip, t);
     if (!sp) return this.ground1(() => this.drawBuilding(r, b, now));
@@ -841,6 +847,45 @@ export class Renderer {
       if (b.complete === false && b.buildProgress !== undefined) bar(ctx, s.x + 2, bottom, w - 4, 4, b.buildProgress, '#e8e8e8');
       else if (b.queue && b.queue.length && b.produceProgress !== undefined) bar(ctx, s.x + 2, bottom, w - 4, 4, b.produceProgress, C.gold);
     }
+  }
+
+  /**
+   * A unit's death clip (it ends lying down, then fades), or a building sinking into the
+   * ground behind its explosion.
+   */
+  private artDeath(e: Effect, now: number): void {
+    const skin = this.skin!;
+    const { ctx, camera: cam } = this;
+    const age = now - e.born;
+    if (age < 0 || age > e.life || !e.type) return;
+    const fade = Math.min(1, Math.max(0, (e.life - age) / (e.life * 0.35)));
+    const s = cam.toScreen(e.x1, e.y1);
+    if (e.kind === 'wreck') {
+      const sp = skin.unit(e.type, e.owner, 'death', age / 1000, e.angle ?? 0);
+      if (!sp) return;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      this.blit(sp.s, s.x, s.y, cam.zoom * sp.tiles, false);
+      ctx.restore();
+      return;
+    }
+    const sp = skin.building(e.type, e.owner, 'idle', 0);
+    if (!sp) return;
+    const z = cam.zoom;
+    const k = Math.min(1, age / (e.life * 0.75));
+    const drop = k * k * sp.height * z * Math.cos(Math.asin(Math.min(1, cam.tilt)) || 0);
+    const shake = (1 - k) * Math.sin(age / 18) * z * 0.05;
+    // Clip at the footprint's front edge so it sinks into the ground instead of sliding down.
+    const front = s.y + ((e.y2 ?? 2) / 2) * cam.tilt * z;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(s.x - 1e4, front - 2e4, 2e4, 2e4);
+    ctx.clip();
+    ctx.globalAlpha = Math.min(1, fade * 1.5) * 0.95;
+    ctx.filter = 'brightness(0.55) saturate(0.6)';
+    this.blit(sp.s, s.x + shake, s.y + drop, z * sp.tiles, false);
+    ctx.filter = 'none';
+    ctx.restore();
   }
 
   /** Draw a sprite with its ground point at (x, y); pxPerUnit is screen pixels per model unit. */
@@ -980,7 +1025,7 @@ export class Renderer {
     for (const e of this.effects) {
       const age = now - e.born;
       if (age < 0) continue;
-      if (this.skin && e.kind === 'wreck') continue;
+      if (this.skin && (e.kind === 'wreck' || e.kind === 'collapse')) continue;
       const a = age / e.life, k = 1 - a;
       const p1 = cam.toScreen(e.x1, e.y1), p2 = cam.toScreen(e.x2, e.y2);
       ctx.save();

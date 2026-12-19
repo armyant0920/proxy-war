@@ -6,7 +6,7 @@ material language changes: rusted plates, rivets, cloth strips, salvaged parts.
     python3 prototypes/character-lab/gen_waste.py   # writes chars/waste-*.json
 """
 import json, math, os, copy
-from gen_grim import P, skeleton, walk, hold, breathe, muzzle, flash_track, clean, OUT
+from gen_grim import P, skeleton, walk, hold, breathe, muzzle, flash_track, clean, OUT, with_death
 
 PALETTE = {
     'rust': '#8a5a3c', 'rustDark': '#5e3d2a', 'scrap': '#6e6a62', 'scrapDark': '#45423d', 'coal': '#2b2927',
@@ -16,7 +16,7 @@ PALETTE = {
 
 
 def model(name, bones, parts, anims):
-    return {'name': name, 'palette': copy.deepcopy(PALETTE), 'bones': bones, 'parts': parts, 'anims': anims}
+    return {'name': name, 'palette': copy.deepcopy(PALETTE), 'bones': bones, 'parts': parts, 'anims': with_death(bones, anims)}
 
 
 def body(b=1.0, h=1.0, cloth='dust', plate='rust', team_pad='R', skirt=True):

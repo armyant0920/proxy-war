@@ -228,7 +228,8 @@ export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; versi
 }
 
 export interface ArtTestChoices {
-  set: string;
+  /** Model set for the blue and the red side: different sets make it two races at war. */
+  sides: [string, string];
   look: string;
   view: 'top' | 'tilt';
   mode: 'watch' | 'play';
@@ -236,11 +237,13 @@ export interface ArtTestChoices {
 
 /** 美術測試區: the battlefield with model-based units and buildings (a test, not the game's final look). */
 export function artTestHtml(c: ArtTestChoices & { looks: { id: string; name: string }[]; sets: { id: string; name: string }[]; progress: number | null }): string {
+  const pickSet = (id: string, v: string) => `<select id="${id}">${c.sets.map((m) => `<option value="${m.id}"${m.id === v ? ' selected' : ''}>${m.name}</option>`).join('')}</select>`;
   const radio = (name: string, v: string, label: string, on: boolean) => `<label class="mm-side"><input type="radio" name="${name}" value="${v}"${on ? ' checked' : ''}> ${label}</label>`;
   return `<h2>美術測試區 <span class="mm-test">測試中</span></h2>
-    <p class="dim">單位和建築換成用角色編輯器做的模型。兵種和玩法都不變；外觀只是測試，世界觀還沒決定。「未來戰爭」是同一種風格的一整套；「混搭」是第一版的各種參考圖。</p>
+    <p class="dim">單位和建築換成用角色編輯器做的模型。兵種和玩法都不變；外觀只是測試，世界觀還沒決定。兩邊可以選不同的套組，就像不同種族對戰。「未來戰爭」是同一種風格的一整套；「廢土拾荒」「外星蟲族」照設定稿做；「混搭」是第一版的各種參考圖。</p>
     <table class="mm-form">
-      <tr><td>套組</td><td>${c.sets.map((m) => radio('atSet', m.id, m.name, m.id === c.set)).join('')}</td></tr>
+      <tr><td>藍軍</td><td>${pickSet('atSide0', c.sides[0])}</td></tr>
+      <tr><td>紅軍</td><td>${pickSet('atSide1', c.sides[1])}</td></tr>
       <tr><td>風格</td><td>${c.looks.map((l) => radio('atLook', l.id, l.name, l.id === c.look)).join('')}</td></tr>
       <tr><td>視角</td><td>${radio('atView', 'top', '正上方（現在的樣子）', c.view === 'top')}${radio('atView', 'tilt', '斜角（類似 Dota、暴雪英霸）', c.view === 'tilt')}</td></tr>
       <tr><td>對局</td><td>${radio('atMode', 'watch', '看電腦對打', c.mode === 'watch')}${radio('atMode', 'play', '你對電腦', c.mode === 'play')}</td></tr>
