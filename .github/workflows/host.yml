@@ -4,12 +4,9 @@ name: Host executables
 # executable on each OS, start it, and check the lobby answers. Also build the
 # Claude Desktop extension (proxy-war.mcpb) and run its bridge the way Claude
 # Desktop does. The files are kept as workflow artifacts (Actions → this run → Artifacts).
+# Runs only when started by hand (Actions → Host executables → Run workflow): it uses Windows and
+# macOS machines, which on a private repository use up paid Actions minutes 2× and 10× as fast.
 on:
-  pull_request:
-    paths: ['src/**', 'scripts/**', 'assets/**', 'package*.json', '.github/workflows/host.yml']
-  push:
-    branches: [main, dev]
-    paths: ['src/**', 'scripts/**', 'assets/**', 'package*.json', '.github/workflows/host.yml']
   workflow_dispatch:
 
 jobs:
