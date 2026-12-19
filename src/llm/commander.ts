@@ -27,7 +27,7 @@ const MAX_CALLS_PER_TURN = 16;
 /** An order the game did not accept (the tool still answers normally). */
 const REFUSED = /→ (refused|.*budget)/i;
 /** Tools the browser commander leaves out: one LLM commands the whole side. */
-const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 'disband_detachment']);
+const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 'disband_detachment', 'diagnose']);
 
 const WINDOW_NOTE = `You play with decision windows: the game pauses while you think. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event to end your turn. Keep turns short — at most a handful of tool calls.`;
 const REALTIME_NOTE = `The game runs in real time and does not wait for you: while you think, the battle goes on. Between your orders units fight on their own with the built-in tactics (focus fire, wounded fall back to heal, guards hold their posts) and their stance. You are the strategist, consulted every so often: decide where to expand, what to guard, when and where to attack, what to build — orders that stay good for the next while. Each turn: read the situation, give a few orders (group orders are cheap, single-unit micromanagement is not), then call wait_for_event — it returns when something important happens. Keep turns short.`;

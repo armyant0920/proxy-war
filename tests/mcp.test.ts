@@ -37,7 +37,7 @@ describe('MCP bridge', () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
-        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'choose_talent', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules', 'pick_hero', 'use_skill',
+        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'choose_talent', 'create_detachment', 'diagnose', 'disband_detachment', 'get_map', 'get_rules', 'pick_hero', 'use_skill',
         'get_situation', 'guard', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
@@ -54,6 +54,21 @@ describe('MCP bridge', () => {
       new Promise((r) => setTimeout(() => r('hung'), 3000)),
     ]);
     expect(outcome).toMatch(/no room ZZZZ/);
+  });
+
+  it('diagnose tells what is wrong in a form the player can pass on', async () => {
+    const srv = await startServer({ port: 0, tickMs: 5, seats: [{ kind: 'agent' }, { kind: 'agent' }] });
+    cleanup = () => srv.close();
+    const link = new GameLink(`ws://localhost:${srv.port}/ws?room=GONE`, 0, 'claude');
+    const mcp = createMcpServer(link);
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test', version: '1' });
+    await Promise.all([mcp.connect(a), client.connect(b)]);
+    const r = await client.callTool({ name: 'diagnose', arguments: {} });
+    const t = (r.content as { text: string }[])[0]!.text;
+    expect(t).toMatch(/could not join: no room GONE/);
+    expect(t).toMatch(/問題回報/);
+    expect(t).toMatch(/```json proxy-war-report/);
   });
 
   it('a commander using only MCP tools plays a full match to the end', async () => {

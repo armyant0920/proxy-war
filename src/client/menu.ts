@@ -127,6 +127,7 @@ export function gameMenuHtml(s: GameMenuState): string {
       ${s.canSwitch ? '<button data-action="switch">切換操控方</button>' : ''}
       <button data-action="replay">${s.playback ? '匯出／重播…' : '匯出這一局／看重播…'}</button>
       <button data-action="help">操作說明<small>H</small></button>
+      <button data-action="report">回報問題<small>複製狀況給 AI 判斷</small></button>
       <button data-action="settingsInGame">設定</button>
     </div>
     <h4>除錯</h4>
