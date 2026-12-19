@@ -85,6 +85,12 @@ export class SkillFx {
       if (live.has(p.id)) continue;
       this.flashes.push({ kind: 'crumble', x: p.tx + p.w / 2, y: p.ty + p.h / 2, dx: p.w, dy: p.h, r: Math.max(p.w, p.h) * 0.7, owner: 0, born: now, life: 900, seed: p.id });
     }
+    // Obstacles chipped: dust and splinters where they were hit.
+    const was = new Map((prev.props ?? []).map((p) => [p.id, p.hp]));
+    for (const p of obs.props ?? []) {
+      const h = was.get(p.id);
+      if (h !== undefined && p.hp < h) this.flashes.push({ kind: 'crumble', x: p.tx + p.w / 2, y: p.ty + p.h / 2, dx: p.w, dy: p.h, r: Math.max(p.w, p.h) * 0.35, owner: 0, born: now, life: 450, seed: p.id + now });
+    }
     // Hit flashes for units whose hp dropped (skills hurt without a shot event of their own).
     const before = new Map(prev.units.map((u) => [u.id, u.hp]));
     for (const u of obs.units) {
@@ -366,7 +372,7 @@ function drawProp(ctx: CanvasRenderingContext2D, cam: Camera, p: NonNullable<Obs
   const hp = p.maxHp > 0 ? p.hp / p.maxHp : 1;
   ctx.save();
   if (!body) {
-    // Standing in 3D: a soft shadow under it here.
+    // Standing in 3D: a soft shadow under it here (its health bar is drawn over it by the 3D view).
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.fillRect(s.x + z * 0.06, s.y + z * 0.08, w, h);
     ctx.restore();

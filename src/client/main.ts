@@ -39,6 +39,7 @@ import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
 import { AgentPanel, type PanelSection } from './agent-panel';
+import { Voice, routeSpoken } from './voice';
 import { runAgent, type AgentRun } from '../agents/run-agent';
 import { DetachmentBot } from '../bots/command';
 import { MODES } from '../sim/config';
@@ -955,11 +956,74 @@ class App {
   private pendingDelegate: number[] = [];
   private panelAt = 0;
   readonly agentPanel = new AgentPanel(llmPanel, {
+    voiceStart: (key) => this.voiceStart(key),
+    voiceEnd: () => void this.voice.end(),
     tell: (key, text) => this.panelAgent(key)?.tell(text),
     guideline: (key, text) => this.setGuideline(Number(key.slice(4)), text),
     recall: (key) => this.recall(Number(key.slice(4))),
     close: () => (this.llm ? this.leaveLlmMatch() : this.recallAll()),
   });
+
+  // ---- voice orders: hold V (or a 🎙 button), speak, let go: the words go to an AI teammate ----
+  private voiceFor: string | null = null;
+  private voiceLast: string | null = null;
+  private voiceBubble: HTMLDivElement | null = null;
+  readonly voice = new Voice({
+    onListen: (on) => {
+      this.agentPanel.setListening(on ? this.voiceFor : null);
+      this.showVoiceBubble(on ? '' : null);
+    },
+    onHeard: (t) => this.showVoiceBubble(t),
+    onDone: (t) => this.voiceDone(t),
+    onTrouble: (msg) => this.toast(msg, 6000),
+  });
+
+  /** The AI teammates you can talk to now, with the names you might call them by. */
+  private voiceTargets(): { key: string; names: string[]; title: string }[] {
+    const out: { key: string; names: string[]; title: string }[] = [];
+    const l = this.llm;
+    if (l && l.vs !== 'human') for (const c of l.commanders) out.push({ key: `seat:${c.seat}`, names: [PLAYER_NAMES[c.seat]!], title: PLAYER_NAMES[c.seat]! });
+    for (const d of this.coop?.delegates ?? [])
+      if (d.commander) out.push({ key: `det:${d.detId}`, names: [d.name, `分隊${d.name}`, `${d.name}分隊`], title: `分隊 ${d.name}` });
+    return out;
+  }
+
+  /** Start listening (from a key press or the 🎙 button); `key` is who it is for, if the button said. */
+  voiceStart(key: string | null): void {
+    if (!this.voiceTargets().length) {
+      this.toast('還沒有能聽你說話的 AI 隊友：先選取單位，按「委派給 AI…」交給 Claude 帶的分隊，就能用語音對它下令。', 6000);
+      return;
+    }
+    this.voiceFor = key;
+    this.voice.begin();
+  }
+
+  private voiceDone(text: string): void {
+    const key = this.voiceFor;
+    this.voiceFor = null;
+    if (!text) return;
+    const targets = this.voiceTargets();
+    const r = key ? { target: targets.find((t) => t.key === key), text } : routeSpoken(text, targets, this.voiceLast);
+    if (!r?.target) return this.toast('那個 AI 隊友已經不在了，話沒有送出');
+    this.panelAgent(r.target.key)?.tell(r.text);
+    this.voiceLast = r.target.key;
+    this.toast(`已對${r.target.title}說：「${r.text}」`, 3500);
+  }
+
+  private showVoiceBubble(text: string | null): void {
+    if (text === null) {
+      this.voiceBubble?.remove();
+      this.voiceBubble = null;
+      return;
+    }
+    if (!this.voiceBubble) {
+      this.voiceBubble = document.createElement('div');
+      this.voiceBubble.id = 'voiceBubble';
+      document.body.appendChild(this.voiceBubble);
+    }
+    const who = this.voiceFor ? this.voiceTargets().find((t) => t.key === this.voiceFor)?.title : null;
+    this.voiceBubble.innerHTML = `<b>🎙 正在聽${who ? `（對${esc(who)}）` : ''}…</b><span>${text ? esc(text) : '說出命令，例如「北分隊，守住 C 點」'}</span><small>放開送出・Esc 取消</small>`;
+  }
 
   private panelAgent(key: string): Commander | undefined {
     if (key.startsWith('seat:')) return this.llm?.commanders.find((c) => c.seat === Number(key.slice(5)));
@@ -1709,6 +1773,14 @@ class App {
       return;
     }
     const lower = k.toLowerCase();
+    if (lower === 'v') {
+      if (!e.repeat && !this.voice.listening) this.voiceStart(null);
+      return;
+    }
+    if (k === 'Escape' && this.voice.listening) {
+      void this.voice.end(true);
+      return;
+    }
     if (/^[1-9]$/.test(k)) {
       const n = Number(k);
       if (e.ctrlKey || e.metaKey) {
@@ -2817,7 +2889,11 @@ canvas.addEventListener(
   { passive: false },
 );
 window.addEventListener('keydown', (e) => app.onKey(e));
-window.addEventListener('keyup', (e) => app.keys.delete(e.key));
+window.addEventListener('keyup', (e) => {
+  app.keys.delete(e.key);
+  if (e.key.toLowerCase() === 'v' && app.voice.listening) void app.voice.end();
+});
+void app.voice.ready.then((on) => app.agentPanel.setVoice(on));
 window.addEventListener('blur', () => app.keys.clear());
 window.addEventListener('resize', () => app.renderer.resize());
 document.addEventListener('fullscreenchange', () => {

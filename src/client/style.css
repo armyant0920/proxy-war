@@ -440,3 +440,12 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #herolab .hl-skill { width: 64px; height: 64px; border-radius: 50%; }
   #herolab .hl-help { left: 8px; right: 8px; max-width: none; font-size: 14px; }
 }
+
+/* 語音下令 */
+#llmpanel .llm-tell .mic { display: none; touch-action: none; }
+#llmpanel.voice .llm-tell .mic { display: inline-block; }
+#llmpanel .llm-tell .mic.on { background: #7a2b22; border-color: #ff8a7a; }
+#voiceBubble { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 60; max-width: min(560px, 90vw); background: rgba(18,20,14,0.94); border: 1px solid #c9a43c; border-radius: 12px; padding: 8px 14px; color: #f1ead2; display: flex; flex-direction: column; gap: 3px; pointer-events: none; box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+#voiceBubble b { color: #ffd166; }
+#voiceBubble span { font-size: 16px; }
+#voiceBubble small { color: #a9ad98; }

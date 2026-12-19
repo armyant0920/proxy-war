@@ -23,6 +23,8 @@ export interface FakeClaude {
   mode?: 'play' | { code: string; reason?: string; afterTurns?: number };
   /** Milliseconds each turn takes. */
   delay?: number;
+  /** Dictation: what the player "says" each time they hold the voice key (no dictation without it). */
+  say?: string;
 }
 
 /** A page on the game; with `claude`, inside a fake Claude viewer. */
@@ -63,7 +65,22 @@ const FAKE_CLAUDE = `(cfg) => {
   };
   sample.limits = async () => ({ maxPromptBytes: 2000000, tools: { maxCount: 20 } });
   const downloads = { save: async (f) => { saved.push({ filename: f.filename, data: typeof f.data === 'string' ? f.data : '[blob ' + f.data.size + ']' }); return { saved: true }; } };
-  window.claude = { use: async (name) => (name === 'sample' ? sample : name === 'downloads' ? downloads : null) };
+  const hs = { p: [], f: [], s: [] };
+  let on = false;
+  const dictation = cfg.say === undefined ? null : {
+    start: async () => { on = true; hs.s.forEach((h) => h({ state: 'listening' })); setTimeout(() => on && hs.p.forEach((h) => h({ text: cfg.say.slice(0, 3) })), 60); },
+    stop: async () => {
+      if (!on) return;
+      on = false;
+      hs.f.forEach((h) => h({ text: cfg.say }));
+      hs.p.forEach((h) => h({ text: '' }));
+      hs.s.forEach((h) => h({ state: 'idle', reason: 'stopped' }));
+    },
+    onPartial: (h) => { hs.p.push(h); return () => {}; },
+    onFinal: (h) => { hs.f.push(h); return () => {}; },
+    onState: (h) => { hs.s.push(h); return () => {}; },
+  };
+  window.claude = { use: async (name) => (name === 'sample' ? sample : name === 'downloads' ? downloads : name === 'dictation' ? dictation : null) };
 }`;
 
 /** Click a button by its visible text inside a container. */

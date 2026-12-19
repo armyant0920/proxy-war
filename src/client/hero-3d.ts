@@ -64,6 +64,13 @@ interface Body {
 
 const DEG = Math.PI / 180;
 
+/** A model's part meshes in the order they were defined (their ink outlines are children, not listed). */
+function partMeshes(g: THREE.Object3D): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  g.traverse((o) => { if (typeof o.userData.part === 'number') out.push(o); });
+  return out.sort((a, b) => (a.userData.part as number) - (b.userData.part as number));
+}
+
 function shade(hex: string, k: number): string {
   const n = parseInt(hex.slice(1), 16);
   const c = (s: number) => Math.round(((n >> s) & 255) * k).toString(16).padStart(2, '0');
@@ -83,6 +90,7 @@ export class Hero3D {
   /** Elevation of the camera in degrees (90: straight down). */
   el = 55;
   failed = false;
+  private lastNow = 0;
 
   constructor(models = labModels()) {
     this.models = models;
@@ -101,6 +109,11 @@ export class Hero3D {
   /** This unit's body is drawn here (the 2D renderer then only draws its ground marks). */
   has(u: ObsUnit): boolean {
     return !this.failed && !!this.models[u.type];
+  }
+
+  /** Height of an obstacle's model in tiles. */
+  propHeight(type: string): number {
+    return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : 0.6;
   }
 
   /** Height of a unit's body in tiles (for bars and marks over its head). */
@@ -157,6 +170,9 @@ export class Hero3D {
   /** Draw the bodies for this frame into the canvas (same size as the 2D canvas). */
   render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number): HTMLCanvasElement | null {
     if (!this.gl) return null;
+    // Turning goes by time, not frames: a phone drawing 30 frames a second turns as fast as a PC at 144.
+    const dt = Math.min(0.1, Math.max(0, (now - (this.lastNow || now)) / 1000));
+    this.lastNow = now;
     const w = Math.round(cam.viewW * dpr), h = Math.round(cam.viewH * dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) this.gl.setSize(w, h, false);
     const sinE = Math.sin(this.el * DEG), cosE = Math.cos(this.el * DEG);
@@ -190,10 +206,19 @@ export class Hero3D {
         this.scene.add(g);
         this.props.set(p.id, g);
       }
-      // Worn down: sinks and tilts a little.
-      const k = p.maxHp > 0 ? p.hp / p.maxHp : 1;
-      g.scale.set(1, 0.7 + 0.3 * k, 1);
-      g.rotation.z = (1 - k) * 0.12;
+      // Worn down: pieces fall off (the last parts of the model first), it sinks and leans;
+      // a fresh hit jolts it.
+      const k = p.maxHp > 0 ? Math.max(0, p.hp / p.maxHp) : 1;
+      const meshes = g.userData.meshes as THREE.Object3D[] | undefined ?? (g.userData.meshes = partMeshes(g));
+      const keep = Math.max(1, Math.ceil(meshes.length * (0.35 + 0.65 * k)));
+      meshes.forEach((m, i) => (m.visible = i < keep));
+      const last = g.userData.hp as number | undefined;
+      if (last !== undefined && p.hp < last) g.userData.hitAt = now;
+      g.userData.hp = p.hp;
+      const since = (now - ((g.userData.hitAt as number | undefined) ?? -1e9)) / 1000;
+      const jolt = since < 0.25 ? Math.sin(since * 60) * (0.25 - since) * 0.5 : 0;
+      g.scale.set(1 + jolt * 0.3, 0.75 + 0.25 * k - Math.abs(jolt) * 0.3, 1 + jolt * 0.3);
+      g.rotation.z = (1 - k) * 0.18 + jolt * 0.3;
     }
     for (const [id, g] of this.props) if (!liveProps.has(id)) { this.scene.remove(g); dispose(g); this.props.delete(id); }
 
@@ -226,12 +251,14 @@ export class Hero3D {
       b.moving = b.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
       // Facing: the aim for the player's hero, a fresh action's aim, else where it walks.
       let want = b.face;
+      const aimed = !!this.aim && this.aim.id === u.id;
       if (this.aim && this.aim.id === u.id && !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit')) want = Math.atan2(this.aim.x - x, this.aim.y - y);
       else if (!(b.action && now - b.action.at < 700) && p && step > 0.005 && !u.pushed) want = Math.atan2(u.x - p.x, u.y - p.y);
       let d = want - b.face;
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
-      b.face += d * Math.min(1, 0.35);
+      // The player's own hero snaps round fast (about 0.1 s for a half turn); others turn smoothly.
+      b.face += d * (1 - Math.exp(-dt * (aimed ? 28 : 14)));
       b.root.rotation.y = b.face;
       this.posed(b, u, now);
       b.seen = now;

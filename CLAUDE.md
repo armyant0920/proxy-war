@@ -62,6 +62,6 @@
 
 ## 試玩版 artifact
 
-- 每個需要使用者試玩驗收的版本，執行 `npm run build:single`，把 `dist-single/index.html` 重新發布到同一個 artifact（slug `a96dd45d-9951-4784-aa88-94ae5dd1e5b2`，網址寫在 `src/client/screen.ts` 的 `GAME_PAGE_URL`），不要另開新的。它宣告的能力：`sample`、`downloads`、`ui: { claims: "all" }`（拿掉平台浮在頁面上的分享列，主選單用 `<claude-share>` 補回分享）。
+- 每個需要使用者試玩驗收的版本，執行 `npm run build:single`，把 `dist-single/index.html` 重新發布到同一個 artifact（slug `a96dd45d-9951-4784-aa88-94ae5dd1e5b2`，網址寫在 `src/client/screen.ts` 的 `GAME_PAGE_URL`），不要另開新的。它宣告的能力：`sample`（含圖片）、`downloads`、`dictation`（語音下令）、`ui: { claims: "all" }`（拿掉平台浮在頁面上的分享列，主選單用 `<claude-share>` 補回分享）。
 - 一般玩家下載的擴充套件來自 GitHub release（`.github/workflows/release.yml`，push 到 main 時發布；遊戲連到 `releases/latest/download/proxy-war.mcpb`）。倉庫要公開，沒有權限的人才下載得到。
 - artifact 中網址參數無效，地圖種子請看遊戲內資訊欄。
