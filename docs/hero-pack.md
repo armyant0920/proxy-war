@@ -30,6 +30,16 @@
 
 遊戲指令：直接操控用新的 `steer`（方向，(0,0) 是停下）；它在牆邊會沿著牆滑，不尋路、不追敵，只打射程內的。點地移動沿用 `move`、`attack`、`stop`。
 
+### 跟隨視角（v0.33，方案 A，試做中）
+
+使用者提議：手機上強調單一角色操作，鏡頭固定在角色身後的角度，只看得到前方；取消自動攻擊，改成切換武器朝方向射擊（參考 Alien Shooter、Aliens: Dark Descent、惡靈古堡）。先試 A：
+
+- **畫面跟著英雄轉**：英雄面向的方向永遠朝上，英雄站在畫面中下方，前方看得比較遠。仍是 2D 地面＋3D 角色，斜角或正上方都可以。
+- **只看得到前方**：英雄（內容 `cone`）看得到前方 110°、13 格的扇形和身邊 2.5 格，岩石擋視線；背後、牆後的敵人不在觀察裡，看過的地方變暗。這是模擬裡的規則，AI 英雄用同樣的限制。
+- **自己開火、換武器**：不自動攻擊（`steer` 的 `autoFire: false`）；突擊步槍、霰彈槍、手榴彈三把武器，按住開火，射擊間隔不同；震盪衝擊是技能。
+- **操作**：電腦 W/S 前後、A/D 轉身、Q/E 側移、右鍵拖曳轉身、左鍵或空白鍵開火、1 2 3 換武器、F 技能。手機左半邊搖桿（上前進、下後退、左右側移）、右半邊左右拖曳轉身、「開火」鈕按住連射、武器鈕切換。
+- 想請教：電腦上轉身用 A/D（像惡靈古堡的坦克操作）還是滑鼠（需要鎖定滑鼠，嵌在 Claude 裡可能不能用）？視野扇形多寬比較好？背後完全看不到會不會太難，要不要加「聽到腳步聲」的提示（像 Dark Descent 的動態偵測器）？
+
 ### 第一位英雄：突擊隊長（`trooper`）
 
 | 技能 | 類型 | 積木組合 | 數值（測試用） |
@@ -178,6 +188,10 @@ v0.31 起，技能除了原本的 `buff`、`strike`、`dash` 三種寫死的類�
 
 模擬裡只用加減乘除與開根號（扇形的角度用多項式算 cos），所以每台電腦算出一樣的結果；同時打到兩個東西時不依 id 決定先後；左右或上下互換的兩次施放結果互為鏡像（`tests/effects.test.ts`）。
 
+### 武器（v0.33）
+
+技能加上 `"weapon": true` 就是武器：跟隨視角裡按住開火會一直施放手上的武器（冷卻好就再射一次），可以在幾把武器之間切換。武器就是冷卻很短的 effects 技能，所以攻擊間隔就是 `cooldown`：測試區的突擊步槍 0.15 秒、霰彈槍 0.9 秒、手榴彈 6 秒。
+
 ### 還沒做
 
 - 召喚物、持續區域（例如燃燒地面每秒傷害）、連鎖彈跳、護盾值。
@@ -281,6 +295,25 @@ Keep it readable from above at small size: a clear silhouette, a few big signatu
       "cost": 0,
       "buildTime": 0,
       "pop": 0
+    },
+    "trooper_follow": {
+      "name": "突擊隊長（跟隨視角）",
+      "hp": 620,
+      "damage": 20,
+      "range": 5.5,
+      "cooldown": 0.7,
+      "speed": 3.3,
+      "sight": 10,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true,
+      "cone": {
+        "angle": 110,
+        "range": 13,
+        "near": 2.5
+      }
     }
   },
   "skills": {
@@ -428,6 +461,106 @@ Keep it readable from above at small size: a clear silhouette, a few big signatu
           ]
         }
       ]
+    },
+    "assault_rifle": {
+      "name": "突擊步槍",
+      "text": "rapid fire: each shot stops at the first thing in its way",
+      "kind": "effects",
+      "target": "direction",
+      "range": 12,
+      "cooldown": 0.15,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 14,
+        "speed": 36
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.12,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "pump_shotgun": {
+      "name": "霰彈槍",
+      "text": "a wide blast in front, slow to reload; cover blocks it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4.5,
+      "cooldown": 0.9,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 60,
+        "radius": 4.5,
+        "angle": 55
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "blocked": true,
+          "structures": 0.5,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.6,
+              "time": 0.12
+            }
+          ]
+        }
+      ]
+    },
+    "frag": {
+      "name": "手榴彈",
+      "text": "thrown over walls to a point; goes off after a short fuse, hurting enemies around it and breaking obstacles",
+      "kind": "effects",
+      "target": "point",
+      "range": 9,
+      "cooldown": 6,
+      "unlock": 1,
+      "p": {
+        "damage": 130,
+        "radius": 2.3,
+        "fuse": 0.7
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 10,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$fuse",
+              "structures": 2,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "weapon": true
     }
   },
   "talents": {
@@ -494,6 +627,15 @@ Keep it readable from above at small size: a clear silhouette, a few big signatu
           "conc_long"
         ]
       }
+    },
+    "trooper_follow": {
+      "skills": [
+        "assault_rifle",
+        "pump_shotgun",
+        "frag",
+        "concussion"
+      ],
+      "talents": {}
     }
   }
 }

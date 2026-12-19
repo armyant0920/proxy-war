@@ -26,6 +26,11 @@ export interface UnitDef {
   fromTowers?: number;
   /** A hero body: never produced, no pop, grows with its player's hero record. */
   hero?: boolean;
+  /**
+   * Sees only ahead: a wedge `angle` degrees wide and `range` tiles long in the way it faces,
+   * plus `near` tiles all round; rock blocks the view. Without it: a circle of `sight`.
+   */
+  cone?: { angle: number; range: number; near: number };
 }
 
 export interface BuildingDef {
@@ -141,6 +146,8 @@ export interface SkillDef {
   unlock: number;
   p: SkillParams;
   /** kind "effects": what happens, in order. */
+  /** A weapon (follow view): fired by holding the trigger, switched with the others; the game itself treats it as any skill. */
+  weapon?: boolean;
   effects?: Effect[];
   /** kind "effects": seconds of wind-up before it goes off (the caster stands still). */
   windup?: number;

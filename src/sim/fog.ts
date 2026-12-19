@@ -1,7 +1,7 @@
 import { unitDef, buildingDef } from './defs';
 
-import { buildingCenter } from './geometry';
-import type { Building, GameState, PlayerId } from './types';
+import { buildingCenter, cosDeg } from './geometry';
+import type { Building, GameState, PlayerId, Unit } from './types';
 
 export const UNEXPLORED = 0;
 export const EXPLORED = 1;
@@ -21,6 +21,40 @@ function reveal(vis: Uint8Array, width: number, height: number, cx: number, cy: 
     }
 }
 
+/**
+ * A unit that sees in a cone (content `cone`): tiles within `near` all round, and tiles in the
+ * wedge ahead out to `range`; rock in between blocks the view (the rock tile itself is seen).
+ */
+function revealCone(state: GameState, vis: Uint8Array, u: Unit, cone: { angle: number; range: number; near: number }): void {
+  const { width, height, terrain } = state.map;
+  const r = Math.max(cone.range, cone.near);
+  const cosHalf = cosDeg(cone.angle / 2);
+  const x0 = Math.max(0, Math.floor(u.x - r));
+  const x1 = Math.min(width - 1, Math.floor(u.x + r));
+  const y0 = Math.max(0, Math.floor(u.y - r));
+  const y1 = Math.min(height - 1, Math.floor(u.y + r));
+  const ux = Math.floor(u.x);
+  const uy = Math.floor(u.y);
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const dx = x + 0.5 - u.x;
+      const dy = y + 0.5 - u.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const near = d <= cone.near;
+      if (!near && (d > cone.range || dx * u.fx + dy * u.fy < d * cosHalf)) continue;
+      // Line of sight: sample the line; any rock before this tile hides it.
+      let clear = true;
+      const n = Math.ceil(d * 3);
+      for (let i = 1; i < n && clear; i++) {
+        const sx = Math.floor(u.x + (dx * i) / n);
+        const sy = Math.floor(u.y + (dy * i) / n);
+        if ((sx === x && sy === y) || (sx === ux && sy === uy)) continue;
+        if (terrain[sy * width + sx] !== 0) clear = false;
+      }
+      if (clear) vis[y * width + x] = VISIBLE;
+    }
+}
+
 /** Recompute every player's vision and update their memory of enemy buildings. */
 export function updateFog(state: GameState): void {
   const { width, height } = state.map;
@@ -30,7 +64,9 @@ export function updateFog(state: GameState): void {
   }
   for (const u of state.units) {
     if (u.hp <= 0) continue;
-    reveal(state.vision[u.owner]!, width, height, u.x, u.y, unitDef(state, u.type).sight);
+    const cone = unitDef(state, u.type).cone;
+    if (cone) revealCone(state, state.vision[u.owner]!, u, cone);
+    else reveal(state.vision[u.owner]!, width, height, u.x, u.y, unitDef(state, u.type).sight);
   }
   for (const b of state.buildings) {
     if (b.hp <= 0) continue;

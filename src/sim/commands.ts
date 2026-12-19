@@ -19,7 +19,7 @@ export type CommandBody =
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
   | { type: 'stop'; unitIds: EntityId[] }
   /** Direct control (ARPG style): walk this way until told otherwise; (0, 0) stands still. Shoots what is in range, never chases. */
-  | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number }
+  | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
   | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
@@ -164,6 +164,9 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     }
     case 'steer': {
       if (!isNum(cmd.dx) || !isNum(cmd.dy)) return reject('BAD_ARGS');
+      if ((cmd.ax !== undefined && !isNum(cmd.ax)) || (cmd.ay !== undefined && !isNum(cmd.ay))) return reject('BAD_ARGS');
+      if (cmd.autoFire !== undefined && typeof cmd.autoFire !== 'boolean') return reject('BAD_ARGS');
+      const al = cmd.ax !== undefined && cmd.ay !== undefined ? Math.sqrt(cmd.ax * cmd.ax + cmd.ay * cmd.ay) : 0;
       const units = ownUnits(state, pid, cmd.unitIds);
       if (!units.length) return reject('NO_UNITS');
       // Any length in, a unit vector (or nothing) out.
@@ -175,7 +178,11 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
           u.targetId = null;
           resetMotion(u);
         }
-        u.order = { type: 'steer', dx, dy };
+        u.order = { type: 'steer', dx, dy, ...(al > 1e-6 ? { ax: cmd.ax! / al, ay: cmd.ay! / al } : {}), ...(cmd.autoFire === false ? { autoFire: false } : {}) };
+        if (al > 1e-6) {
+          u.fx = cmd.ax! / al;
+          u.fy = cmd.ay! / al;
+        }
       }
       return { ok: true };
     }

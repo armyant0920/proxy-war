@@ -65,6 +65,8 @@ export interface SandboxOptions {
 export interface SandboxSettings {
   /** Send an enemy wave every this many seconds (0: none). */
   wavesEvery: number;
+  /** The player sees only what its units see (fog of war); otherwise the whole field. */
+  fog?: boolean;
 }
 
 function parse(): { map: GameMap; hero: { x: number; y: number }; targets: { x: number; y: number }[]; gates: { x: number; y: number }[]; props: { type: string; tx: number; ty: number }[] } {
@@ -147,7 +149,7 @@ export function stepSandbox(state: GameState, commands: QueuedCommand[], setting
       for (const u of state.units)
         if (u.owner === 1 && u.stance !== 'hold' && u.order.type !== 'attack' && u.targetId === null) u.order = { type: 'attackMove', x: hu.x, y: hu.y };
   }
-  for (const v of state.vision) v.fill(2);
+  state.vision.forEach((v, pid) => { if (!(settings.fog && pid === 0)) v.fill(2); });
   return results;
 }
 

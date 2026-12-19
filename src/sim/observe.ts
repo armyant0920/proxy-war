@@ -26,6 +26,9 @@ export interface ObsUnit {
   buffs?: string[];
   /** Being knocked back or dashing (moves on its own). */
   pushed?: boolean;
+  /** The way it faces (unit vector). */
+  fx: number;
+  fy: number;
   /** Winding up a skill: ticks left. */
   casting?: number;
 }
@@ -188,7 +191,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
   for (const u of state.units) {
     if (u.hp <= 0) continue;
     if (!unitVisibleTo(state, u, pid)) continue;
-    const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u) };
+    const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u), fx: u.fx, fy: u.fy };
     if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.push) o.pushed = true;

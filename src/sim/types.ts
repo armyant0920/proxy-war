@@ -32,7 +32,7 @@ export type Order =
   /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
   | { type: 'guard'; x: number; y: number; radius: number }
   /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
-  | { type: 'steer'; dx: number; dy: number }
+  | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
   | { type: 'retreat'; x: number; y: number; resume: Order | null };
 
@@ -71,6 +71,9 @@ export interface Unit {
   push: { vx: number; vy: number; left: number; then: PendingEffects | null } | null;
   /** Winding up a skill: stands still and does nothing else until this tick. */
   busyUntil: number;
+  /** The way it faces (unit vector): where it last walked, aimed or shot. Matters for units that see in a cone. */
+  fx: number;
+  fy: number;
 }
 
 /** Effects waiting to happen: a thrown grenade in the air, a fuse, a wind-up, a dash's ending. */
