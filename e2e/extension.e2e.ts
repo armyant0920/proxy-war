@@ -38,8 +38,7 @@ describe('在 Claude 對話裡指揮', () => {
     await new Promise((ok) => agent.on('open', ok));
     agent.send(JSON.stringify({ t: 'hello', role: 'agent', name: 'claude' }));
     await page.waitForFunction(() => !document.querySelector('#overlay.show'), null, { timeout: 15_000 });
-    await page.waitForFunction(() => document.querySelector('#topbar')?.textContent?.includes('紅軍 Claude'), null, { timeout: 15_000 });
-    expect(await page.textContent('#topbar')).toContain('指揮中');
+    await page.waitForFunction(() => /紅軍\s*Claude・指揮中/.test(document.querySelector('#topbar')?.textContent ?? ''), null, { timeout: 15_000 });
     // Claude's desktop app closes: the page says what happened and what to do.
     agent.close();
     await page.waitForFunction(() => document.querySelector('#topbar')?.textContent?.includes('還沒接上'), null, { timeout: 15_000 });
