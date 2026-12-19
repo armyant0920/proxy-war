@@ -27,6 +27,9 @@ export interface PanelHandlers {
   guideline(key: string, text: string): void;
   recall(key: string): void;
   close(): void;
+  /** Hold-to-talk on a section's 🎙 button: start listening for it / let go. */
+  voiceStart?(key: string): void;
+  voiceEnd?(): void;
 }
 
 const STATUS: Record<string, string> = {
@@ -60,6 +63,19 @@ export class AgentPanel {
         this.markGuide(ta);
       }
     });
+    // 🎙: hold to talk, let go to send (pointer events, so it works with a mouse and a finger).
+    root.addEventListener('pointerdown', (e) => {
+      const b = (e.target as HTMLElement).closest('button[data-p=mic]') as HTMLButtonElement | null;
+      if (!b) return;
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      this.h.voiceStart?.((b.closest('[data-key]') as HTMLElement).dataset.key!);
+    });
+    const micUp = (e: PointerEvent) => {
+      if ((e.target as HTMLElement).closest('button[data-p=mic]')) this.h.voiceEnd?.();
+    };
+    root.addEventListener('pointerup', micUp);
+    root.addEventListener('pointercancel', micUp);
     root.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
       // Typing in a box never reaches the game's hotkeys; a focused button (收合, 送出) does not swallow them.
@@ -84,6 +100,16 @@ export class AgentPanel {
   private markGuide(ta: HTMLTextAreaElement): void {
     const btn = ta.parentElement?.querySelector('button[data-p=guide]') as HTMLButtonElement | null;
     if (btn) btn.disabled = ta.value === ta.dataset.saved;
+  }
+
+  /** Show or hide the 🎙 buttons (voice exists here or not). */
+  setVoice(on: boolean): void {
+    this.root.classList.toggle('voice', on);
+  }
+
+  /** Light the 🎙 of the section being listened for. */
+  setListening(key: string | null): void {
+    this.root.querySelectorAll<HTMLElement>('button[data-p=mic]').forEach((b) => b.classList.toggle('on', !!key && (b.closest('[data-key]') as HTMLElement | null)?.dataset.key === key));
   }
 
   hide(): void {
@@ -122,7 +148,7 @@ export class AgentPanel {
       <div class="dim" data-d="meta"></div>
       ${s.guideline !== undefined ? `<details class="llm-guide"${s.guideline ? '' : ' open'}><summary>準則</summary><textarea rows="3" data-saved="${esc(s.guideline)}" placeholder="例如：守住 C 點，不要追過河；血少就退回據點">${esc(s.guideline)}</textarea><button data-p="guide" disabled>更新準則</button></details>` : ''}
       ${s.commander && !s.hideLog ? '<div class="llm-log" data-d="log"></div>' : ''}
-      ${s.canTell ? '<div class="llm-tell"><input placeholder="對它喊話，例如：該加蓋兵營了" maxlength="600"><button data-p="tell">送出</button></div>' : ''}
+      ${s.canTell ? '<div class="llm-tell"><input placeholder="對它喊話，例如：該加蓋兵營了" maxlength="600"><button data-p="mic" class="mic" title="按住說話，放開送出（鍵盤：按住 V）">🎙</button><button data-p="tell">送出</button></div>' : ''}
     </div>`;
   }
 

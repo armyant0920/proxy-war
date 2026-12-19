@@ -183,6 +183,7 @@ export class HeroLab {
   private frame(t: number): void {
     const dt = Math.min(250, t - this.last);
     this.last = t;
+    this.updateSteer();
     if (!this.paused) {
       this.acc += dt;
       while (this.acc >= TICK_MS) {
@@ -210,7 +211,9 @@ export class HeroLab {
       this.cam.clamp(this.obs.map.width, this.obs.map.height);
     }
     // Aim: the hero faces the cursor in direct control (or the stick while aiming on a phone).
-    const aimAt = this.aimPoint();
+    let aimAt = this.aimPoint();
+    // Phone: face where the stick points right away (the walk itself starts on the next game step).
+    if (!aimAt && h && this.stick && (this.steerSent.dx || this.steerSent.dy)) aimAt = { x: h.x + this.steerSent.dx * 3, y: h.y + this.steerSent.dy * 3 };
     this.h3d.aim = h && aimAt && (this.mode === 'arpg' || this.armed) ? { id: h.id, x: aimAt.x, y: aimAt.y } : null;
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
@@ -225,7 +228,6 @@ export class HeroLab {
   }
 
   private tick(now: number): void {
-    this.updateSteer();
     const cmds = this.queue.splice(0).map((command) => ({ player: 0, command }));
     const res = stepSandbox(this.state, cmds, this.settings);
     res.forEach((r, i) => {
@@ -244,6 +246,13 @@ export class HeroLab {
       const d = Math.round(h0 - u.hp);
       if (d >= 3) this.floaters.push({ x: u.x, y: u.y, text: String(d), born: now, color: u.owner === 0 ? '#ff8a7a' : '#fff1c2' });
     }
+    const was = new Map((this.prev.props ?? []).map((p) => [p.id, p.hp]));
+    for (const p of this.obs.props ?? []) {
+      const d = Math.round((was.get(p.id) ?? p.hp) - p.hp);
+      if (d >= 3) this.floaters.push({ x: p.tx + p.w / 2, y: p.ty + p.h / 2, text: String(d), born: now, color: '#d8c9a0' });
+    }
+    const live = new Set((this.obs.props ?? []).map((p) => p.id));
+    for (const p of this.prev.props ?? []) if (!live.has(p.id)) this.floaters.push({ x: p.tx + p.w / 2, y: p.ty + p.h / 2, text: '擊破', born: now, color: '#ffd166' });
     if (this.floaters.length > 80) this.floaters.splice(0, this.floaters.length - 80);
   }
 
@@ -348,16 +357,22 @@ export class HeroLab {
     if (this.mode !== 'arpg') return;
     let dx = 0, dy = 0;
     if (this.stick) {
-      const vx = this.stick.x - this.stick.x0, vy = this.stick.y - this.stick.y0;
-      const l = Math.hypot(vx, vy);
-      if (l > 14) {
+      let vx = this.stick.x - this.stick.x0, vy = this.stick.y - this.stick.y0;
+      let l = Math.hypot(vx, vy);
+      // A floating stick: dragged past its rim, the base follows the thumb, so turning back is instant.
+      if (l > 60) {
+        this.stick.x0 = this.stick.x - (vx / l) * 60;
+        this.stick.y0 = this.stick.y - (vy / l) * 60;
+        vx = this.stick.x - this.stick.x0; vy = this.stick.y - this.stick.y0; l = 60;
+      }
+      if (l > 9) {
         // Screen down is squashed ground: undo it so the stick's angle is the walking angle.
         dx = vx / l;
         dy = vy / l / this.cam.tilt;
         const m = Math.hypot(dx, dy);
         dx /= m; dy /= m;
-        // Round to 10° steps so a wobbling thumb does not flood the game with orders.
-        const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 18)) * (Math.PI / 18);
+        // Round to 5° steps so a wobbling thumb does not flood the game with orders.
+        const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 36)) * (Math.PI / 36);
         dx = Math.round(Math.cos(a) * 1000) / 1000;
         dy = Math.round(Math.sin(a) * 1000) / 1000;
       }
@@ -532,6 +547,17 @@ export class HeroLab {
         ctx.fillStyle = '#fff2b0';
         ctx.fillRect(s.x - w / 2, top + (hero ? 8 : 6), w * Math.min(1, u.casting / 4), 2);
       }
+    }
+    // Obstacles: a health bar over the damaged ones.
+    for (const p of this.obs.props ?? []) {
+      if (p.hp >= p.maxHp) continue;
+      const s = this.cam.toScreen(p.tx + p.w / 2, p.ty + p.h / 2);
+      const top = s.y - this.h3d.propHeight(p.type) * z * cosE - z * 0.3;
+      const w = Math.max(z * 0.8, p.w * z * 0.8);
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(s.x - w / 2 - 1, top - 1, w + 2, 5);
+      ctx.fillStyle = '#d8c9a0';
+      ctx.fillRect(s.x - w / 2, top, w * Math.max(0, p.hp / p.maxHp), 3);
     }
     // Damage numbers float up.
     this.floaters = this.floaters.filter((f) => now - f.born < 900);

@@ -30,6 +30,22 @@ describe('main menu → AI modes (inside Claude)', () => {
     await page.context().close();
   });
 
+  it('voice orders: hold V, speak, let go: the words reach the AI named first', async () => {
+    const page = await openGame({ claude: { say: '紅軍，先守住中間的據點' } });
+    await page.click('[data-action=mmWatchAi]');
+    await page.waitForSelector('#mmPanel [data-action=aiStart]');
+    await page.click('#mmPanel [data-action=aiStart]');
+    await page.waitForFunction(() => document.querySelector('#llmpanel.voice'), null, { timeout: 30_000 });
+    await page.keyboard.down('v');
+    await page.waitForSelector('#voiceBubble');
+    expect(await page.textContent('#voiceBubble')).toContain('正在聽');
+    await page.keyboard.up('v');
+    await page.waitForSelector('#voiceBubble', { state: 'detached' });
+    await page.waitForFunction(() => document.querySelector('#llmpanel [data-key="seat:1"]')?.textContent?.includes('你：先守住中間的據點'));
+    expect(await page.textContent('#llmpanel [data-key="seat:0"]')).not.toContain('先守住中間的據點');
+    await page.context().close();
+  });
+
   it('看 AI 對打 with the computer as blue', async () => {
     const page = await openGame({ claude: {} });
     await page.click('[data-action=mmWatchAi]');
