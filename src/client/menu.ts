@@ -134,7 +134,6 @@ export function gameMenuHtml(s: GameMenuState): string {
     <div class="gm">
       ${s.reveal !== null ? `<button data-action="reveal" class="${s.reveal ? 'on' : ''}">全圖${s.reveal ? '（開）' : ''}</button>` : ''}
       <button data-action="copySeed" title="複製這張地圖的編號，開始遊戲時填入就能再玩同一張">地圖編號 ${s.seed} ⧉</button>
-      <span class="dim gm-note" title="畫一個畫面花的時間">畫面 ${Math.max(1, Math.round(s.frameMs))} 毫秒</span>
     </div>
     <p><button data-action="toMenu" class="gm-leave">回主選單<small>${esc(s.leaveLabel)}</small></button></p>`;
 }
