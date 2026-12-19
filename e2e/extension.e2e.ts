@@ -75,6 +75,9 @@ describe('the extension stops (Claude Desktop closed)', () => {
     await page.click('#topbar [data-action=gameMenu]');
     expect(await page.$('#overlay [data-action=restart]')).toBeNull();
     expect(await page.$('#overlay [data-action=newMap]')).toBeNull();
+    // 匯出 explains instead of doing nothing.
+    await page.click('#overlay [data-action=replay]');
+    await page.waitForFunction(() => document.querySelector('#overlay .card')?.textContent?.includes('沒辦法匯出'), null, { timeout: 5000 });
     await ctx.close();
   });
 });

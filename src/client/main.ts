@@ -1771,7 +1771,7 @@ class App {
     if (this.inMenu) return null;
     if (this.llm) return this.llm.room.exportReplay(this.pid);
     if (this.remote) {
-      if (!this.remote.welcomeSeen()) return null;
+      if (!this.remote.welcomeSeen() || this.lost) return null;
       return new Promise((ok) => {
         this.replayWaiter = ok;
         this.remote!.control('export');
@@ -1788,6 +1788,9 @@ class App {
 
   /** 回報問題: one text to copy (or save) and paste to any AI. */
   async showReport(): Promise<void> {
+    overlayCard.dataset.kind = 'report';
+    overlayCard.innerHTML = '<h3>回報問題</h3><p>正在整理這一局的狀態…</p>';
+    overlay.classList.add('show');
     const sides = this.sideStatuses();
     const replay = await this.reportReplay().catch(() => null);
     const where = this.hasClaudeApp ? '在 Claude 裡打開（用你的 Claude 訂閱）' : location.protocol === 'file:' ? '下載到電腦的遊戲檔' : this.serverInfo ? `遊戲伺服器 ${location.host}（${this.serverInfo.build}）` : location.host || location.protocol;
@@ -2052,7 +2055,7 @@ class App {
     overlayCard.dataset.kind = 'export';
     overlayCard.innerHTML = `<h3>匯出這一局（伺服器記錄）</h3>
       <p class="dim">種子 ${r.seed}・遊戲時間 ${fmtTime(r.tick)}・${r.commands.length} 個指令・版本 ${r.build}<br>
-      複製貼給 Claude 即可精確重建。觀看重播請用離線版（試玩版 artifact 或 npm run dev）。</p>
+      要從頭觀看：在 Claude 裡打開遊戲，主選單選「觀看重播」，貼上這段。</p>
       <textarea id="replayOut" readonly rows="5" style="width:100%">${escapeHtml(JSON.stringify(r))}</textarea>
       <p><button data-action="copyReplay">複製這一局</button> <button data-action="saveReplay">存成檔案</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
     overlay.classList.add('show');
@@ -2165,9 +2168,9 @@ class App {
       if (b.complete === false) h += `<div class="row">建造中 ${Math.floor((b.buildProgress ?? 0) * 100)}%<span class="bar"><i data-bar style="width:${(b.buildProgress ?? 0) * 100}%"></i></span></div>`;
       if (own && b.queue) {
         if (b.queue.length) {
-          h += `<div class="row queue">佇列：${b.queue.map((t) => `<span>${unitDef(this.obs, t).name}</span>`).join('')}
+          h += `<div class="row queue">排隊生產：${b.queue.map((t) => `<span>${unitDef(this.obs, t).name}</span>`).join('')}
             <span class="bar"><i data-bar style="width:${(b.produceProgress ?? 0) * 100}%"></i></span></div>`;
-        } else if (b.complete) h += `<div class="row dim">佇列空。右鍵地面設定集結點。</div>`;
+        } else if (b.complete) h += `<div class="row dim">目前沒有排隊生產。右鍵點地面可以設定新兵集合的地方。</div>`;
       }
       return h;
     }
@@ -2494,7 +2497,12 @@ class App {
         this.copy(String(this.seed), '已複製種子');
         break;
       case 'replay':
-        if (this.remote) this.remote.control('export');
+        if (this.remote && this.lost) {
+          overlayCard.dataset.kind = 'lost';
+          overlayCard.innerHTML = '<h3>匯出這一局</h3><p>這一局已經停止，遊戲那一邊的紀錄也跟著關掉了，沒辦法匯出。遇到問題時可以用「回報問題」。</p><p><button data-action="report">回報問題</button> <button data-action="closeOverlay">關閉</button></p>';
+          overlay.classList.add('show');
+          this.gameMenuOpen = false;
+        } else if (this.remote) this.remote.control('export');
         else this.showReplay();
         break;
       case 'copyReplay': {
