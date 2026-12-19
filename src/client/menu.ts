@@ -132,7 +132,7 @@ export function gameMenuHtml(s: GameMenuState): string {
     </div>
     <h4>進階</h4>
     <div class="gm">
-      ${s.reveal !== null ? `<button data-action="reveal" class="${s.reveal ? 'on' : ''}">全圖${s.reveal ? '（開）' : ''}</button>` : ''}
+      ${s.reveal !== null ? `<button data-action="reveal" class="${s.reveal ? 'on' : ''}">看全圖${s.reveal ? '（開）' : ''}<small>練習用：連對手的位置也看得到</small></button>` : ''}
       <button data-action="copySeed" title="複製這張地圖的編號，開始遊戲時填入就能再玩同一張">地圖編號 ${s.seed} ⧉</button>
     </div>
     <p><button data-action="toMenu" class="gm-leave">回主選單<small>${esc(s.leaveLabel)}</small></button></p>`;
