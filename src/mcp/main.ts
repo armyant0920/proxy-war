@@ -39,7 +39,7 @@ if (url) {
   where = `game server ${url}`;
 } else {
   const port = Number(arg('port') ?? env('PROXY_WAR_PORT') ?? 8787);
-  const window = Math.max(0, Math.min(60, Number(arg('window') ?? env('PROXY_WAR_WINDOW') ?? 15) || 0));
+  const window = Math.max(0, Math.min(60, Number(arg('window') ?? env('PROXY_WAR_WINDOW') ?? 0) || 0));
   const open = !process.argv.includes('--no-open') && env('PROXY_WAR_OPEN') !== '0' && env('PROXY_WAR_OPEN') !== 'false';
   const connector = localGameConnector({
     port,

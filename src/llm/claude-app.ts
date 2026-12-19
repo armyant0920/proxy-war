@@ -74,13 +74,13 @@ export function sampleErrorText(e: SampleError): string {
     case 'not_granted':
       return '你沒有允許這個遊戲使用 Claude。按「再試一次」，詢問視窗出現時按「允許」；如果沒有出現詢問視窗，關掉遊戲再重新打開一次。';
     case 'sampling_disabled':
-      return '你的 Claude 帳號目前不能讓這個遊戲使用 Claude（可能是組織的設定）。可以改玩「開始遊戲」對電腦。';
+      return '你的 Claude 帳號目前不能讓這個遊戲使用 Claude。按「改由電腦接手」把這一局打完，或之後改玩「開始遊戲」對電腦。';
     case 'rate_limited':
       return e.reason === 'usage_limit'
-        ? '已經用到 Claude 訂閱的用量上限，遊戲先暫停。什麼時候恢復可以在 Claude 的「設定 → 使用量」看到；恢復後按「再試一次」。'
+        ? '已經用到 Claude 訂閱的用量上限，遊戲先暫停。什麼時候恢復可以在 Claude 的「設定 → 使用量」看到；恢復後按「再試一次」，或按「改由電腦接手」把這一局打完。'
         : 'Claude 一下子被呼叫太多次（可能還開著另一個使用 Claude 的頁面）。等一分鐘再按「再試一次」。';
     case 'session_expired':
-      return '登入已過期：在另一個分頁重新登入 Claude，再回來按「再試一次」。';
+      return '登入已過期：重新登入 Claude（網頁版可以在另一個分頁登入，app 請重新打開），再回來按「再試一次」。';
     case 'tools_unavailable':
       return '這個版本的 Claude app 還不能讓 Claude 玩這個遊戲：請更新 app，或改用瀏覽器打開 claude.ai。';
     case 'prompt_too_large':

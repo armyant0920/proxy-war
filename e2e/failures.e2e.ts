@@ -57,6 +57,18 @@ describe('AI match failures', () => {
       await page.context().close();
     });
 
+  it('when Claude cannot go on, the computer can take its side and the match continues', async () => {
+    const page = await openGame({ claude: { mode: { code: 'sampling_disabled' }, delay: 100 } });
+    await startVsAi(page);
+    await page.waitForSelector('#sidebanner [data-action=aiToComputer]', { timeout: 30_000 });
+    const t1 = /時間\s*(\S+)/.exec((await page.textContent('#topbar')) ?? '')?.[1];
+    await page.click('#sidebanner [data-action=aiToComputer]');
+    await page.waitForFunction(() => !document.querySelector('#sidebanner .sb'), null, { timeout: 15_000 });
+    expect(await page.textContent('#topbar')).toMatch(/紅軍\s*電腦/);
+    await page.waitForFunction((t) => /時間\s*(\S+)/.exec(document.querySelector('#topbar')?.textContent ?? '')?.[1] !== t, t1, { timeout: 15_000 });
+    await page.context().close();
+  });
+
   it('outside Claude, a match that needs Claude cannot be started by mistake', async () => {
     const page = await openGame();
     await page.click('[data-action=mmWatchAi]');

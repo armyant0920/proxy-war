@@ -54,7 +54,7 @@ import { memoryConnector, type Connector } from '../net/channel';
 import { Room } from '../server/room';
 import type { MapSource } from '../maps/format';
 import { LocalAgents, type LocalSide } from '../bots/local';
-import { STYLES } from '../bots/scripted';
+import { STYLES, ScriptedBot } from '../bots/scripted';
 import {
   BUILD,
   ReplayCursor,
@@ -365,7 +365,7 @@ class App {
     const k = this.skirmish;
     const maps = [{ value: 'random', name: '隨機產生' }];
     if (this.customMap?.file) maps.push({ value: 'custom', name: `自訂：${this.customMap.file.name}` });
-    EXAMPLES.forEach((m, i) => maps.push({ value: `ex:${i}`, name: `範例：${m.name}` }));
+    EXAMPLES.forEach((m, i) => maps.push({ value: `ex:${i}`, name: `範例：${m.name.replace(/^種子地圖 ?/, '範例地圖 ')}` }));
     const contents = [{ value: 'default', name: '標準' }];
     if (this.customContent) contents.push({ value: 'custom', name: `自訂：${this.customContent.source.id === 'default' ? '已修改的預設內容' : this.customContent.name}` });
     mmPanel.innerHTML = skirmishHtml({
@@ -686,7 +686,7 @@ class App {
   }
 
   // ---- LLM match in this page: a Room runs here, the LLM plays through the same MCP tools and Gateway ----
-  llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm' } | null = null;
+  llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm'; computers?: Map<number, AgentRun> } | null = null;
 
   /** Red is always an LLM; blue is you, a scripted bot, or a second LLM (`blue`). */
   startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig, doctrine: { red?: string; blue?: string } = {}, every = 20): void {
@@ -699,7 +699,8 @@ class App {
       seed: this.seed,
       content: this.state.content,
       map: this.customMap,
-      debug: true,
+      // The whole map is for watching AIs; playing against Claude, the player sees only their side.
+      debug: vs !== 'human',
       window: windowSec,
       windowTimeoutMs: 10 * 60 * 1000,
     });
@@ -714,6 +715,8 @@ class App {
     // Watching AIs play: the whole map by default (marked on screen; one button back to blue's view).
     this.pendingReveal = vs !== 'human';
     for (const c of commanders) void c.run();
+    // Playing against Claude, its plans stay folded away unless the player opens them.
+    llmPanel.classList.toggle('folded', vs === 'human');
     this.renderLlmPanel();
   }
 
@@ -734,8 +737,23 @@ class App {
     }
   }
 
+  /** Claude cannot go on (no permission, account, usage): the computer takes that side so the match can be finished. */
+  handToComputer(seat: number): void {
+    const l = this.llm;
+    const c = l?.commanders.find((x) => x.seat === seat);
+    if (!l || !c) return;
+    c.stop();
+    l.commanders = l.commanders.filter((x) => x !== c);
+    l.computers ??= new Map();
+    l.computers.set(seat, runAgent(memoryConnector(l.room, '本機對局'), new ScriptedBot(STYLES.balanced!), seat));
+    this.toast(`${PLAYER_NAMES[seat]}改由電腦指揮`);
+    this.pauseForAi();
+    this.renderLlmPanel();
+  }
+
   leaveLlmMatch(restart = true): void {
     this.aiPaused = false;
+    for (const r of this.llm?.computers?.values() ?? []) r.stop();
     if (!this.llm) return;
     const { room, commanders } = this.llm;
     this.leaveCoop();
@@ -1770,8 +1788,8 @@ class App {
       build: BUILD,
       where,
       mode: this.modeLabel(),
-      time: fmtTime(this.remote?.obs?.tick ?? this.state.tick),
-      over: (this.remote ? this.remote.over : this.state.over ? { winner: this.state.winner } : null) ? '已結束' : null,
+      time: this.inMenu ? '（在主選單，沒有進行中的對局）' : fmtTime(this.remote?.obs?.tick ?? this.state.tick),
+      over: this.inMenu ? '—' : (this.remote ? this.remote.over : this.state.over ? { winner: this.state.winner } : null) ? '已結束' : null,
       sides: (sides ?? this.state.players.map(() => null)).map((st, i) => ({ name: PLAYER_NAMES[i] ?? `P${i}`, status: st })),
       problems: this.problems,
       ais: (this.llm?.commanders ?? []).concat((this.coop?.delegates ?? []).flatMap((d) => (d.commander ? [d.commander] : []))).map((c) => ({
@@ -1928,7 +1946,7 @@ class App {
       )
       .join('');
     const scope = this.remote ? '只顯示你這一方' : this.playback || this.spectate || this.revealAll ? '顯示雙方' : '只顯示你這一方（觀戰或全圖時顯示雙方）';
-    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。電腦每次下令都會寫下原因，每 30 秒寫一次局勢判斷；換成 Claude 時會是它自己的想法。</div>'}`;
+    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。這裡會顯示你交給 AI 的分隊下令的原因；觀戰或看全圖時，也會顯示電腦對手的。</div>'}`;
   }
 
   onlineLabel(): string {
@@ -1982,6 +2000,7 @@ class App {
       return l.room.seats.map((seat, i) => {
         const c = l.commanders.find((x) => x.seat === i);
         if (c) return pageAiStatus({ status: c.status, lastError: c.lastError, windowMode: l.room.windowTicks > 0, retryable: c.retryable });
+        if (l.computers?.has(i)) return { who: '電腦', state: '（接手 Claude）', level: 'ok' };
         return seat.kind === 'bot' ? { who: '電腦', state: '', level: 'ok' } : { who: '你', state: '', level: 'ok' };
       });
     }
@@ -1996,7 +2015,7 @@ class App {
   sidesHtml(): string {
     const st = this.sideStatuses();
     const banner = (st ?? [])
-      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${this.aiPaused && x.level === 'bad' && !/暫停/.test(x.action) ? '（遊戲先暫停了）' : ''}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}${x.level === 'bad' ? ' <button data-action="report">回報問題</button>' : ''}</div>` : ''))
+      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${this.aiPaused && this.llm?.room.paused && x.level === 'bad' && !/暫停/.test(x.action) ? '（遊戲先暫停了）' : ''}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}${x.level === 'bad' && this.llm ? ` <button data-action="aiToComputer" data-v="${i}">改由電腦接手</button>` : ''}${x.level === 'bad' ? ' <button data-action="report">回報問題</button>' : ''}</div>` : ''))
       .join('');
     if (sideBanner.innerHTML !== banner) sideBanner.innerHTML = banner;
     if (!st) return '';
@@ -2069,13 +2088,18 @@ class App {
 
   updateHud(): void {
     const o = this.obs;
-    const stats = `
+    // Watching AIs: no "your" resources; time and who holds how many points.
+    const watching = !!this.remote?.spectator;
+    const stats = watching
+      ? `<span class="stat">觀戰</span><span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
+      <span class="stat" title="各方占領的據點">據點 ${[0, 1].map((i) => `<span style="color:${playerColor(i)}">${PLAYER_NAMES[i]} <b>${o.points.filter((p) => p.owner === i).length}</b></span>`).join('・')}</span>`
+      : `
       <span class="stat" style="color:${playerColor(this.pid)}">● ${PLAYER_NAMES[this.pid]}</span>
       <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
       <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
       ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${unitDef(this.obs, o.hero.id).name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
-      <span class="stat" title="有收入的據點（已蓋好據點建築）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（${n} 個還沒有收入）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
+      <span class="stat" title="有收入的據點（已蓋好採集點）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（另有 ${n} 個還沒蓋採集點）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     // In a match the top bar keeps what the battle needs; the rest is behind 選單 (F10).
     const controls = `
       ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}" title="P">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
@@ -2090,20 +2114,26 @@ class App {
       statsEl.innerHTML = stats;
     }
     this.patch(controlsEl, 'controls', controls);
-    const sides = this.sidesHtml() || (this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : '');
+    const sides = this.lost ? '<span class="dim">這一局已經停止</span>' : this.sidesHtml() || (this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : '');
     if (sides !== this.sidesShown) {
       this.sidesShown = sides;
       sidesEl.innerHTML = sides;
     }
     this.patch(info, 'info', this.infoHtml());
     this.patch(commands, 'commands', this.commandsHtml());
+    // More buttons below the fold: say so (a glow at the bottom edge and a hint), since scrollbars may be hidden.
+    const more = commands.scrollHeight - commands.scrollTop - commands.clientHeight > 4;
+    if (commands.classList.contains('more') !== more) {
+      commands.classList.toggle('more', more);
+      commands.title = more ? '往下捲還有更多按鈕' : '';
+    }
     this.updateNotesPanel();
     if (this.pendingReveal && this.remote?.welcomeSeen()) {
       this.pendingReveal = false;
       if (!this.remote.reveal) this.remote.control('reveal');
     }
-    const watching = !!this.llm && !!this.remote?.spectator;
-    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? (watching ? '觀戰：顯示全圖' : '除錯：全圖模式（顯示原始狀態，非正常視野）') : '';
+    const watchingAis = !!this.llm && !!this.remote?.spectator;
+    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? (watchingAis ? '觀戰：顯示全圖' : '除錯：全圖模式（顯示原始狀態，非正常視野）') : '';
     replayBar.classList.toggle('show', !!this.playback);
     if (this.playback) {
       const end = this.playback.file.tick;
@@ -2297,6 +2327,9 @@ class App {
         return;
       case 'mmHelp':
         this.toggleHelp();
+        return;
+      case 'aiToComputer':
+        this.handToComputer(Number(el.dataset.v));
         return;
       case 'aiRetry':
         this.llm?.commanders.find((c) => c.seat === Number(el.dataset.v))?.retry();

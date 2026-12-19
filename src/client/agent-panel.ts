@@ -59,8 +59,10 @@ export class AgentPanel {
       }
     });
     root.addEventListener('keydown', (e) => {
-      e.stopPropagation(); // typing here never reaches the game's hotkeys
       const t = e.target as HTMLElement;
+      // Typing in a box never reaches the game's hotkeys; a focused button (收合, 送出) does not swallow them.
+      if (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') return;
+      e.stopPropagation();
       if (e.key === 'Enter' && t.tagName === 'INPUT' && t.closest('.llm-tell')) this.sendTell(t.closest('[data-key]') as HTMLElement);
     });
     root.addEventListener('input', (e) => {
@@ -75,6 +77,7 @@ export class AgentPanel {
     if (!text) return;
     this.h.tell(sec.dataset.key!, text);
     inp.value = '';
+    inp.blur(); // back to the game: hotkeys work again
   }
   private markGuide(ta: HTMLTextAreaElement): void {
     const btn = ta.parentElement?.querySelector('button[data-p=guide]') as HTMLButtonElement | null;

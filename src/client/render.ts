@@ -952,10 +952,19 @@ export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: 
       img.data[k + 3] = 255;
     }
   g.putImageData(img, 0, 0);
-  for (const p of obs.points) {
+  g.font = '700 10px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  obs.points.forEach((p, i) => {
     g.fillStyle = playerColor(p.owner);
     g.fillRect(p.x * sx - 3, p.y * sy - 3, 6, 6);
-  }
+    // The point's letter beside it: orders and the AI logs name points by letter.
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(0,0,0,0.8)';
+    g.strokeText(String.fromCharCode(65 + i), p.x * sx + 9, p.y * sy - 1);
+    g.fillStyle = p.owner === null ? '#f4f1c9' : playerColor(p.owner);
+    g.fillText(String.fromCharCode(65 + i), p.x * sx + 9, p.y * sy - 1);
+  });
   for (const b of obs.buildings) {
     g.fillStyle = team(b.owner).dark;
     g.globalAlpha = b.visible ? 1 : 0.5;
