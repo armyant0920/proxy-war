@@ -43,15 +43,15 @@ const FAKE_CLAUDE = `(cfg) => {
   window.__saved = saved;
   window.__fake = cfg;
   const sample = async (_input, o) => {
-    turns++;
+    const my = ++turns;
     await new Promise((r) => setTimeout(r, window.__fake.delay ?? 200));
     const m = window.__fake.mode ?? 'play';
-    if (m !== 'play' && turns > (m.afterTurns ?? 0)) throw { code: m.code, message: m.code, reason: m.reason };
+    if (m !== 'play' && my > (m.afterTurns ?? 0)) throw { code: m.code, message: m.code, reason: m.reason };
     const tool = (n) => (o.tools || []).find((t) => t.name === n);
     const sig = o.signal || new AbortController().signal;
-    try { await tool('report')?.execute({ summary: 'turn ' + turns + ': pushing forward' }, { signal: sig }); } catch {}
+    try { await tool('report')?.execute({ summary: 'turn ' + my + ': pushing forward' }, { signal: sig }); } catch {}
     try { await tool('attack_move')?.execute({ units: ['all'], x: 40, y: 30 }, { signal: sig }); } catch {}
-    return { text: '第 ' + turns + ' 輪：全軍往中央推進。', truncated: false };
+    return { text: '第 ' + my + ' 輪：全軍往中央推進。', truncated: false };
   };
   sample.limits = async () => ({ maxPromptBytes: 2000000, tools: { maxCount: 20 } });
   const downloads = { save: async (f) => { saved.push({ filename: f.filename, data: typeof f.data === 'string' ? f.data : '[blob ' + f.data.size + ']' }); return { saved: true }; } };

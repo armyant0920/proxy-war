@@ -21,9 +21,9 @@ export const manifest = {
   version: pkg.version,
   description: 'Command an army in the proxy-war RTS: Claude plays one side against you (or against a bot, another AI) in your browser.',
   long_description:
-    '讓 Claude 在 proxy-war 裡當指揮官。安裝後在對話裡說「我們來打一局 proxy-war」：第一次用到工具時會在這台電腦開一局（你是藍軍、Claude 是紅軍），並在瀏覽器打開遊戲頁面。\n\n' +
-    '如果這台電腦已經開著 proxy-war 主機程式，Claude 會加入主機上最新一個等待「AI 代理」的房間（在遊戲主選單「線上對戰」建立房間時把一方設成 AI 代理）。\n\n' +
-    'Claude 和其他代理一樣只能透過有上限的觀察與指令作戰。',
+    '讓 Claude 在 proxy-war（代理戰爭）裡當你的對手。安裝後開一個新對話，說「我們來打一局 proxy-war」：瀏覽器會打開遊戲，你是藍軍、Claude 是紅軍。\n\n' +
+    'Claude 停下來時，在對話裡說「繼續」。遊戲沒反應時問 Claude「怎麼了」，它會檢查並告訴你怎麼做。\n\n' +
+    '對局在這台電腦上進行，不需要另外開伺服器或改設定。',
   author: { name: 'armyant0920' },
   repository: { type: 'git', url: 'https://github.com/armyant0920/proxy-war' },
   icon: 'icon.png',
@@ -43,8 +43,8 @@ export const manifest = {
   user_config: {
     window: {
       type: 'number',
-      title: '決策窗口（秒）',
-      description: '遊戲每過幾秒暫停一次，等 Claude 想完下令；0 是即時（Claude 想的時候遊戲照跑）。',
+      title: '等 Claude 想（秒）',
+      description: '遊戲每過幾秒停一下，等 Claude 想好再繼續；0 表示不停（Claude 想的時候遊戲照跑）。',
       default: 15,
       min: 0,
       max: 60,
@@ -52,8 +52,8 @@ export const manifest = {
     },
     port: {
       type: 'number',
-      title: '埠號',
-      description: '遊戲頁面的位址是 http://localhost:這個埠號。已經開著主機程式時要和它相同。',
+      title: '遊戲頁面的埠號',
+      description: '一般不用改。被其他程式占用時，遊戲會自動改用下一個。',
       default: 8787,
       min: 1024,
       max: 65535,

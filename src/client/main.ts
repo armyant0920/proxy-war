@@ -26,12 +26,12 @@ import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
 import { saveFile } from './save-file';
-import { bigScreenHelpHtml, GAME_PAGE_URL, isFullscreen, toggleFullscreen } from './screen';
+import { bigScreenHelpHtml, DESKTOP_APP_URL, EXTENSION_URL, GAME_PAGE_URL, isFullscreen, LATEST_RELEASE_API, newerVersion, toggleFullscreen } from './screen';
 import { pageAiStatus, seatStatus, type SideStatus } from './status';
 import { buildReport } from './report';
 import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
-import { aiMatchHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type Settings } from './menu';
+import { aiMatchHtml, desktopHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type Settings } from './menu';
 import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
@@ -80,7 +80,7 @@ const TICK_MS = 1000 / TICK_RATE;
 /** Opponent choices, cycled by the topbar button. null = no AI (passive side). */
 type Opponent = Exclude<LocalSide, 'human'>;
 const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
-const opponentName = (o: Opponent): string => (o === 'lead' ? '主代理＋分隊' : o ? `${STYLES[o]!.name} bot` : '無 AI');
+const opponentName = (o: Opponent): string => (o === 'lead' ? '電腦（帶分隊作戰）' : o ? `電腦（${STYLES[o]!.name}）` : '不動的對手（練習用）');
 
 
 type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'guard' } | { kind: 'build'; type: BuildingType } | { kind: 'skill'; slot: number };
@@ -129,7 +129,7 @@ replayBar.innerHTML = `
   ${[1, 2, 4, 8].map((v) => `<button data-action="speed" data-v="${v}">${v}×</button>`).join('')}
   <input id="rbSlider" type="range" min="0" value="0" step="20">
   <span id="rbTime"></span>
-  <button data-action="takeOver" title="從目前這一刻開始自己操作，bot 接手另一方">接手繼續玩</button>
+  <button data-action="takeOver" title="從目前這一刻開始自己操作，電腦接手另一方">接手繼續玩</button>
   <button data-action="exitPlayback">離開重播</button>`;
 const rbSlider = $<HTMLInputElement>('rbSlider');
 
@@ -336,9 +336,16 @@ class App {
   /** Which main-menu panel is open (re-drawn when Claude's availability becomes known). */
   menuPanel: string | null = null;
 
-  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | AiMatchKind): void {
+  /** A newer release than this page (checked when the page comes from the desktop extension or a host). */
+  update: string | null = null;
+
+  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | 'desktop' | AiMatchKind): void {
     mmPanel.hidden = false;
     this.menuPanel = kind;
+    if (kind === 'desktop') {
+      mmPanel.innerHTML = desktopHtml({ extensionUrl: EXTENSION_URL, desktopUrl: DESKTOP_APP_URL, version: BUILD, servedByExtension: this.serverInfo?.kind === 'extension', update: this.update });
+      return;
+    }
     if (kind === 'settings') {
       mmPanel.innerHTML = settingsHtml(this.settings);
       return;
@@ -445,7 +452,7 @@ class App {
 
   renderGameMenu(): void {
     const local = !this.remote && !this.playback;
-    const leave = this.online ? '離開房間' : this.llm ? '結束 LLM 對戰' : this.coop?.ownRoom ? '收回 AI 分隊，結束這一局' : this.playback ? '離開重播' : '結束這一局';
+    const leave = this.online ? '離開房間' : this.llm ? '結束對戰' : this.coop?.ownRoom ? '收回 AI 分隊，結束這一局' : this.playback ? '離開重播' : '結束這一局';
     overlayCard.dataset.kind = 'gamemenu';
     overlayCard.innerHTML = gameMenuHtml({
       local,
@@ -568,7 +575,7 @@ class App {
     }
     const i = this.lobbyInfo;
     const blocked = this.lobbyBase && mixedContentBlocked(this.lobbyBase);
-    const seatName = (s: RoomSummary['seats'][number]) => (s.kind === 'bot' ? `bot（${STYLES[s.style ?? '']?.name ?? s.style}）` : s.kind === 'agent' ? 'AI 代理' : '人類') + (s.kind !== 'bot' && !s.taken ? '<span class="dim">（空位）</span>' : '');
+    const seatName = (s: RoomSummary['seats'][number]) => (s.kind === 'bot' ? `電腦（${STYLES[s.style ?? '']?.name ?? s.style}）` : s.kind === 'agent' ? 'Claude 或其他 AI' : '玩家') + (s.kind !== 'bot' && !s.taken ? '<span class="dim">（空位）</span>' : '');
     const status = (r: RoomSummary) => (r.over ? `已結束${r.winner !== null ? `（${PLAYER_NAMES[r.winner]}勝）` : ''}` : r.started ? `進行中 ${fmtTime(r.tick)}` : '等待玩家');
     const rooms = i
       ? i.rooms.length
@@ -578,7 +585,7 @@ class App {
               ${r.seats.map((_, k) => `<button data-action="onlineWatch" data-code="${r.code}" data-seat="${k}">觀戰（${PLAYER_NAMES[k]}視角）</button>`).join(' ')}</div></div>`).join('')
         : '<p class="dim">這台主機還沒有房間，在下面建立一個。</p>'
       : '';
-    const kinds = (def: string) => [['you', '你'], ['human', '人類（等朋友加入）'], ...((i?.styles ?? ['balanced', 'rush']).map((st) => [`bot:${st}`, `腳本 bot（${STYLES[st]?.name ?? st}）`])), ['agent', 'AI 代理（從外部接入）']]
+    const kinds = (def: string) => [['you', '你'], ['human', '人類（等朋友加入）'], ...((i?.styles ?? ['balanced', 'rush']).map((st) => [`bot:${st}`, `電腦（${STYLES[st]?.name ?? st}）`])), ['agent', 'Claude 或其他 AI（從 Claude 桌面版加入）']]
       .map(([v, t]) => `<option value="${v}" ${v === def ? 'selected' : ''}>${t}</option>`).join('');
     const mapOpt = this.customMap?.file ? `<option value="current">目前的地圖「${esc(this.customMap.file.name)}」</option>` : '';
     const contentOpt = this.customContent ? `<option value="current" selected>目前的內容「${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}」</option>` : '';
@@ -670,9 +677,9 @@ class App {
         this.selection.clear();
         this.needCenter = true;
         overlay.classList.remove('show');
-        this.toast(this.llm ? (this.remote!.spectator ? `觀戰：${this.llm.vs === 'llm' ? 'LLM 對 LLM' : '腳本 bot 對 LLM'}` : `LLM 對戰開始，你是 ${PLAYER_NAMES[this.pid]}`) : `已連上伺服器，你是 ${PLAYER_NAMES[this.pid]}`);
+        this.toast(this.llm ? (this.remote!.spectator ? `開始觀戰：${this.llm.vs === 'llm' ? 'Claude 對 Claude' : '電腦對 Claude'}` : `對戰開始，你是${PLAYER_NAMES[this.pid]}`) : `已加入遊戲，你是${PLAYER_NAMES[this.pid]}`);
       },
-      onClose: () => { if (!this.llm && !this.coop) this.toast(this.online ? '和主機的連線中斷：按「離開房間」回到單機，或重新加入' : '與伺服器的連線中斷，請重新整理頁面'); },
+      onClose: () => { if (!this.llm && !this.coop) this.toast(this.online ? '和主機的連線中斷：按「離開房間」回到單機，或重新加入' : this.serverInfo?.kind === 'extension' ? '和遊戲的連線中斷了：Claude 桌面版可能關掉了。重新打開 Claude 桌面版，在對話裡說「我們來打一局 proxy-war」' : '和遊戲的連線中斷了，請重新整理頁面', 8000); },
     }, role, seat);
   }
 
@@ -729,7 +736,7 @@ class App {
       const det = this.obs.detachments.find((x) => x.id === d.detId);
       sections.push({
         key: `det:${d.detId}`, title: `分隊 ${d.name}`, color: playerColor(this.pid),
-        subtitle: d.commander ? d.commander.model : '腳本 bot（讀不懂準則）', commander: d.commander,
+        subtitle: d.commander ? d.commander.model : '電腦（看不懂準則）', commander: d.commander,
         scriptStatus: () => `${this.obs.detachments.find((x) => x.id === d.detId)?.unitIds.length ?? 0} 個單位・已下 ${d.bot?.stats.sent ?? 0} 個指令`,
         guideline: det?.mission ?? d.guideline, canTell: !!d.commander, canRecall: true,
       });
@@ -805,7 +812,7 @@ class App {
     if (!ids.length) return this.toast('先選取要委派的單位');
     if ((this.coop?.delegates.length ?? 0) >= MODES[this.obs.mode]!.maxAgentsPerSide) return this.toast(`最多 ${MODES[this.obs.mode]!.maxAgentsPerSide} 個 AI 分隊`);
     this.pendingDelegate = ids;
-    const cfg = this.llmCfg ?? cfgFromSaved();
+    const cfg = this.llmCfg ?? (this.hasClaudeApp ? { provider: 'claude' as const, baseUrl: '', apiKey: '', model: loadAiChoices().tier.red, language: '繁體中文', retries: 2 } : cfgFromSaved());
     let n = (this.coop?.delegates.length ?? 0) + 1;
     while (this.obs.detachments.some((d) => d.name === `分隊${n}`)) n++;
     overlayCard.innerHTML = `<h3>委派給 AI</h3>
@@ -814,8 +821,8 @@ class App {
         <tr><td>分隊名稱</td><td><input id="dgName" value="分隊${n}" maxlength="24" size="16"></td></tr>
         <tr><td>準則</td><td><textarea id="dgGuide" rows="4" cols="46" maxlength="600" placeholder="例如：守住 C 點，不要追過河；血少就退回據點。之後可以隨時修改。"></textarea></td></tr>
         <tr><td>執行者</td><td>
-          <label><input type="radio" name="dgKind" value="llm" ${cfg ? 'checked' : 'disabled'}> LLM${cfg ? `（${esc(cfg.model)}）` : '（還沒設定）'}</label> <button data-action="llmSetup">LLM 設定…</button><br>
-          <label><input type="radio" name="dgKind" value="bot" ${cfg ? '' : 'checked'}> 腳本 bot：讀不懂準則，固定先佔附近據點再進攻；不用 LLM</label></td></tr>
+          <label><input type="radio" name="dgKind" value="llm" ${cfg ? 'checked' : 'disabled'}> ${cfg?.provider === 'claude' ? 'Claude（用你的訂閱）' : cfg ? `AI（${esc(cfg.model)}）` : 'Claude（要在 Claude 裡打開遊戲）'}</label><br>
+          <label><input type="radio" name="dgKind" value="bot" ${cfg ? '' : 'checked'}> 電腦：照固定打法先占附近據點再進攻，看不懂你寫的準則</label></td></tr>
       </table>
       <p><button data-action="delegateGo">委派</button> <button data-action="closeOverlay">取消</button></p>`;
     overlay.classList.add('show');
@@ -830,8 +837,8 @@ class App {
     if (!name) return this.toast('請填分隊名稱');
     if (this.obs.detachments.some((d) => d.name === name)) return this.toast('已經有同名的分隊');
     if (!kind) return this.toast('請選執行者');
-    const cfg = kind === 'llm' ? (this.llmCfg ?? cfgFromSaved()) : null;
-    if (kind === 'llm' && !cfg) return this.toast('先到「設定」→「LLM 連線」填好端點');
+    const cfg = kind === 'llm' ? (this.llmCfg ?? (this.hasClaudeApp ? { provider: 'claude' as const, baseUrl: '', apiKey: '', model: loadAiChoices().tier.red, language: '繁體中文', retries: 2 } : cfgFromSaved())) : null;
+    if (kind === 'llm' && !cfg) return this.toast('交給 Claude 要在 Claude 裡打開遊戲');
     const ids = this.pendingDelegate;
     this.pendingDelegate = [];
     overlay.classList.remove('show');
@@ -867,11 +874,11 @@ class App {
       const units = this.obs.units.filter((u) => ids.includes(u.id));
       const y = units.reduce((a, u) => a + u.y, 0) / Math.max(1, units.length);
       d.bot = runAgent(conn, new DetachmentBot(y < this.obs.map.height / 2 ? 'north' : 'south'), this.pid, det.id);
-      d.bot.done.catch((e: Error) => this.toast(`分隊「${name}」的腳本 bot 停止：${e.message}`));
+      d.bot.done.catch(() => this.toast(`分隊「${name}」的電腦指揮停下來了，可以在右側面板收回`));
     }
     coop.delegates.push(d);
     this.renderLlmPanel();
-    this.toast(`已把 ${ids.length} 個單位委派給「${name}」${cfg ? '' : '（腳本 bot）'}`);
+    this.toast(`已把 ${ids.length} 個單位交給「${name}」${cfg ? '' : '（電腦指揮）'}`);
   }
 
   setGuideline(detId: number, text: string): void {
@@ -880,7 +887,7 @@ class App {
     d.guideline = text;
     this.send({ type: 'updateDetachment', detachmentId: detId, mission: text });
     d.commander?.missionChanged(text);
-    if (!d.commander) this.toast('已更新準則（腳本 bot 讀不懂準則，只有 LLM 會照著做）');
+    if (!d.commander) this.toast('已更新準則（電腦看不懂準則，只有 Claude 會照著做）');
   }
 
   /** Stop a detachment's AI and give its units back. */
@@ -1869,7 +1876,7 @@ class App {
     const key = `${list.length}:${this.spectate}:${this.revealAll}:${this.pid}`;
     if (key === this.notesKey) return;
     this.notesKey = key;
-    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${escapeHtml(n.detachment ?? '?')}` : n.role === 'lead' ? '主代理' : '人類');
+    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${escapeHtml(n.detachment ?? '?')}` : n.role === 'lead' ? '指揮官' : '玩家');
     const rows = list
       .slice(-80)
       .reverse()
@@ -1881,8 +1888,8 @@ class App {
         </div>`,
       )
       .join('');
-    const scope = this.remote ? '伺服器只傳來你這一方的紀錄' : this.playback || this.spectate || this.revealAll ? '顯示雙方' : '只顯示你這一方（觀戰或全圖時顯示雙方）';
-    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。腳本 bot 每次下令都會附上觸發的規則，每 30 秒寫一次摘要；接上 LLM 時會是它自己的判斷。</div>'}`;
+    const scope = this.remote ? '只顯示你這一方' : this.playback || this.spectate || this.revealAll ? '顯示雙方' : '只顯示你這一方（觀戰或全圖時顯示雙方）';
+    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。電腦每次下令都會寫下原因，每 30 秒寫一次局勢判斷；換成 Claude 時會是它自己的想法。</div>'}`;
   }
 
   onlineLabel(): string {
@@ -1890,12 +1897,12 @@ class App {
     const name = (i: number) => {
       const st = r.seats[i];
       if (!st) return '?';
-      return st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : '人類';
+      return st.kind === 'bot' ? `電腦（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI' : '玩家';
     };
     if (this.online) {
       const name = (i: number) => {
         const st = r.seats[i];
-        return !st ? '?' : st.kind === 'bot' ? `bot（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI 代理' : i === this.pid && !r.spectator ? '你' : '人類';
+        return !st ? '?' : st.kind === 'bot' ? `電腦（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI' : i === this.pid && !r.spectator ? '你' : '玩家';
       };
       return `<span class="dim" title="房號，朋友在主選單「線上對戰」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b>${r.spectator ? '・觀戰' : ''}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
     }
@@ -1942,9 +1949,10 @@ class App {
       return;
     }
     overlayCard.dataset.kind = 'lobby';
-    overlayCard.innerHTML = `<h3>等待玩家加入</h3>
-      <p>你是 ${PLAYER_NAMES[this.pid]}。還在等：${r.waitingFor.map((i) => `${PLAYER_NAMES[i]}（${r.seats[i]?.kind === 'agent' ? 'AI 代理' : '人類'}）`).join('、')}</p>
-      <p class="dim">AI 代理：在裝了 proxy-war 擴充套件的 Claude 桌面版說「我們來打一局 proxy-war」，它會加入這台電腦上最新一個等 AI 代理的房間（見 docs/mcp.md）；腳本代理用 <code>npm run agent -- --seat ${r.waitingFor[0]}</code>。</p>`;
+    const waits = r.waitingFor.map((i) => ({ i, st: r.seats[i] ? seatStatus({ ...r.seats[i]!, connected: false }, { mine: false, sinceMs: 0, windowMode: false, over: false }) : null }));
+    overlayCard.innerHTML = `<h3>等${waits.map((w) => w.st?.who ?? '對手').join('、')}加入</h3>
+      <p>你是 <b style="color:${playerColor(this.pid)}">${PLAYER_NAMES[this.pid]}</b>。對手一加入，遊戲就會自動開始。</p>
+      ${waits.map((w) => (w.st?.action ? `<p><b style="color:${playerColor(w.i)}">${PLAYER_NAMES[w.i]}</b>：${esc(w.st.action)}</p>` : '')).join('')}`;
     overlay.classList.add('show');
   }
 
@@ -2194,6 +2202,12 @@ class App {
         return;
       case 'mmMore':
         this.showMenuPanel('more');
+        return;
+      case 'mmDesktop':
+        this.showMenuPanel('desktop');
+        return;
+      case 'copySay':
+        this.copy('我們來打一局 proxy-war', '已複製，到 Claude 桌面版的新對話貼上送出');
         return;
       case 'aiStart':
         this.startAiMatch();
@@ -2675,6 +2689,20 @@ void detectServer().then((info) => {
   const code = new URLSearchParams(location.search).get('room');
   if (!info) return;
   app.serverInfo = info;
+  // Pages from the desktop extension or a host may be older than the newest release: say so (best effort).
+  void fetch(LATEST_RELEASE_API, { signal: AbortSignal.timeout(4000) })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((rel: { tag_name?: string } | null) => {
+      if (rel?.tag_name && newerVersion(rel.tag_name, BUILD)) {
+        app.update = rel.tag_name;
+        const note = document.createElement('div');
+        note.id = 'mm-update';
+        note.innerHTML = `有新版本 ${escapeHtml(rel.tag_name)}：主選單「在 Claude 對話裡指揮」可以下載。`;
+        mainMenu.querySelector('.mm-foot')?.after(note);
+        app.toast(`proxy-war 有新版本 ${rel.tag_name}，主選單「在 Claude 對話裡指揮」可以下載`, 8000);
+      }
+    })
+    .catch(() => undefined);
   if (code) app.joinRoom(location.origin, code);
   else if (info.mainRoom) app.joinRoom(location.origin, info.mainRoom);
   else app.openOnlineDialog(location.origin, info);

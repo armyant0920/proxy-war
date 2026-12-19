@@ -47,29 +47,46 @@ export async function findOrStartGame(o: LocalGameOptions): Promise<{ url: strin
     const open = (info.rooms ?? []).filter((r) => !r.over && r.seats.some((s) => s.kind === 'agent' && !s.taken));
     open.sort((a, b) => b.created - a.created);
     const room = open[0];
-    if (!room)
-      throw new Error(
-        `A proxy-war host is running at ${page} but none of its rooms is waiting for an AI agent. ` +
-          'Ask the player to open that page, choose 線上對戰 (online), create a room with one side set to 「AI 代理」 (AI agent), then call this tool again.',
-      );
-    o.log(`joining room ${room.code} on the host at ${page}`);
-    o.onPage?.(page, false);
-    return { url: `ws://127.0.0.1:${o.port}/ws?room=${room.code}` };
+    if (room) {
+      o.log(`joining room ${room.code} on the host at ${page}`);
+      o.onPage?.(page, false);
+      return { url: `ws://127.0.0.1:${o.port}/ws?room=${room.code}` };
+    }
+    // A host is running but has nothing for us: play our own game next to it.
+    o.log(`the host at ${page} has no room waiting for an AI agent; starting our own game on another port`);
   }
   if (!o.clientHtml) throw new Error(`no game server at ${page}. Start one with: npm run server -- --p0 human --p1 agent`);
-  const server = await serve({
-    port: o.port,
-    host: '127.0.0.1',
-    clientHtml: o.clientHtml,
-    seats: [{ kind: 'human' }, { kind: 'agent' }],
-    window: o.window > 0 ? o.window : undefined,
-    // A desktop model may think for a while inside a window; the player waits with it.
-    windowTimeoutMs: 180_000,
-  });
-  o.log(`started a game server at ${page} (player blue vs this agent red)`);
-  if (o.open) openBrowser(page);
-  o.onPage?.(page, true);
-  return { url: `ws://127.0.0.1:${o.port}/ws`, server };
+  // The usual port may be taken (another program, or a host with no room for us): try the next few.
+  let server: Server | null = null;
+  let port = o.port;
+  let lastError: unknown = null;
+  for (let p = o.port + (info?.server ? 1 : 0); p < o.port + 10 && !server; p++) {
+    try {
+      server = await serve({
+        port: p,
+        host: '127.0.0.1',
+        clientHtml: o.clientHtml,
+        seats: [{ kind: 'human' }, { kind: 'agent' }],
+        kind: 'extension',
+        window: o.window > 0 ? o.window : undefined,
+        // A desktop model may think for a while inside a window; the player waits with it.
+        windowTimeoutMs: 180_000,
+      });
+      port = p;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  if (!server)
+    throw new Error(
+      `could not start the game on this computer: ports ${o.port}–${o.port + 9} are all in use (${(lastError as Error)?.message ?? 'unknown'}). ` +
+        'Tell the player in plain words: another program is using the game\'s port; closing other programs or restarting the computer usually fixes it.',
+    );
+  const at = `http://localhost:${port}`;
+  o.log(`started a game server at ${at} (player blue vs this agent red)`);
+  if (o.open) openBrowser(at);
+  o.onPage?.(at, true);
+  return { url: `ws://127.0.0.1:${port}/ws`, server };
 }
 
 /** A connector that decides where to connect only when the bridge first connects (the first tool call). */

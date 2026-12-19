@@ -5,6 +5,21 @@
 /** The game's own page on claude.ai: same game, whole browser tab, Claude on the player's subscription. */
 export const GAME_PAGE_URL = 'https://claude.ai/artifact/MvTzjjDvect2xh3r1dyZ5B';
 
+/** The Claude desktop extension, always the newest release. */
+export const EXTENSION_URL = 'https://github.com/armyant0920/proxy-war/releases/latest/download/proxy-war.mcpb';
+/** Where people get the Claude desktop app. */
+export const DESKTOP_APP_URL = 'https://claude.ai/download';
+/** The newest release, for the update notice (GitHub's API answers pages from any site). */
+export const LATEST_RELEASE_API = 'https://api.github.com/repos/armyant0920/proxy-war/releases/latest';
+
+/** a > b for versions like 0.26.1. */
+export function newerVersion(a: string, b: string): boolean {
+  const pa = a.replace(/^v/, '').split('.').map(Number);
+  const pb = b.replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  return false;
+}
+
 export function isFullscreen(): boolean {
   return !!document.fullscreenElement;
 }
