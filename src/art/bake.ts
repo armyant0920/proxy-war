@@ -1,21 +1,37 @@
 // Art test: turn models into sprites once (every direction × animation frame × team), so the
 // battlefield keeps drawing plain images and stays as fast as before.
 import { build, dispose, pose, THREE, type Look, type ModelDef } from './rig';
-import rifleman from './models/rifleman.json';
-import assault from './models/assault.json';
-import heavy from './models/heavy.json';
-import commander from './models/commander.json';
-import vanguard from './models/vanguard.json';
-import hq from './models/hq.json';
-import barracks from './models/barracks.json';
-import collector from './models/collector.json';
-import tower from './models/tower.json';
+import m_rifleman from './models/mixed/rifleman.json';
+import m_assault from './models/mixed/assault.json';
+import m_heavy from './models/mixed/heavy.json';
+import m_commander from './models/mixed/commander.json';
+import m_vanguard from './models/mixed/vanguard.json';
+import m_hq from './models/mixed/hq.json';
+import m_barracks from './models/mixed/barracks.json';
+import m_collector from './models/mixed/collector.json';
+import m_tower from './models/mixed/tower.json';
+import g_rifleman from './models/grim/rifleman.json';
+import g_assault from './models/grim/assault.json';
+import g_heavy from './models/grim/heavy.json';
+import g_commander from './models/grim/commander.json';
+import g_vanguard from './models/grim/vanguard.json';
+import g_hq from './models/grim/hq.json';
+import g_barracks from './models/grim/barracks.json';
+import g_collector from './models/grim/collector.json';
+import g_tower from './models/grim/tower.json';
 
-/** The test skin's models, keyed by the content's unit and building ids. */
-export const DEFAULT_MODELS: { units: Record<string, ModelDef>; buildings: Record<string, ModelDef> } = {
-  units: { rifleman, assault, heavy, commander, vanguard } as unknown as Record<string, ModelDef>,
-  buildings: { hq, barracks, collector, tower } as unknown as Record<string, ModelDef>,
-};
+export type ModelSet = { units: Record<string, ModelDef>; buildings: Record<string, ModelDef> };
+const set = (u: unknown[], b: unknown[]): ModelSet => ({
+  units: Object.fromEntries(['rifleman', 'assault', 'heavy', 'commander', 'vanguard'].map((k, i) => [k, u[i] as ModelDef])),
+  buildings: Object.fromEntries(['hq', 'barracks', 'collector', 'tower'].map((k, i) => [k, b[i] as ModelDef])),
+});
+
+/** Test model sets, keyed by the content's unit and building ids. The setting is not decided. */
+export const MODEL_SETS: { id: string; name: string; models: ModelSet }[] = [
+  { id: 'grim', name: '未來戰爭（統一風格）', models: set([g_rifleman, g_assault, g_heavy, g_commander, g_vanguard], [g_hq, g_barracks, g_collector, g_tower]) },
+  { id: 'mixed', name: '混搭（第一版）', models: set([m_rifleman, m_assault, m_heavy, m_commander, m_vanguard], [m_hq, m_barracks, m_collector, m_tower]) },
+];
+export const defaultModels = (id: string): ModelSet => (MODEL_SETS.find((s) => s.id === id) ?? MODEL_SETS[0]!).models;
 
 export const LOOKS: { id: Look | 'classic'; name: string }[] = [
   { id: 'classic', name: '原本的圖形' },
@@ -88,7 +104,7 @@ export class ArtSkin {
     readonly look: Look,
     readonly el: number,
     readonly teamColors: string[],
-    readonly models = DEFAULT_MODELS,
+    readonly models: ModelSet = defaultModels('grim'),
   ) {
     this.tilt = Math.sin((el * Math.PI) / 180);
   }

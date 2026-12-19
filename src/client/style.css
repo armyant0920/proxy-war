@@ -359,7 +359,7 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #chareditor .ce-list button.on, #chareditor .ch-bar button.on, #chareditor .ch-tabs button.on, #chareditor .ch-parts button.on { background: #3e5a30; border-color: #7cc265; }
 #chareditor .ce-group { color: #8f957f; font-size: 12px; margin: 10px 0 2px 4px; }
 #chareditor .ch-note { font-size: 12px; margin-top: 14px; line-height: 1.4; }
-#chareditor .me-stage canvas#chCanvas { cursor: grab; }
+#chareditor .me-stage canvas#chCanvas { cursor: grab; touch-action: none; }
 #chareditor .ch-bar { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 #chareditor .ch-bar button { padding: 2px 8px; }
 #chareditor .ch-hint { position: absolute; left: 10px; bottom: 8px; font-size: 12px; }
@@ -381,3 +381,15 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #chareditor .ch-color input { width: 40px; height: 26px; padding: 0; }
 #chareditor .ch-ref { max-width: 120px; max-height: 90px; vertical-align: middle; border-radius: 4px; }
 #chareditor #chStatus:empty { display: none; }
+@media (max-width: 700px) {
+  #chareditor .ce-list { width: auto; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: 64px; border-right: none; border-bottom: 1px solid #2c3326; padding: 4px; flex: none; }
+  #chareditor .ce-list button { flex: none; white-space: nowrap; font-size: 12px; }
+  #chareditor .ce-list .ch-note { display: none; }
+  #chareditor .ce-group { margin: 0 4px; align-self: center; white-space: nowrap; }
+  #chareditor .me-side { width: 100%; max-height: 38vh; }
+  #chareditor .ch-bar { gap: 4px 8px; font-size: 11px; }
+  #chareditor .ch-bar button { padding: 1px 5px; }
+  #chareditor .ch-hint { display: none; }
+  #chareditor #chSmall { width: 72px; height: 72px; }
+  #chareditor .me-top button { padding: 3px 6px; font-size: 12px; }
+}

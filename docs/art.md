@@ -1,6 +1,8 @@
 # 模型格式（測試中）
 
-美術測試區與角色編輯器用的外觀資料。程式在 `src/art/rig.ts`（建模型、動作）與 `src/art/bake.ts`（烘成圖片）；預設模型在 `src/art/models/`，以內容的單位、建築 id 命名。世界觀還沒定，這些模型只是測試。
+美術測試區與角色編輯器用的外觀資料。程式在 `src/art/rig.ts`（建模型、動作）與 `src/art/bake.ts`（烘成圖片）；預設模型在 `src/art/models/<套組>/`，以內容的單位、建築 id 命名：`grim`（未來戰爭，統一風格，由 `prototypes/character-lab/gen_grim.py` 產生）與 `mixed`（混搭，第一版）。世界觀還沒定，這些模型只是測試。
+
+給其他 AI 的資料包：`npm run art:pack` → `docs/art-pack.md`（說明文字在 `src/art/format.ts`，和編輯器送給 Claude 的相同）。
 
 ## 為什麼這樣做
 
@@ -16,7 +18,8 @@
   "palette": { "skin": "#f0d9b5", "wood": "#7a5232" },   // 自己取名的顏色；"team"、"teamDark" 是隊伍色，遊戲依玩家換
   "bones": [
     { "id": "hip", "at": [0, 0.5, 0] },
-    { "id": "armR", "parent": "torso", "at": [-0.3, 0.4, 0], "rot": [0, 0, 10] }
+    { "id": "armR", "parent": "torso", "at": [-0.3, 0.4, 0], "rot": [0, 0, 10] },
+    { "id": "muzzle", "parent": "gun", "at": [0, 0, 0.6], "scale": 0 }   // 平常看不見，開火時長出來
   ],
   "parts": [
     { "bone": "head", "shape": "sphere", "size": [0.4, 0.4, 0.4], "at": [0, 0.1, 0], "color": "skin" },
@@ -50,9 +53,9 @@
 
 圓的形狀可用 `seg` 指定邊數。
 
-配色：隊伍以外的顏色避開藍、紅這類隊伍色（第一版狐面弓手的紅狐面與紅腰帶讓藍軍看起來像紅軍，已改成白狐面、腰帶用隊伍色）。
+配色：隊伍以外的顏色避開藍、紅、黃、綠這類隊伍色（第一版狐面弓手的紅狐面與紅腰帶讓藍軍看起來像紅軍，已改成白狐面、腰帶用隊伍色）。
 
-動作軌道：`"<骨架>.rot.<x|y|z>"`（度）或 `"<骨架>.pos.<x|y|z>"`，關鍵影格 `[時間, 數值, 緩動]`，緩動有 sine（預設）、linear、in、out、back。單位要有 idle、walk、attack；建築要有 idle，會攻擊的（防禦塔）可加 attack。`loop: false` 的動作播一次。
+動作軌道：`"<骨架>.rot.<x|y|z>"`（度）、`"<骨架>.pos.<x|y|z>"` 或 `"<骨架>.scale.<all|x|y|z>"`（大小，槍口閃光用），關鍵影格 `[時間, 數值, 緩動]`，緩動有 sine（預設）、linear、in、out、back。單位要有 idle、walk、attack；建築要有 idle，會攻擊的（防禦塔）可加 attack。`loop: false` 的動作播一次。
 
 ## 戰場怎麼選圖片
 

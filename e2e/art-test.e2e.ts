@@ -32,8 +32,11 @@ describe('美術測試區', () => {
     await page.waitForSelector('#arttest:not([hidden])', { timeout: 90_000 });
     await page.waitForFunction(() => !document.querySelector('#arttest span'), null, { timeout: 90_000 });
     expect(await page.inputValue('#atBarLook')).toBe('toon');
+    expect(await page.inputValue('#atBarSet')).toBe('grim');
     expect(await page.inputValue('#atBarView')).toBe('tilt');
     await page.selectOption('#atBarLook', 'pixel');
+    await page.waitForFunction(() => !document.querySelector('#arttest span') && !document.querySelector('#atBarLook')?.hasAttribute('disabled'), null, { timeout: 90_000 });
+    await page.selectOption('#atBarSet', 'mixed');
     await page.waitForFunction(() => !document.querySelector('#arttest span') && !document.querySelector('#atBarLook')?.hasAttribute('disabled'), null, { timeout: 90_000 });
     await page.selectOption('#atBarView', 'top');
     await page.waitForTimeout(500);

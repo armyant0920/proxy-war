@@ -94,13 +94,14 @@ export function build(def, team = 'blue', opts = {}) {
     g.name = b.id;
     g.position.set(...(b.at ?? [0, 0, 0]));
     if (b.rot) g.rotation.set(b.rot[0] * DEG, b.rot[1] * DEG, b.rot[2] * DEG);
-    g.userData.rest = { pos: g.position.clone(), rot: g.rotation.clone() };
+    if (b.scale !== undefined) g.scale.setScalar(Math.max(1e-4, b.scale));
+    g.userData.rest = { pos: g.position.clone(), rot: g.rotation.clone(), scl: g.scale.clone() };
     const parent = bones[b.parent ?? 'root'];
     if (!parent) throw new Error(`bone "${b.id}": parent "${b.parent}" is not defined before it`);
     parent.add(g);
     bones[b.id] = g;
   }
-  root.userData.rest = { pos: root.position.clone(), rot: root.rotation.clone() };
+  root.userData.rest = { pos: root.position.clone(), rot: root.rotation.clone(), scl: root.scale.clone() };
   const low = def.style?.look === 'lowpoly';
   const outline = opts.outline ?? def.style?.outline ?? (low ? 0.012 : 0.025);
   for (const p of def.parts ?? []) {
@@ -171,6 +172,7 @@ export function pose(model, def, clip, t) {
     if (!r) continue;
     b.position.copy(r.pos);
     b.rotation.copy(r.rot);
+    if (r.scl) b.scale.copy(r.scl);
   }
   const c = def.anims?.[clip];
   if (!c) return;
@@ -182,6 +184,7 @@ export function pose(model, def, clip, t) {
     const v = sample(keys, tt);
     if (kind === 'rot') b.rotation[axis] += v * DEG;
     else if (kind === 'pos') b.position[axis] += v;
+    else if (kind === 'scale') { const k = Math.max(1e-4, v); if (axis === 'all') b.scale.setScalar(k); else b.scale[axis] = k; }
     else throw new Error(`clip ${clip}: track "${name}" must be <bone>.rot.<x|y|z> or <bone>.pos.<x|y|z>`);
   }
 }
