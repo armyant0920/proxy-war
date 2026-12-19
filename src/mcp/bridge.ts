@@ -698,6 +698,12 @@ export function createMcpServer(link: GameLink): McpServer {
     guard(async (a: { max_seconds?: number }) => {
       await link.ensure();
       if (link.over) return situation();
+      if (!link.started) {
+        // Nothing moves before the player opens the game: wait a little in real time, then say so.
+        const until = Date.now() + Math.min(30, a.max_seconds ?? 10) * 1000;
+        while (!link.started && !link.over && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+        if (!link.started) return `The game has not started yet: it waits for the player to open the game page (see below). Tell the player in plain words, then call wait_for_event again.\n${await situation()}`;
+      }
       if (link.windowMode) {
         const w = link.waitWindow();
         link.endTurn();

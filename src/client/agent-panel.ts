@@ -17,6 +17,8 @@ export interface PanelSection {
   guideline?: string;
   canTell: boolean;
   canRecall: boolean;
+  /** Show only the status, not what it thinks (the player's opponent). */
+  hideLog?: boolean;
   note?: string;
 }
 
@@ -119,7 +121,7 @@ export class AgentPanel {
       <div class="head"><b style="color:${s.color}">${esc(s.title)}</b> <span class="dim">${esc(s.subtitle)}</span> <span class="llm-st" data-d="st"></span><span class="grow"></span>${s.canRecall ? '<button data-p="recall" title="停止這個 AI，單位回到你手上">收回</button>' : ''}</div>
       <div class="dim" data-d="meta"></div>
       ${s.guideline !== undefined ? `<details class="llm-guide"${s.guideline ? '' : ' open'}><summary>準則</summary><textarea rows="3" data-saved="${esc(s.guideline)}" placeholder="例如：守住 C 點，不要追過河；血少就退回據點">${esc(s.guideline)}</textarea><button data-p="guide" disabled>更新準則</button></details>` : ''}
-      ${s.commander ? '<div class="llm-log" data-d="log"></div>' : ''}
+      ${s.commander && !s.hideLog ? '<div class="llm-log" data-d="log"></div>' : ''}
       ${s.canTell ? '<div class="llm-tell"><input placeholder="對它喊話，例如：該加蓋兵營了" maxlength="600"><button data-p="tell">送出</button></div>' : ''}
     </div>`;
   }
@@ -135,14 +137,14 @@ export class AgentPanel {
       const st = el.querySelector('[data-d=st]') as HTMLElement;
       const meta = el.querySelector('[data-d=meta]') as HTMLElement;
       const log = el.querySelector('[data-d=log]') as HTMLElement | null;
-      if (c && log) {
+      if (c) {
         set(st, STATUS[c.status] ?? c.status, `llm-st llm-${c.status}`);
         const usage = c.subscription
           ? '用你的 Claude 訂閱'
           : `用量：送出 ${c.tokens.input.toLocaleString()}／回覆 ${c.tokens.output.toLocaleString()}`;
         set(meta, `第 ${c.turns} 輪・${usage}${s.note ? `・${s.note}` : ''}`);
         const html = c.log.slice(-per).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('');
-        if (this.logShown.get(s.key) !== html) {
+        if (log && this.logShown.get(s.key) !== html) {
           const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
           log.innerHTML = html;
           this.logShown.set(s.key, html);

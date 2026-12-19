@@ -79,6 +79,14 @@ describe('MCP bridge', () => {
     expect(t).toMatch(/遊戲暫停中，正在等 Claude 下令/);
   });
 
+  it('before the player opens the game, wait_for_event comes back and says so (no endless wait)', async () => {
+    const { call } = await setup({ seats: [{ kind: 'human' }, { kind: 'agent' }] });
+    const t0 = Date.now();
+    const t = await call('wait_for_event', { max_seconds: 2 });
+    expect(Date.now() - t0).toBeLessThan(6000);
+    expect(t).toMatch(/has not started yet/);
+  });
+
   it('a commander using only MCP tools plays a full match to the end', async () => {
     const { call, srv } = await setup({});
     expect(await call('get_rules')).toMatch(/WIN: destroy the enemy hq/);

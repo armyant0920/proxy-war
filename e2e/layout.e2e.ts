@@ -42,6 +42,13 @@ describe('layout', () => {
         expect(box && box.y + box.height <= vp.height + 0.5).toBe(true);
       }
       expect(await onScreen(p2, '#topbar [data-action=gameMenu]')).toBe(true);
+      // When the buttons do not all fit, a clear badge says there are more below.
+      const overflow = await p2.evaluate(() => { const c = document.querySelector('#commands')!; return c.scrollHeight - c.clientHeight; });
+      if (overflow > 4) {
+        await p2.evaluate(() => (document.querySelector('#commands')!.scrollTop = 0));
+        await p2.waitForTimeout(200);
+        expect(await p2.isVisible('#morecue')).toBe(true);
+      }
       await p2.context().close();
     });
 });
