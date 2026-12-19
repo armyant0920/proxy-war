@@ -19,8 +19,14 @@ const KEYS: Record<Mode, string[]> = { arpg: ['1', '2', '3', '4'], moba: ['q', '
 /** The hero for each control style (the follow view's sees only ahead and fires by hand). */
 const HERO: Record<Mode, string> = { arpg: 'trooper', moba: 'trooper', follow: 'trooper_follow' };
 /** Follow view: turning speed with keys (radians a second), and with a dragged finger or mouse (radians a pixel). */
-const TURN_KEYS = 2.6;
-const TURN_DRAG = 0.0065;
+const TURN_KEYS = 3.2;
+const TURN_DRAG = 0.011;
+/** A quick slide turns more than a slow one (like phone shooters' accelerated turning). */
+const TURN_ACCEL = 0.06;
+/** Slide this far down (px) on the fire button or the turning area: a quick turn round (180°). */
+const QUICK_TURN_PX = 55;
+/** How fast a quick turn swings round (radians a second). */
+const QUICK_TURN_SPEED = 14;
 
 /** What a skill's aim looks like before it is used: from its effects (the first shape found). */
 interface Preview {
@@ -88,7 +94,9 @@ export class HeroLab {
   private heading = -Math.PI / 2;
   private weapon = 0;
   private firing: { id: number } | null = null;
-  private turnDrag: { id: number; x: number } | null = null;
+  private turnDrag: { id: number; x: number; y0: number; turned: boolean } | null = null;
+  /** What is left of a quick turn (radians), swung round over a few frames. */
+  private turnLeft = 0;
   private steerKey = '';
   private firedTick = -1;
   /** A quick click or tap on the trigger still fires once (if the weapon is ready within a moment). */
@@ -320,6 +328,7 @@ export class HeroLab {
       if (this.mode === 'follow') {
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
+        else if (k === 'x') this.quickTurn();
         if (k === ' ') e.preventDefault();
         return;
       }
@@ -366,8 +375,8 @@ export class HeroLab {
         if (e.pointerType === 'touch') {
           this.touch = true;
           if (e.clientX - r.left < r.width * 0.5 && !this.stick) this.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
-          else if (!this.turnDrag) this.turnDrag = { id: e.pointerId, x: e.clientX };
-        } else if (e.button === 2) this.turnDrag = { id: e.pointerId, x: e.clientX };
+          else if (!this.turnDrag) this.turnDrag = { id: e.pointerId, x: e.clientX, y0: e.clientY, turned: false };
+        } else if (e.button === 2) this.turnDrag = { id: e.pointerId, x: e.clientX, y0: e.clientY, turned: false };
         else if (e.button === 0) { this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
         return;
       }
@@ -407,7 +416,7 @@ export class HeroLab {
           e.preventDefault();
           this.firing = { id: e.pointerId };
           this.shotUntil = performance.now() + 300;
-          this.turnDrag = { id: e.pointerId, x: e.clientX };
+          this.turnDrag = { id: e.pointerId, x: e.clientX, y0: e.clientY, turned: false };
           (fire as HTMLElement).classList.add('held');
         }
         else if (w) { e.preventDefault(); this.selectWeapon(Number(w.dataset.weapon)); }
@@ -433,8 +442,15 @@ export class HeroLab {
       if (this.armed?.touch?.id === e.pointerId) { this.armed.touch.x = e.clientX; this.armed.touch.y = e.clientY; }
       // Turning: a drag on the right side of the field, the right mouse button, or the fire button.
       if (this.turnDrag?.id === e.pointerId) {
-        this.heading += (e.clientX - this.turnDrag.x) * TURN_DRAG;
+        const dx = e.clientX - this.turnDrag.x;
+        this.heading += dx * TURN_DRAG * (1 + Math.min(2, Math.abs(dx) * TURN_ACCEL));
         this.turnDrag.x = e.clientX;
+        // A slide down on a touch screen: turn round (once per press; slide back up to arm it again).
+        if (e.pointerType === 'touch') {
+          const down = e.clientY - this.turnDrag.y0;
+          if (!this.turnDrag.turned && down > QUICK_TURN_PX) { this.turnDrag.turned = true; this.quickTurn(); }
+          else if (this.turnDrag.turned && down < QUICK_TURN_PX / 3) { this.turnDrag.turned = false; this.turnDrag.y0 = e.clientY; }
+        }
       }
     });
     const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
@@ -577,6 +593,11 @@ export class HeroLab {
     return { x: h.x + Math.cos(this.heading) * d, y: h.y + Math.sin(this.heading) * d };
   }
 
+  /** Turn round fast (classic quick turn): the view swings 180° in about a quarter second. */
+  private quickTurn(): void {
+    if (this.turnLeft === 0) this.turnLeft = Math.PI;
+  }
+
   /** The skill that is not a weapon (震盪衝擊): straight ahead. */
   private followSkill(): void {
     const H = this.obs.hero;
@@ -590,6 +611,11 @@ export class HeroLab {
   private followFrame(dt: number, alpha: number, now: number): void {
     const turn = (this.held.has('d') || this.held.has('arrowright') ? 1 : 0) - (this.held.has('a') || this.held.has('arrowleft') ? 1 : 0);
     this.heading += turn * TURN_KEYS * (dt / 1000);
+    if (this.turnLeft !== 0) {
+      const step = Math.sign(this.turnLeft) * Math.min(Math.abs(this.turnLeft), QUICK_TURN_SPEED * (dt / 1000));
+      this.heading += step;
+      this.turnLeft -= step;
+    }
     const h = this.hero();
     if (h) {
       const p = this.prev?.units.find((u) => u.id === h.id);
@@ -923,8 +949,8 @@ export class HeroLab {
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
       : '<li><b>右鍵</b>點地面走過去，點敵人攻擊；<b>S</b> 停下</li><li><b>Q W E R</b>：按住看範圍，放開往滑鼠方向施放</li>';
     const follow = this.touch
-      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>；不想開火時，在右半邊空地左右拖曳也能轉身</li><li>點武器按鈕換武器；震盪衝擊點一下就往前施放</li>'
-      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li>';
+      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>點武器按鈕換武器；震盪衝擊點一下就往前施放</li>'
+      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉</li>';
     el.innerHTML = this.mode === 'follow'
       ? `<h3>跟隨視角（測試中）</h3>
       <p>畫面跟著英雄轉：英雄面向的方向永遠朝上。英雄只看得到前方一個扇形和身邊一小圈，岩石會擋住視線；背後和牆後的敵人看不到，要轉身才看得到。</p>
