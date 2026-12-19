@@ -12,6 +12,7 @@ import {
   type UnitDef,
 } from '../sim/index';
 import { Camera, playerColor, SELECT_COLOR } from './view';
+import type { ArtSkin } from '../art/bake';
 
 // Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
 // game state, only observations. A unit's body is drawn exactly at its
@@ -155,6 +156,8 @@ export class Renderer {
   private decals: { x: number; y: number; r: number }[] = [];
   /** Average render time (ms), for the debug panel and the performance check. */
   frameMs = 0;
+  /** Art test: units and buildings drawn from baked model sprites instead of shapes. */
+  skin: ArtSkin | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly camera: Camera) {
     this.ctx = canvas.getContext('2d')!;
@@ -443,10 +446,22 @@ export class Renderer {
     const obs = r.obs;
     const now = r.now;
 
+    // Art test, tilted camera: everything lying on the ground is drawn squashed (k = sin of
+    // the camera's elevation); units and buildings stand up as sprites. k = 1 is the normal view.
+    const k = cam.tilt;
+    const ground = (fn: () => void) => {
+      if (k === 1) return fn();
+      ctx.save();
+      ctx.scale(1, k);
+      cam.tilt = 1;
+      try { fn(); } finally { cam.tilt = k; ctx.restore(); }
+    };
+    const skin = this.skin;
     const terr = this.ensureTerrain(obs);
     ctx.imageSmoothingEnabled = true;
     const o = cam.toScreen(0, 0);
-    ctx.drawImage(terr, o.x, o.y, obs.map.width * z, obs.map.height * z);
+    ground(() => {
+    ctx.drawImage(terr, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
 
     // scorch marks
     for (const d of this.decals) {
@@ -470,8 +485,7 @@ export class Renderer {
       ctx.restore();
     }
 
-    for (const b of obs.buildings) this.drawBuilding(r, b, now);
-    for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
+    });
 
     // Units (interpolated), back to front.
     const prevPos = new Map<number, ObsUnit>();
@@ -480,7 +494,26 @@ export class Renderer {
       const p = prevPos.get(u.id);
       return { u, p, x: p ? p.x + (u.x - p.x) * r.alpha : u.x, y: p ? p.y + (u.y - p.y) * r.alpha : u.y };
     }).sort((a, b) => a.y - b.y || a.u.id - b.u.id);
-    for (const it of placed) this.drawUnit(r, it.u, it.p, it.x, it.y, now);
+    if (skin) {
+      ground(() => {
+        for (const b of obs.buildings) this.artBuildingGround(r, b);
+        for (const it of placed) this.artUnitGround(r, it.u, it.x, it.y, now);
+      });
+      // Standing things, back to front: buildings by their front edge, units by their feet.
+      const items: { y: number; id: number; draw: () => void }[] = [];
+      for (const b of obs.buildings) items.push({ y: b.ty + b.h - 0.3, id: b.id, draw: () => this.artBuilding(r, b, now) });
+      for (const it of placed) items.push({ y: it.y, id: it.u.id, draw: () => this.artUnit(r, it.u, it.p, it.x, it.y, now) });
+      items.sort((a, b) => a.y - b.y || a.id - b.id);
+      for (const it of items) it.draw();
+      for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
+    } else {
+      ground(() => {
+        for (const b of obs.buildings) this.drawBuilding(r, b, now);
+        for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
+        for (const it of placed) this.drawUnit(r, it.u, it.p, it.x, it.y, now);
+      });
+    }
+    ground(() => {
 
     // Strikes on their way down.
     for (const st of obs.strikes ?? []) {
@@ -505,7 +538,7 @@ export class Renderer {
 
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.fogCanvas, o.x, o.y, obs.map.width * z, obs.map.height * z);
+    ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
 
     // Build ghost (over fog so it is always readable).
     if (r.ghost) {
@@ -517,6 +550,8 @@ export class Renderer {
       ctx.fillRect(s.x, s.y, def.w * z, def.h * z);
       ctx.strokeRect(s.x, s.y, def.w * z, def.h * z);
     }
+
+    });
 
     if (r.box) {
       const x = Math.min(r.box.x0, r.box.x1);
@@ -691,6 +726,143 @@ export class Renderer {
     }
   }
 
+  // ---------- art test: baked sprites ----------
+
+  /** What lies under a unit: shadow, selection ring, buff glows (drawn on the squashed ground). */
+  private artUnitGround(r: RenderInput, u: ObsUnit, x: number, y: number, now: number): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    const def = unitDef(r.obs, u.type);
+    const s = cam.toScreen(x, y);
+    const rad = def.radius * z;
+    ctx.fillStyle = 'rgba(30,22,10,0.32)';
+    ctx.beginPath(); ctx.ellipse(s.x + z * 0.06, s.y + z * 0.06, rad * 1.15, rad * 1.15, 0, 0, Math.PI * 2); ctx.fill();
+    if (r.selection.has(u.id)) {
+      ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad + 5, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (u.buffs?.length) {
+      const pulse = 0.5 + 0.5 * Math.sin(now / 110 + u.id);
+      ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.5 + 0.4 * pulse; ctx.lineWidth = Math.max(1.5, z * 0.09);
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.8, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (def.hero) {
+      ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(1.5, z * 0.07);
+      const a0 = now / 700;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.5, a0, a0 + Math.PI * 1.5); ctx.stroke();
+    }
+  }
+
+  private artUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {
+    const { ctx, camera: cam } = this;
+    const skin = this.skin!;
+    const z = cam.zoom;
+    const def = unitDef(r.obs, u.type);
+    const s = cam.toScreen(x, y);
+    const moving = !!p && Math.hypot(u.x - p.x, u.y - p.y) > 1e-3;
+    const f = this.fired.get(u.id);
+    const aiming = f && now - f.at < 1200;
+    const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
+    const face = this.turn(u.id, want, 0.3);
+    const atk = skin.clipLength(u.type, 'attack');
+    const [clip, t] = f && now - f.at < atk * 1000 ? ['attack', (now - f.at) / 1000] : moving ? ['walk', now / 1000 + u.id * 0.37] : ['idle', now / 1000 + u.id * 0.53];
+    const sp = skin.unit(u.type, u.owner, clip, t, face);
+    if (!sp) return this.ground1(() => this.drawUnit(r, u, p, x, y, now));
+    const hitAt = this.hit.get(u.id);
+    this.blit(sp.s, s.x, s.y, z * sp.tiles, hitAt !== undefined && now - hitAt < 80);
+    const top = s.y - (sp.height * Math.cos(Math.asin(Math.min(1, cam.tilt))) + def.radius * cam.tilt) * z;
+    const rad = def.radius * z;
+    if (u.hp < u.maxHp || r.selection.has(u.id)) bar(ctx, s.x - rad - 3, top - 8, rad * 2 + 6, 3, u.hp / u.maxHp, hpColor(u.hp / u.maxHp));
+    if (u.heroLevel) {
+      const bx = s.x + rad * 1.3, by = top - 4, br = Math.max(6, z * 0.26);
+      ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.gold; ctx.font = `bold ${Math.round(br * 1.3)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(u.heroLevel), bx, by + 0.5);
+    }
+    const det = u.detachment ? r.detLabels.get(u.detachment) : undefined;
+    if (det && z >= 12) {
+      ctx.font = `bold ${Math.max(9, 0.42 * z)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = C.ink; ctx.strokeText(det, s.x, top - 10);
+      ctx.fillStyle = '#f4f1c9'; ctx.fillText(det, s.x, top - 10);
+    }
+  }
+
+  private artBuildingGround(r: RenderInput, b: Observation['buildings'][number]): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    const s = cam.toScreen(b.tx, b.ty);
+    ctx.fillStyle = 'rgba(30,22,10,0.28)';
+    ctx.fillRect(s.x + z * 0.1, s.y + z * 0.15, b.w * z, b.h * z);
+    const sel = r.selection.has(b.id);
+    if (sel) { ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2; ctx.strokeRect(s.x - 2, s.y - 2, b.w * z + 4, b.h * z + 4); }
+    const def: BuildingDef = buildingDef(r.obs, b.type);
+    const reachR = def.attack?.range ?? def.heal?.radius;
+    if (reachR !== undefined && sel && b.visible) {
+      ctx.save();
+      ctx.strokeStyle = def.attack ? 'rgba(200,60,40,0.7)' : 'rgba(30,140,70,0.7)';
+      ctx.setLineDash([5, 5]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(s.x + (b.w * z) / 2, s.y + (b.h * z) / 2, (reachR + b.w / 2) * z, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (sel && b.rally) {
+      const rp = cam.toScreen(b.rally.x, b.rally.y);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(40,120,30,0.8)'; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(s.x + (b.w * z) / 2, s.y + (b.h * z) / 2); ctx.lineTo(rp.x, rp.y); ctx.stroke();
+      ctx.restore();
+      flag(ctx, rp.x, rp.y, SELECT_COLOR);
+    }
+  }
+
+  private artBuilding(r: RenderInput, b: Observation['buildings'][number], now: number): void {
+    const { ctx, camera: cam } = this;
+    const skin = this.skin!;
+    const z = cam.zoom;
+    const f = this.fired.get(b.id);
+    const atk = skin.clipLength(b.type, 'attack');
+    const [clip, t] = f && atk && now - f.at < atk * 1000 ? ['attack', (now - f.at) / 1000] : ['idle', now / 1000 + b.id * 0.41];
+    const sp = skin.building(b.type, b.owner, clip, t);
+    if (!sp) return this.ground1(() => this.drawBuilding(r, b, now));
+    const c = cam.toScreen(b.tx + b.w / 2, b.ty + b.h / 2);
+    const hitAt = this.hit.get(b.id);
+    ctx.save();
+    ctx.globalAlpha = !b.visible ? 0.55 : b.complete === false ? 0.35 + 0.6 * (b.buildProgress ?? 0) : 1;
+    this.blit(sp.s, c.x, c.y, z * sp.tiles, hitAt !== undefined && now - hitAt < 70);
+    ctx.restore();
+    const s = cam.toScreen(b.tx, b.ty);
+    const w = b.w * z;
+    const top = c.y - (sp.height * Math.cos(Math.asin(Math.min(1, cam.tilt))) + (b.h / 2) * cam.tilt) * z;
+    const sel = r.selection.has(b.id);
+    if (b.visible && b.hp !== undefined) {
+      if (b.hp < b.maxHp || sel) bar(ctx, s.x + 2, top - 8, w - 4, 4, b.hp / b.maxHp, team(b.owner).main);
+      const bottom = c.y + (b.h / 2) * cam.tilt * z + 3;
+      if (b.complete === false && b.buildProgress !== undefined) bar(ctx, s.x + 2, bottom, w - 4, 4, b.buildProgress, '#e8e8e8');
+      else if (b.queue && b.queue.length && b.produceProgress !== undefined) bar(ctx, s.x + 2, bottom, w - 4, 4, b.produceProgress, C.gold);
+    }
+  }
+
+  /** Draw a sprite with its ground point at (x, y); pxPerUnit is screen pixels per model unit. */
+  private blit(sp: { img: HTMLCanvasElement; ax: number; ay: number; ppu: number }, x: number, y: number, pxPerUnit: number, flash: boolean): void {
+    const ctx = this.ctx;
+    const f = pxPerUnit / sp.ppu;
+    ctx.imageSmoothingEnabled = this.skin?.look !== 'pixel';
+    if (flash) ctx.filter = 'brightness(1.8)';
+    ctx.drawImage(sp.img, x - sp.ax * f, y - sp.ay * f, sp.img.width * f, sp.img.height * f);
+    if (flash) ctx.filter = 'none';
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  /** Run a shape-drawing fallback on the squashed ground (a type with no model yet). */
+  private ground1(fn: () => void): void {
+    const k = this.camera.tilt;
+    if (k === 1) return fn();
+    const ctx = this.ctx;
+    ctx.save(); ctx.scale(1, k); this.camera.tilt = 1;
+    try { fn(); } finally { this.camera.tilt = k; ctx.restore(); }
+  }
+
   /** Smoothly turn the stored facing of `id` towards `want`. */
   private turn(id: number, want: number, rate: number): number {
     let a = this.face.get(id);
@@ -808,6 +980,7 @@ export class Renderer {
     for (const e of this.effects) {
       const age = now - e.born;
       if (age < 0) continue;
+      if (this.skin && e.kind === 'wreck') continue;
       const a = age / e.life, k = 1 - a;
       const p1 = cam.toScreen(e.x1, e.y1), p2 = cam.toScreen(e.x2, e.y2);
       ctx.save();
@@ -977,5 +1150,5 @@ export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: 
   }
   g.strokeStyle = '#ffffff';
   g.lineWidth = 1;
-  g.strokeRect(cam.x * sx, cam.y * sy, (cam.viewW / cam.zoom) * sx, (cam.viewH / cam.zoom) * sy);
+  g.strokeRect(cam.x * sx, cam.y * sy, (cam.viewW / cam.zoom) * sx, cam.viewH * cam.perPxY * sy);
 }

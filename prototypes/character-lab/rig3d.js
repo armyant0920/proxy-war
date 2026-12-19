@@ -123,7 +123,7 @@ export function build(def, team = 'blue', opts = {}) {
       m2.position.x = -m2.position.x;
       m2.rotation.y = -m2.rotation.y;
       m2.rotation.z = -m2.rotation.z;
-      const mb = bones[p.mirror === true ? p.bone : p.mirror];
+      const mb = bones[p.mirror === true ? (p.bone ?? 'root') : p.mirror];
       mb.add(m2);
       if (outline) addOutline(m2, outline);
     }

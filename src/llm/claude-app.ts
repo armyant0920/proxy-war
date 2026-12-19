@@ -25,10 +25,12 @@ interface SampleOptions {
   tools?: SampleTool[];
   modelTier?: ModelTier;
   cache?: false;
+  /** Pictures for Claude to look at (the page must be allowed to send images). */
+  images?: Blob[];
 }
 export interface SampleFn {
   (input: string, options?: SampleOptions): Promise<{ text: string; truncated: boolean; modelTierApplied?: ModelTier }>;
-  limits(): Promise<{ maxPromptBytes: number; tools?: { maxCount: number } }>;
+  limits(): Promise<{ maxPromptBytes: number; tools?: { maxCount: number }; images?: unknown }>;
 }
 /** What sample() rejects with (a plain object, not an Error). */
 export interface SampleError {

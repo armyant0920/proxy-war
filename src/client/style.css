@@ -66,29 +66,29 @@ a.btn:hover { background: #4a6b39; }
 #commands button.hero { border-color: #c9a73b; }
 #commands button.hero:not(:disabled) { background: #3a331a; }
 #topbar .hero-stat b { color: #ffd65a; }
-:is(#mapeditor, #contenteditor) { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #14120e; user-select: none; }
-:is(#mapeditor, #contenteditor)[hidden] { display: none; }
-:is(#mapeditor, #contenteditor) .me-top { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
-:is(#mapeditor, #contenteditor) .me-top .grow { flex: 1; }
+:is(#mapeditor, #contenteditor, #chareditor) { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #14120e; user-select: none; }
+:is(#mapeditor, #contenteditor, #chareditor)[hidden] { display: none; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-top { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-top .grow { flex: 1; }
 #mapeditor input, #mapeditor select { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
-:is(#mapeditor, #contenteditor) .me-play { background: #3e5a30; border-color: #7cc265; }
-:is(#mapeditor, #contenteditor) .me-body { flex: 1; display: flex; min-height: 0; }
-:is(#mapeditor, #contenteditor) .me-tools { width: 150px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #171b14; border-right: 1px solid #2c3326; }
-:is(#mapeditor, #contenteditor) .me-tools button { text-align: left; }
-:is(#mapeditor, #contenteditor) .me-tools small { color: #8f957f; float: right; }
-:is(#mapeditor, #contenteditor) .me-brush, #mapeditor .me-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
-:is(#mapeditor, #contenteditor) .me-brush input { width: 70px; }
-:is(#mapeditor, #contenteditor) .me-stage { flex: 1; position: relative; min-width: 0; }
-:is(#mapeditor, #contenteditor) .me-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
-:is(#mapeditor, #contenteditor) .me-side { width: 300px; padding: 10px 12px; overflow: auto; background: #171b14; border-left: 1px solid #2c3326; user-select: text; }
-:is(#mapeditor, #contenteditor) .me-ok { color: #8dff7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
-:is(#mapeditor, #contenteditor) .me-bad { color: #ff8c7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
-:is(#mapeditor, #contenteditor) .me-err { margin: 6px 0; line-height: 1.4; }
-:is(#mapeditor, #contenteditor) .me-err button { padding: 1px 6px; }
-:is(#mapeditor, #contenteditor) .me-dialog { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
-:is(#mapeditor, #contenteditor) .me-dialog[hidden] { display: none; }
-:is(#mapeditor, #contenteditor) .me-dialog .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 18px 22px; width: min(720px, 92vw); max-height: 86%; overflow: auto; user-select: text; }
-:is(#mapeditor, #contenteditor) .me-dialog textarea { width: 100%; height: 300px; background: #0f120c; color: #cfd6c0; border: 1px solid #3c4634; border-radius: 4px; font: 12px/1.3 ui-monospace, monospace; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-play { background: #3e5a30; border-color: #7cc265; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-body { flex: 1; display: flex; min-height: 0; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-tools { width: 150px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #171b14; border-right: 1px solid #2c3326; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-tools button { text-align: left; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-tools small { color: #8f957f; float: right; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-brush, #mapeditor .me-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-brush input { width: 70px; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-stage { flex: 1; position: relative; min-width: 0; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-side { width: 300px; padding: 10px 12px; overflow: auto; background: #171b14; border-left: 1px solid #2c3326; user-select: text; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-ok { color: #8dff7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-bad { color: #ff8c7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-err { margin: 6px 0; line-height: 1.4; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-err button { padding: 1px 6px; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-dialog { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
+:is(#mapeditor, #contenteditor, #chareditor) .me-dialog[hidden] { display: none; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-dialog .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 18px 22px; width: min(720px, 92vw); max-height: 86%; overflow: auto; user-select: text; }
+:is(#mapeditor, #contenteditor, #chareditor) .me-dialog textarea { width: 100%; height: 300px; background: #0f120c; color: #cfd6c0; border: 1px solid #3c4634; border-radius: 4px; font: 12px/1.3 ui-monospace, monospace; }
 #llmpanel { flex: 0 1 auto; max-height: 100%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: rgba(18,22,16,0.94); border: 1px solid #3c4634; border-radius: 8px; padding: 8px 10px; user-select: text; z-index: 5; }
 #llmpanel[hidden] { display: none; }
 #dock:has(#notes.show) #llmpanel { max-height: 58%; }
@@ -289,20 +289,20 @@ body.touch #commands button { padding: 6px 8px; }
 /* Editors on phones. */
 #meCanvas { touch-action: none; }
 @media (max-width: 900px), (max-height: 560px) {
-  :is(#mapeditor, #contenteditor) .me-top { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 4px; padding: 4px 8px; white-space: normal; gap: 6px; }
-  :is(#mapeditor, #contenteditor) .me-top input { width: 92px; }
-  :is(#mapeditor, #contenteditor) .me-top .grow { display: none; }
-  :is(#mapeditor, #contenteditor) .me-tools { width: 112px; padding: 6px; gap: 4px; overflow-y: auto; }
-  :is(#mapeditor, #contenteditor) .me-side { width: 190px; padding: 6px 8px; font-size: 12px; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-top { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 4px; padding: 4px 8px; white-space: normal; gap: 6px; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-top input { width: 92px; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-top .grow { display: none; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-tools { width: 112px; padding: 6px; gap: 4px; overflow-y: auto; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-side { width: 190px; padding: 6px 8px; font-size: 12px; }
   #contenteditor .ce-list { width: 150px; }
 }
 @media (max-width: 700px) {
-  :is(#mapeditor, #contenteditor) .me-body { flex-direction: column; }
-  :is(#mapeditor, #contenteditor) .me-tools { width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid #2c3326; flex: none; }
-  :is(#mapeditor, #contenteditor) .me-tools > * { flex: none; }
-  :is(#mapeditor, #contenteditor) .me-tools .me-hint { display: none; }
-  :is(#mapeditor, #contenteditor) .me-stage { flex: 1; min-height: 45vh; }
-  :is(#mapeditor, #contenteditor) .me-side { width: 100%; max-height: 26vh; border-left: none; border-top: 1px solid #2c3326; flex: none; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-body { flex-direction: column; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-tools { width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid #2c3326; flex: none; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-tools > * { flex: none; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-tools .me-hint { display: none; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-stage { flex: 1; min-height: 45vh; }
+  :is(#mapeditor, #contenteditor, #chareditor) .me-side { width: 100%; max-height: 26vh; border-left: none; border-top: 1px solid #2c3326; flex: none; }
   #contenteditor .ce-list { width: 100%; max-height: 22vh; flex: none; border-right: none; border-bottom: 1px solid #2c3326; }
   #contenteditor .ce-form { flex: 1; min-height: 0; overflow: auto; }
   #contenteditor .me-side { max-height: 20vh; }
@@ -345,3 +345,39 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 
 #morecue { position: absolute; right: 14px; top: -24px; cursor: pointer; background: #c9a73b; color: #171b14; font-size: 12px; font-weight: 700; border-radius: 10px; padding: 2px 10px; z-index: 3; }
 #morecue[hidden] { display: none; }
+
+/* ---- art test (測試中) ---- */
+.mm-test, .ch-test { display: inline-block; background: #6b5a1f; color: #ffe08a; border-radius: 8px; padding: 0 8px; font-size: 12px; font-weight: normal; vertical-align: middle; }
+#arttest { position: absolute; top: 8px; left: 8px; z-index: 6; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 16px); background: rgba(18,22,16,0.92); border: 1px solid #6b5a1f; border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+#arttest[hidden] { display: none; }
+#arttest b { color: #ffe08a; }
+#arttest select { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 2px 4px; font: inherit; }
+#chareditor { user-select: text; }
+#chareditor .ce-list { width: 190px; padding: 8px; overflow: auto; background: #171b14; border-right: 1px solid #2c3326; display: flex; flex-direction: column; gap: 2px; }
+#chareditor .ce-list button { text-align: left; padding: 3px 8px; border-color: transparent; background: transparent; line-height: 1.25; }
+#chareditor .ce-list button:hover { background: #262d21; }
+#chareditor .ce-list button.on, #chareditor .ch-bar button.on, #chareditor .ch-tabs button.on, #chareditor .ch-parts button.on { background: #3e5a30; border-color: #7cc265; }
+#chareditor .ce-group { color: #8f957f; font-size: 12px; margin: 10px 0 2px 4px; }
+#chareditor .ch-note { font-size: 12px; margin-top: 14px; line-height: 1.4; }
+#chareditor .me-stage canvas#chCanvas { cursor: grab; }
+#chareditor .ch-bar { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+#chareditor .ch-bar button { padding: 2px 8px; }
+#chareditor .ch-hint { position: absolute; left: 10px; bottom: 8px; font-size: 12px; }
+#chareditor #chSmall { position: absolute; right: 10px; bottom: 10px; width: 96px; height: 96px; border: 1px solid #3c4634; border-radius: 4px; image-rendering: pixelated; inset: auto 10px 10px auto; }
+#chareditor .me-side { width: 340px; }
+#chareditor .ch-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+#chareditor .ch-parts { display: flex; flex-direction: column; gap: 2px; max-height: 34vh; overflow: auto; }
+#chareditor .ch-parts button { text-align: left; padding: 2px 6px; }
+#chareditor .ch-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; border: 1px solid #0006; vertical-align: middle; }
+#chareditor .ch-form label { display: inline-flex; align-items: center; gap: 4px; margin: 3px 8px 3px 0; }
+#chareditor .ch-form .ch-check { display: flex; }
+#chareditor .ch-row { margin: 4px 0; }
+#chareditor .ch-row b { display: block; font-size: 12px; color: #8f957f; }
+#chareditor input[type=number] { width: 58px; }
+#chareditor input, #chareditor select, #chareditor textarea { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
+#chareditor textarea { width: 100%; box-sizing: border-box; }
+#chareditor #chJson { height: 55vh; font: 12px/1.3 ui-monospace, monospace; }
+#chareditor .ch-color { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+#chareditor .ch-color input { width: 40px; height: 26px; padding: 0; }
+#chareditor .ch-ref { max-width: 120px; max-height: 90px; vertical-align: middle; border-radius: 4px; }
+#chareditor #chStatus:empty { display: none; }

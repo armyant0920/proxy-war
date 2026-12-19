@@ -7,7 +7,8 @@ import { closeBrowser, openGame } from './helpers';
 afterAll(closeBrowser);
 
 /** Words an everyday player should not have to read. */
-export const JARGON = /LLM|\bAPI\b|token|endpoint|端點|\bMCP\b|npm|ws:\/\/|localhost|JSON|\bseat\b|\bagent\b|AI 代理|\btick\b|\bbot\b|伺服器|腳本|artifact|stdout|undefined|null|NaN|\[object/i;
+export { JARGON } from './helpers';
+import { JARGON } from './helpers';
 
 async function visible(page: Page): Promise<string> {
   return page.evaluate(() => {
