@@ -193,6 +193,11 @@ export function moreHtml(): string {
       <button data-action="mmMapEditor">地圖編輯器<small>畫自己的地圖</small></button>
       <button data-action="mmContentEditor">內容編輯器<small>調整單位、建築與數值</small></button>
     </div>
+    <h4>測試中 <span class="mm-test">還在做，可能有問題</span></h4>
+    <div class="gm">
+      <button data-action="mmArtTest">美術測試區<small>用模型做的單位與建築，可以換風格和視角</small></button>
+      <button data-action="mmCharEditor">角色編輯器<small>改模型外觀，或請 Claude 做</small></button>
+    </div>
     <h4>進階功能</h4>
     <p class="dim">下面這些需要另外安裝程式或準備連線資料，適合熟悉電腦設定的玩家。</p>
     <div class="gm">
@@ -220,4 +225,25 @@ export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; versi
     <p class="dim">還沒有 Claude 桌面版：<a href="${esc(c.desktopUrl)}" target="_blank" rel="noopener">到 Claude 官網下載</a>。Claude 第一次使用遊戲時會問你是否允許，選允許即可。</p>
     <p class="dim">${c.inClaude ? '只想在這裡和 Claude 對戰（不用安裝）：選主選單的「和 Claude 對戰」。' : `不想安裝：<a href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a>，選「和 Claude 對戰」也能對戰。`}</p>
     <p><button data-action="mmBack">返回</button></p>`;
+}
+
+export interface ArtTestChoices {
+  look: string;
+  view: 'top' | 'tilt';
+  mode: 'watch' | 'play';
+}
+
+/** 美術測試區: the battlefield with model-based units and buildings (a test, not the game's final look). */
+export function artTestHtml(c: ArtTestChoices & { looks: { id: string; name: string }[]; progress: number | null }): string {
+  const radio = (name: string, v: string, label: string, on: boolean) => `<label class="mm-side"><input type="radio" name="${name}" value="${v}"${on ? ' checked' : ''}> ${label}</label>`;
+  return `<h2>美術測試區 <span class="mm-test">測試中</span></h2>
+    <p class="dim">單位和建築換成用角色編輯器做的模型。兵種和玩法都不變；外觀只是測試，世界觀還沒決定。</p>
+    <table class="mm-form">
+      <tr><td>風格</td><td>${c.looks.map((l) => radio('atLook', l.id, l.name, l.id === c.look)).join('')}</td></tr>
+      <tr><td>視角</td><td>${radio('atView', 'top', '正上方（現在的樣子）', c.view === 'top')}${radio('atView', 'tilt', '斜角（類似 Dota、暴雪英霸）', c.view === 'tilt')}</td></tr>
+      <tr><td>對局</td><td>${radio('atMode', 'watch', '看電腦對打', c.mode === 'watch')}${radio('atMode', 'play', '你對電腦', c.mode === 'play')}</td></tr>
+    </table>
+    <p class="dim">對局中左上角的「測試」列可以隨時換風格和視角，方便比較。第一次換到某種風格要準備幾秒。</p>
+    ${c.progress !== null ? `<p>正在準備模型… ${Math.round(c.progress * 100)}%</p>` : ''}
+    <p><button data-action="artStart" class="mm-go"${c.progress !== null ? ' disabled' : ''}>開始</button> <button data-action="mmCharEditor">角色編輯器</button> <button data-action="mmBack">返回</button></p>`;
 }

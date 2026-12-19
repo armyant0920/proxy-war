@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>character lab</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body style="margin:0;background:#ddd">
+<script type="module">
+import * as R from './rig3d.js';
+window.R = R;
+window.renderSheet = async (def, refUrl) => {
+  let ref = null;
+  if (refUrl) { ref = new Image(); ref.src = refUrl; await ref.decode(); }
+  return R.sheet(def, { ref }).toDataURL('image/png');
+};
+window.bake = (def) => { const r = R.bake(def); return { ms: Math.round(r.ms), sprites: r.sprites, url: r.atlas.toDataURL('image/png') }; };
+window.ready = true;
+</script>
+</body></html>

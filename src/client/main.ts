@@ -31,7 +31,9 @@ import { pageAiStatus, seatStatus, type SideStatus } from './status';
 import { buildReport } from './report';
 import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
-import { aiMatchHtml, desktopHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type Settings } from './menu';
+import { aiMatchHtml, artTestHtml, desktopHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type ArtTestChoices, type Settings } from './menu';
+import type { CharEditor } from './char-editor';
+import type { Look } from '../art/rig';
 import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
@@ -77,6 +79,13 @@ import { HELP_HTML, orderText, REASON_TEXT, reasonText, SKILL_TEXT, STANCE_TEXT,
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
+/** Art test styles (the ids ArtSkin takes, plus 'classic' for today's shapes). */
+const ART_LOOKS = [
+  { id: 'classic', name: '原本的圖形' },
+  { id: 'toon', name: '卡通描邊' },
+  { id: 'lowpoly', name: '低多邊形' },
+  { id: 'pixel', name: '像素' },
+];
 /** Opponent choices, cycled by the topbar button. null = no AI (passive side). */
 type Opponent = Exclude<LocalSide, 'human'>;
 const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
@@ -93,6 +102,7 @@ document.getElementById('app')!.innerHTML = `
     <div id="sidebanner"></div>
     <div id="toasts"></div>
     <div id="replaybar"></div>
+    <div id="arttest" hidden></div>
     <div id="dock"><div id="llmpanel" hidden></div><div id="notes"></div></div>
   </div>
   <div id="bottom">
@@ -205,6 +215,14 @@ class App {
   /** Content from the content editor or a replay; undefined = the default pack. Kept across restarts. */
   customContent: Content | undefined = undefined;
   private contentEditor: ContentEditor | null = null;
+  // ---- art test (測試中): model sprites, art styles and a tilted camera ----
+  artChoice: ArtTestChoices = { look: 'toon', view: 'tilt', mode: 'watch' };
+  /** Model sprites being prepared (0..1), or null. */
+  artProgress: number | null = null;
+  /** The test bar on the battlefield is showing. */
+  artOn = false;
+  private charEditor: CharEditor | null = null;
+  private artJob = 0;
   private pausedBeforeEditor = false;
 
   openContentEditor(): void {
@@ -223,6 +241,106 @@ class App {
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
     this.contentEditor.open();
+  }
+
+  /**
+   * Art test: draw units and buildings from model sprites in one style ('classic' = the shapes
+   * the game draws today), with the camera straight down or tilted.
+   */
+  async setArt(look: string, view: 'top' | 'tilt'): Promise<void> {
+    const job = ++this.artJob;
+    const cam = this.camera;
+    const mid = cam.toWorld(cam.viewW / 2, cam.viewH / 2);
+    const el = view === 'tilt' ? 50 : 90;
+    const tilt = view === 'tilt' ? Math.sin((el * Math.PI) / 180) : 1;
+    if (look === 'classic') {
+      this.renderer.skin = null;
+    } else {
+      this.artProgress = 0;
+      this.renderArtBar();
+      try {
+        const [{ ArtSkin }, { loadArtModels }] = await Promise.all([import('../art/bake'), import('./char-editor')]);
+        const skin = new ArtSkin(look as Look, el, [playerColor(0), playerColor(1)], loadArtModels());
+        const content = this.state.content;
+        await skin.bake((t) => content.units[t]?.radius ?? 0.35, (k) => {
+          if (job !== this.artJob) return;
+          this.artProgress = k;
+          this.renderArtBar();
+          if (this.inMenu && this.menuPanel === 'art') this.showMenuPanel('art');
+        });
+        if (job !== this.artJob) return;
+        this.renderer.skin = skin;
+      } catch (e) {
+        console.warn('art test', e);
+        this.toast('這台電腦的瀏覽器沒辦法準備模型（可能關掉了硬體加速），先用原本的圖形');
+        this.renderer.skin = null;
+      }
+      this.artProgress = null;
+    }
+    cam.tilt = tilt;
+    cam.centerOn(mid.x, mid.y);
+    this.artChoice.look = look;
+    this.artChoice.view = view;
+    this.renderArtBar();
+    if (this.inMenu && this.menuPanel === 'art') this.showMenuPanel('art');
+  }
+
+  /** 美術測試區 → 開始. */
+  private async startArtTest(): Promise<void> {
+    const pickv = (n: string) => (mmPanel.querySelector(`input[name=${n}]:checked`) as HTMLInputElement | null)?.value;
+    const look = pickv('atLook') ?? this.artChoice.look;
+    const view = (pickv('atView') ?? this.artChoice.view) as 'top' | 'tilt';
+    this.artChoice.mode = (pickv('atMode') ?? this.artChoice.mode) as 'watch' | 'play';
+    await this.setArt(look, view);
+    this.exitMenu();
+    this.opponent = 'balanced';
+    this.start((Math.random() * 1e9) | 0, undefined, undefined);
+    if (this.artChoice.mode === 'watch') {
+      this.spectate = true;
+      this.revealAll = true;
+      this.rebuildBots();
+    }
+    this.camera.zoom = 34;
+    this.centerOnHq();
+    this.artOn = true;
+    this.renderArtBar();
+  }
+
+  /** The 測試 bar on the battlefield: switch style and camera during a match. */
+  renderArtBar(): void {
+    const bar = $<HTMLDivElement>('arttest');
+    bar.hidden = !this.artOn || this.inMenu;
+    if (bar.hidden) return;
+    const sel = (id: string, opts: [string, string][], v: string) => `<select id="${id}"${this.artProgress !== null ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    bar.innerHTML = `<b>測試</b> 風格 ${sel('atBarLook', ART_LOOKS.map((l) => [l.id, l.name]), this.artChoice.look)}
+      視角 ${sel('atBarView', [['top', '正上方'], ['tilt', '斜角']], this.artChoice.view)}
+      ${this.artProgress !== null ? `<span>準備中 ${Math.round(this.artProgress * 100)}%</span>` : ''}
+      <button data-action="mmCharEditor">角色編輯器</button> <button data-action="artEnd" title="回到原本的圖形和視角">結束測試</button>`;
+  }
+
+  async openCharEditor(): Promise<void> {
+    if (!this.charEditor) {
+      const { CharEditor } = await import('./char-editor');
+      this.charEditor = new CharEditor(
+        (k, id) => (k === 'units' ? this.state.content.units[id]?.name : this.state.content.buildings[id]?.name) ?? id,
+        () => {
+          if (this.artChoice.look === 'classic') this.artChoice.look = 'toon';
+          this.charEditor?.close();
+          if (this.inMenu) {
+            this.showMenuPanel('art');
+            this.toast('改好的模型會用在美術測試區，按「開始」看看');
+          } else {
+            this.artOn = true;
+            void this.setArt(this.artChoice.look, this.artChoice.view).then(() => this.toast('戰場上的模型已更新'));
+          }
+        },
+        () => { this.paused = this.pausedBeforeEditor; },
+        (msg) => this.toast(msg),
+      );
+    }
+    this.pausedBeforeEditor = this.paused;
+    this.paused = true;
+    this.charEditor.open();
   }
 
   openEditor(): void {
@@ -271,6 +389,7 @@ class App {
     document.body.classList.add('in-menu');
     mainMenu.hidden = false;
     mmPanel.hidden = true;
+    this.renderArtBar();
     this.startDemo();
   }
 
@@ -285,6 +404,7 @@ class App {
     this.speed = 1;
     this.paused = false;
     this.renderer.resize();
+    this.renderArtBar();
   }
 
   /** The battle behind the title screen: both sides scripted bots, the camera drifting over it. */
@@ -330,7 +450,7 @@ class App {
     const t = this.demoT;
     const f = this.demoFocus;
     const cx = this.camera.x + this.camera.viewW / this.camera.zoom / 2;
-    const cy = this.camera.y + this.camera.viewH / this.camera.zoom / 2;
+    const cy = this.camera.y + (this.camera.viewH * this.camera.perPxY) / 2;
     const k = Math.min(1, dt / 2500);
     this.camera.zoom = 24;
     // Sit right of centre: the menu covers the left side of the screen.
@@ -348,9 +468,13 @@ class App {
   /** A newer release than this page (checked when the page comes from the desktop extension or a host). */
   update: string | null = null;
 
-  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | 'desktop' | AiMatchKind): void {
+  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | 'desktop' | 'art' | AiMatchKind): void {
     mmPanel.hidden = false;
     this.menuPanel = kind;
+    if (kind === 'art') {
+      mmPanel.innerHTML = artTestHtml({ ...this.artChoice, looks: ART_LOOKS, progress: this.artProgress });
+      return;
+    }
     if (kind === 'desktop') {
       mmPanel.innerHTML = desktopHtml({ extensionUrl: EXTENSION_URL, desktopUrl: DESKTOP_APP_URL, version: BUILD, servedByExtension: this.serverInfo?.kind === 'extension', update: this.update, inClaude: this.hasClaudeApp === true, gamePageUrl: GAME_PAGE_URL });
       return;
@@ -1413,7 +1537,7 @@ class App {
     }
     if (this.pan) {
       this.camera.x = this.pan.cx - (this.mouse.x - this.pan.x) / this.camera.zoom;
-      this.camera.y = this.pan.cy - (this.mouse.y - this.pan.y) / this.camera.zoom;
+      this.camera.y = this.pan.cy - (this.mouse.y - this.pan.y) * this.camera.perPxY;
     }
   }
 
@@ -2337,6 +2461,20 @@ class App {
       case 'mmContentEditor':
         this.openContentEditor();
         return;
+      case 'mmArtTest':
+        this.showMenuPanel('art');
+        return;
+      case 'mmCharEditor':
+        void this.openCharEditor();
+        return;
+      case 'artStart':
+        void this.startArtTest();
+        return;
+      case 'artEnd':
+        this.artOn = false;
+        void this.setArt('classic', 'top');
+        this.renderArtBar();
+        return;
       case 'mmHelp':
         this.toggleHelp();
         return;
@@ -2670,7 +2808,13 @@ rbSlider.addEventListener('change', () => {
   app.seeking = false;
   app.seek(Number(rbSlider.value));
 });
-for (const el of [topbar, commands, overlay, replayBar, llmPanel, mainMenu, sideBanner]) {
+const artBar = $<HTMLDivElement>('arttest');
+artBar.addEventListener('change', () => {
+  const look = (artBar.querySelector('#atBarLook') as HTMLSelectElement | null)?.value ?? app.artChoice.look;
+  const view = ((artBar.querySelector('#atBarView') as HTMLSelectElement | null)?.value ?? app.artChoice.view) as 'top' | 'tilt';
+  void app.setArt(look, view);
+});
+for (const el of [topbar, commands, overlay, replayBar, llmPanel, mainMenu, sideBanner, artBar]) {
   el.addEventListener('mousedown', (e) => {
     const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {
@@ -2719,7 +2863,7 @@ const gestures = new GestureRecognizer({
   tap: (x, y) => app.touchTap(x, y),
   pan: (dx, dy) => {
     app.camera.x -= dx / app.camera.zoom;
-    app.camera.y -= dy / app.camera.zoom;
+    app.camera.y -= dy * app.camera.perPxY;
   },
   zoom: (x, y, f) => app.camera.zoomAt(x, y, f),
   box: (phase, x, y) => app.touchBox(phase, x, y),

@@ -9,7 +9,8 @@ export const GAME = pathToFileURL(resolve('dist-single/index.html')).href;
 
 let browser: Browser | null = null;
 export async function launch(): Promise<Browser> {
-  browser ??= await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined });
+  // Software WebGL, so the art test's models render on machines (and CI) without a GPU.
+  browser ??= await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   return browser;
 }
 export async function closeBrowser(): Promise<void> {
@@ -47,6 +48,13 @@ const FAKE_CLAUDE = `(cfg) => {
     await new Promise((r) => setTimeout(r, window.__fake.delay ?? 200));
     const m = window.__fake.mode ?? 'play';
     if (m !== 'play' && my > (m.afterTurns ?? 0)) throw { code: m.code, message: m.code, reason: m.reason };
+    // The character editor asks for a whole model back: return the current one plus a gem on top.
+    const cur = typeof _input === 'string' ? /Current model:\\n(.*)\\n/.exec(_input) : null;
+    if (cur) {
+      const model = JSON.parse(cur[1]);
+      model.parts.push({ shape: 'gem', size: [0.2, 0.3, 0.2], at: [0, 2.2, 0], color: 'team' });
+      return { text: 'Here: ' + JSON.stringify({ say: '頭上加了一顆寶石', model }), truncated: false };
+    }
     const tool = (n) => (o.tools || []).find((t) => t.name === n);
     const sig = o.signal || new AbortController().signal;
     try { await tool('report')?.execute({ summary: 'turn ' + my + ': pushing forward' }, { signal: sig }); } catch {}
@@ -62,3 +70,6 @@ const FAKE_CLAUDE = `(cfg) => {
 export async function clickText(page: Page, scope: string, text: string): Promise<void> {
   await page.locator(scope).getByRole('button', { name: text }).first().click();
 }
+
+/** Words an everyday player should never see on screen (developer terms). */
+export const JARGON = /LLM|\bAPI\b|token|endpoint|端點|\bMCP\b|npm|ws:\/\/|localhost|JSON|\bseat\b|\bagent\b|AI 代理|\btick\b|\bbot\b|伺服器|腳本|artifact|stdout|undefined|null|NaN|\[object/i;
