@@ -246,7 +246,7 @@ if (process.argv[1] && /main\.ts$/.test(process.argv[1])) {
   if (arg('map')) opts.map = loadMapFile(arg('map')!, opts.content ?? DEFAULT_CONTENT);
   serve(opts).then(({ port, room }) => {
     console.log(`proxy-war server ${BUILD} on http://localhost:${port}`);
-    for (const a of lanAddresses()) console.log(`  friends on your network: http://${a}:${port}  (or type ${a}:${port} in the game's 「線上…」)`);
+    for (const a of lanAddresses()) console.log(`  friends on your network: http://${a}:${port}  (or type ${a}:${port} in the main menu's 「線上對戰」)`);
     if (room && seats) {
       const desc = seats.map((s, i) => `P${i}=${s.kind === 'bot' ? `bot:${s.style}` : s.kind}`).join('  ');
       const mode = room.windowTicks ? `   decision windows every ${opts.window}s` : '';
