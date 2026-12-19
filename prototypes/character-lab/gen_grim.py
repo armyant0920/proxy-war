@@ -122,6 +122,24 @@ def breathe(length=1.8, extra=None):
     return {'length': length, 'tracks': t}
 
 
+def death_fall(stance=None, hip_y=0.62, length=1.0):
+    """Shot down: knees buckle, the body topples onto its back, arms fall open; ends lying still."""
+    L = length
+    t = {
+        'hip.pos.y': [[0, 0], [0.3 * L, -0.1, 'in'], [0.75 * L, -(hip_y - 0.13), 'in'], [L, -(hip_y - 0.15)]],
+        'hip.rot.x': [[0, 0], [0.3 * L, -8], [0.75 * L, -86, 'in'], [L, -82]],
+        'shinR.rot.x': [[0, 0], [0.3 * L, 45], [0.75 * L, 12], [L, 8]],
+        'shinL.rot.x': [[0, 0], [0.3 * L, 35], [0.75 * L, 6], [L, 4]],
+        'head.rot.x': [[0, 0], [0.75 * L, 10], [L, 20]],
+    }
+    for k, keys in (stance or {}).items():  # let go of the weapon pose
+        if '.rot.' in k and k.split('.')[0] in ('armR', 'armL', 'foreR', 'foreL'):
+            t[k] = [[0, keys[0][1]], [0.6 * L, keys[0][1] * 0.3]]
+    t['armR.rot.z'] = [[0, (stance or {}).get('armR.rot.z', [[0, 0]])[0][1]], [0.75 * L, -55]]
+    t['armL.rot.z'] = [[0, (stance or {}).get('armL.rot.z', [[0, 0]])[0][1]], [0.75 * L, 55]]
+    return {'length': L, 'loop': False, 'tracks': t}
+
+
 def muzzle(bone, at, size=0.16):
     """A flash that is hidden until the attack clip scales it up."""
     return [P(bone, 'gem', (size, size, size * 1.8), at, 'flash', glow=True),
@@ -132,8 +150,17 @@ def flash_track(t0=0.0, peak=1.0):
     return [[0, 0, 'linear'], [t0, 0, 'linear'], [t0 + 0.02, peak, 'linear'], [t0 + 0.09, peak * 0.6, 'linear'], [t0 + 0.13, 0, 'linear']]
 
 
+def with_death(bones, anims, stance_clip='idle'):
+    """Add the shared death to a humanoid that has none yet (its hip height comes from the skeleton)."""
+    if 'death' in anims or not any(b['id'] == 'hip' for b in bones):
+        return anims
+    hip_y = next(b for b in bones if b['id'] == 'hip')['at'][1]
+    stance = {k: v for k, v in anims[stance_clip]['tracks'].items() if len(v) == 1}
+    return anims | {'death': death_fall(stance, hip_y)}
+
+
 def model(name, bones, parts, anims):
-    return {'name': name, 'palette': copy.deepcopy(PALETTE), 'bones': bones, 'parts': parts, 'anims': anims}
+    return {'name': name, 'palette': copy.deepcopy(PALETTE), 'bones': bones, 'parts': parts, 'anims': with_death(bones, anims)}
 
 
 # ---------- units ----------

@@ -11,5 +11,5 @@ Shapes and size: box [w,h,d] (round = corner radius); sphere [w,h,d] (cut 0..1 k
 Space: y up, the model faces +z, its right hand is -x. Parts sit at "at" relative to their bone; bones are relative to their parent. "mirror": a copy at -x (on the same bone, or on the named bone, e.g. armR -> armL).
 Units: about 1.2-1.8 tall, feet at y=0, centred on the origin. Buildings: 1 unit = 1 map tile, footprint centred on the origin, ground at y=0.
 Team colour: use "team" and "teamDark" on parts that should show which side the model is on (the game recolours them per player); keep enough of it to read at 40 pixels. Keep every other colour away from team-like hues (blue, red, yellow, green), or a unit can read as the wrong side.
-Ease: sine (default), linear, in, out, back. Units need idle, walk and attack; buildings need idle (attack if they shoot).
+Ease: sine (default), linear, in, out, back. Units need idle, walk and attack, and may have death ("loop": false, ending lying still; without one the game topples the model backwards); buildings need idle (attack if they shoot) and sink into the ground on their own when destroyed.
 Keep it readable from above at small size: a clear silhouette, a few big signature features, not many tiny parts.`;
