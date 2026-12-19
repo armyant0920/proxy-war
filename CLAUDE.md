@@ -38,7 +38,8 @@
 - **每個版本都要在 `docs/version-history.md` 新增一筆**：為什麼改、解決什麼、重要決策。README 的功能列表要與實際一致。
 - **和使用者討論出新的玩法方向或決定時，更新 `docs/vision.md`**（標記 ✅ 已決定／💭 構想中／❓ 待討論，並在「討論紀錄」加一行）。使用者的例子是方向示意，記錄時不要擴寫成硬性規格。
 - 遇到會影響玩法或架構的設計決策，停下來問使用者，不要自己猜。使用者給的例子是方向示意，不是硬性規格，不要把它展開成一堆設定或列舉。
-- 提交前執行 `npm run check`（typecheck + test + build）；動到畫面或流程時加跑 `npm run e2e`（無頭瀏覽器走查，CI 也會跑）。
+- 提交前執行 `npm run check`（typecheck + test + build）；動到畫面或流程時加跑 `npm run e2e`（無頭瀏覽器走查）。
+- **GitHub Actions 只能手動啟動**（使用者規定，12/20）：倉庫是私人的，每次執行都扣使用者的付費分鐘數（Windows 2 倍、macOS 10 倍）。`ci.yml`、`host.yml` 只留 `workflow_dispatch`，不要加回 push／pull_request 觸發；檢查一律在本機跑。只有 `release.yml` 在合併到 main 時執行（合併前會先問使用者）。
 - **平衡調查（`npm run balance`）和地圖／對稱性的深入檢查不要每一輪都做**：只有評估會有巨大影響或風險，或使用者主動要求時才做。原則是別讓問題放大到之後規劃正式遊戲內容時難以修正；一般改動只要 `npm run check` 通過即可。
 
 ## 指令
@@ -48,7 +49,7 @@
 - `npm run build:single` — 產生單檔試玩版 `dist-single/index.html`
 - `npm run replay -- 檔案.json [tick]` — 從重播檔重建對局並列出狀態
 - `npm run server -- --p0 human --p1 bot:balanced [--debug] [--map maps/x.json] [--content pack.json]` — 權威伺服器（`http://localhost:8787`），帶一個命令列房間（房號 MAIN）；`--lobby` 只開大廳，房間在網頁主選單「線上對戰」建立（`docs/protocol.md`「大廳」）
-- `npm run package:host` — 免安裝主機程式（`dist-host/`）；CI「Host executables」在 Windows、macOS、Linux 打包並試跑
+- `npm run package:host` — 免安裝主機程式（`dist-host/`）；「Host executables」工作流程可在 Windows、macOS、Linux 打包並試跑，只能手動啟動
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）

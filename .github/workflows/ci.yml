@@ -1,9 +1,9 @@
 name: CI
 
+# Runs only when started by hand (Actions → CI → Run workflow): on a private repository every
+# run uses the account's paid Actions minutes. The checks run locally instead (npm run check, npm run e2e).
 on:
-  push:
-    branches: [main, dev]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   check:
