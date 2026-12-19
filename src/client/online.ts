@@ -24,6 +24,8 @@ export interface RoomSummary {
 export interface ServerInfo {
   server: true;
   build: string;
+  /** Who runs the server: the Claude desktop extension, the host program or the command line. */
+  kind?: 'extension' | 'host' | 'cli';
   rooms: RoomSummary[];
   maxRooms: number;
   /** The room made from the server's command line, if any. */

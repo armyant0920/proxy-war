@@ -47,6 +47,8 @@ export interface ServerOptions {
   /** Listen address (default all interfaces). */
   host?: string;
   maxRooms?: number;
+  /** Who runs this server, for the page's wording: the Claude desktop extension, the host program or the command line. */
+  kind?: 'extension' | 'host' | 'cli';
 }
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -113,6 +115,7 @@ export function serve(opts: ServerOptions): Promise<Server> {
           rooms: lobby.list(),
           maxRooms: lobby.maxRooms,
           mainRoom: main ? MAIN_ROOM : null,
+          kind: opts.kind ?? 'cli',
           styles: Object.keys(STYLES),
           // Where friends on the same network can reach this server (for invitations).
           addresses: lanAddresses().map((a) => `${a}:${port}`),
@@ -202,7 +205,12 @@ export function serve(opts: ServerOptions): Promise<Server> {
     });
   };
   let port = opts.port;
-  return new Promise<Server>((ok) => {
+  return new Promise<Server>((ok, no) => {
+    // Port taken (or not allowed): fail the call instead of crashing the process.
+    http.once('error', (e) => {
+      lobby.close();
+      no(e);
+    });
     http.listen(opts.port, opts.host, () => {
       const addr = http.address();
       port = typeof addr === 'object' && addr ? addr.port : opts.port;

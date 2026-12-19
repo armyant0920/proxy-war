@@ -37,7 +37,7 @@ jobs:
           retention-days: 30
       - run: npm run package:mcpb -- --no-client
       - name: Smoke test (Claude Desktop extension bridge)
-        run: node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs
+        run: node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs --play
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:

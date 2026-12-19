@@ -317,8 +317,16 @@ body.touch #commands button { padding: 6px 8px; }
 .side-busy .dim { color: #c9d98f; }
 .side-warn .dim { color: #ffcf6e; }
 .side-bad .dim { color: #ff8c7a; }
-#sidebanner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 6; max-width: min(720px, 92%); }
+#sidebanner { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 6; max-width: min(720px, 92%); }
 #sidebanner:empty { display: none; }
 #sidebanner .sb { background: rgba(20, 24, 16, 0.94); border: 1px solid #6b5a2a; border-radius: 6px; padding: 8px 12px; line-height: 1.5; }
 #sidebanner .sb-bad { border-color: #a5473a; }
 #sidebanner .sb button { margin-left: 6px; }
+
+.steps { padding-left: 22px; line-height: 1.6; }
+.steps li { margin-bottom: 10px; }
+code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; padding: 2px 8px; color: #e6e6dc; font-family: inherit; }
+.me-warn { color: #ffcf6e; }
+#mm-update { margin-top: 8px; color: #ffcf6e; font-size: 13px; }
+
+#mmPanel a:not(.btn), #overlay a:not(.btn) { color: #9ccfff; }

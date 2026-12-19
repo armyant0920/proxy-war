@@ -54,9 +54,29 @@ describe('MCP bridge local game (the Claude Desktop extension)', () => {
     expect(r.url).toBe(`ws://127.0.0.1:${host.port}/ws?room=${newest}`);
   });
 
-  it('with a host running but no room waiting for an agent, says how to make one (and starts nothing)', async () => {
+  it('with a host running but no room waiting for an agent, plays its own game next to it (no dead end for the player)', async () => {
     const host = await serve({ port: 0, host: '127.0.0.1' });
     servers.push(host);
-    await expect(findOrStartGame(opts(host.port))).rejects.toThrow(/AI 代理/);
+    const r = await findOrStartGame(opts(host.port));
+    servers.push(r.server!);
+    expect(r.server!.port).not.toBe(host.port);
+    expect(r.url).toBe(`ws://127.0.0.1:${r.server!.port}/ws`);
+  });
+});
+
+describe('local game: a busy port is not a dead end', () => {
+  it('starts on the next free port when the usual one is taken by another program', async () => {
+    const { createServer } = await import('node:http');
+    const busy = createServer((_q, r) => r.end('not proxy-war'));
+    await new Promise<void>((ok) => busy.listen(0, '127.0.0.1', () => ok()));
+    const port = (busy.address() as { port: number }).port;
+    const pages: string[] = [];
+    const { findOrStartGame } = await import('../src/mcp/local');
+    const r = await findOrStartGame({ port, window: 0, open: false, clientHtml: '<canvas></canvas>', log: () => undefined, onPage: (p) => pages.push(p), WebSocket: (await import('ws')).WebSocket });
+    expect(r.server).toBeDefined();
+    expect(r.server!.port).not.toBe(port);
+    expect(pages[0]).toBe(`http://localhost:${r.server!.port}`);
+    await r.server!.close();
+    busy.close();
   });
 });

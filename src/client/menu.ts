@@ -93,7 +93,7 @@ export function settingsHtml(s: Settings): string {
     <table class="mm-form">
       <tr><td>邊緣捲動</td><td><label><input type="checkbox" id="stEdge" ${s.edgeScroll ? 'checked' : ''}> 滑鼠推到螢幕邊緣時移動鏡頭</label></td></tr>
       <tr><td>捲動速度</td><td><input type="range" id="stSpeed" min="0.4" max="2.5" step="0.1" value="${s.scrollSpeed}"> <span id="stSpeedV">${s.scrollSpeed.toFixed(1)}×</span></td></tr>
-      <tr><td>LLM 連線</td><td><button data-action="llmSetup">設定端點與模型…</button> <span class="dim">LLM 對戰、委派分隊共用</span></td></tr>
+      
     </table>
     <p class="dim">設定存在這個瀏覽器。</p>
     <p><button data-action="mmBack">返回</button></p>`;
@@ -123,14 +123,14 @@ export function gameMenuHtml(s: GameMenuState): string {
       <button data-action="gmClose" class="gm-wide mm-go">繼續遊戲 <small>Esc</small></button>
       ${s.canRestart && !s.playback ? `<button data-action="restart">重新開始<small>同一張地圖</small></button><button data-action="newMap">換一張新地圖</button>` : ''}
       ${s.local && !s.playback ? `<button data-action="opponent">對手：${esc(s.opponentName)}<small>點一下換下一種</small></button>
-        <button data-action="spectate" class="${s.spectate ? 'on' : ''}">觀戰${s.spectate ? '中' : ''}<small>我方也交給 bot</small></button>` : ''}
+        <button data-action="spectate" class="${s.spectate ? 'on' : ''}">觀戰${s.spectate ? '中' : ''}<small>我方也交給電腦</small></button>` : ''}
       ${s.canSwitch ? '<button data-action="switch">切換操控方</button>' : ''}
       <button data-action="replay">${s.playback ? '匯出／重播…' : '匯出這一局／看重播…'}</button>
       <button data-action="help">操作說明<small>H</small></button>
       <button data-action="report">回報問題<small>複製狀況給 AI 判斷</small></button>
       <button data-action="settingsInGame">設定</button>
     </div>
-    <h4>除錯</h4>
+    <h4>進階</h4>
     <div class="gm">
       ${s.reveal !== null ? `<button data-action="reveal" class="${s.reveal ? 'on' : ''}">全圖${s.reveal ? '（開）' : ''}</button>` : ''}
       <button data-action="copySeed">種子 ${s.seed} ⧉</button>
@@ -173,7 +173,7 @@ export function aiMatchHtml(c: AiMatchChoices): string {
   return `<h2>${title}</h2>
     <p class="dim">${watch ? '你當觀眾，右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
     <table class="mm-form">
-      ${watch ? `<tr><td style="color:#4da3ff">藍軍</td><td><label><input type="radio" name="aiBlue" value="claude"${c.blue === 'claude' ? ' checked' : ''}> Claude</label> <label><input type="radio" name="aiBlue" value="bot"${c.blue === 'bot' ? ' checked' : ''}> 電腦（腳本）</label></td></tr>
+      ${watch ? `<tr><td style="color:#4da3ff">藍軍</td><td><label><input type="radio" name="aiBlue" value="claude"${c.blue === 'claude' ? ' checked' : ''}> Claude</label> <label><input type="radio" name="aiBlue" value="bot"${c.blue === 'bot' ? ' checked' : ''}> 電腦</label></td></tr>
       <tr class="ai-blue"${c.blue === 'claude' ? '' : ' hidden'}><td>藍軍強度</td><td>${tier('aiTierBlue', c.tier.blue)}</td></tr>` : ''}
       <tr><td style="color:#ff6b57">${watch ? '紅軍強度' : 'Claude 強度'}</td><td>${tier('aiTierRed', c.tier.red)}</td></tr>
       <tr><td>節奏</td><td>Claude 每 <select id="aiEvery">${everyOpts}</select> 調整一次戰略<br><label><input type="checkbox" id="aiPause"${c.pause ? ' checked' : ''}> Claude 思考時暫停遊戲</label></td></tr>
@@ -200,5 +200,25 @@ export function moreHtml(): string {
       <button data-action="mmLlm">其他 AI 服務<small>用其他公司的 AI，或自己電腦上的模型</small></button>
       <button data-action="mmOnline">區域網路對戰<small>同一個網路裡的朋友，需要有人開主機</small></button>
     </div>
+    <p><button data-action="mmBack">返回</button></p>`;
+}
+
+/** 在 Claude 對話裡指揮: the Claude desktop extension, step by step for someone who never installed one. */
+export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; version: string; servedByExtension: boolean; update: string | null }): string {
+  if (c.servedByExtension)
+    return `<h2>在 Claude 對話裡指揮</h2>
+      <p>你現在打開的就是擴充套件的遊戲頁面。回到 Claude 桌面版的對話，跟 Claude 說「我們來打一局 proxy-war」或「繼續」，它就會上場。</p>
+      ${c.update ? `<p class="me-warn">有新版本 ${esc(c.update)}：<a class="btn" href="${esc(c.extensionUrl)}" target="_blank" rel="noopener">下載新的擴充套件</a>，照下面第 2 步再裝一次就會更新。</p>` : `<p class="dim">擴充套件版本 v${esc(c.version)}。</p>`}
+      <p><button data-action="mmBack">返回</button></p>`;
+  return `<h2>在 Claude 對話裡指揮</h2>
+    <p>讓 Claude 在聊天裡當你的對手：你可以邊打邊問它為什麼這樣走、叫它換打法。需要電腦版的 Claude（Windows 或 Mac）。</p>
+    <ol class="steps">
+      <li><b>下載擴充套件</b><br><a class="btn" href="${esc(c.extensionUrl)}" target="_blank" rel="noopener">下載 proxy-war 擴充套件</a> <span class="dim">檔名 proxy-war.mcpb，不到 1 MB</span></li>
+      <li><b>裝進 Claude 桌面版</b><br>打開 Claude 桌面版 → 左下角你的名字 → <b>設定</b> → <b>桌面應用程式</b> → 「擴充功能」旁的 <b>管理</b>，把下載的 <b>proxy-war.mcpb</b> 拖進那一頁，照畫面按安裝。</li>
+      <li><b>開一個新對話，說：</b><br><code class="say">我們來打一局 proxy-war</code> <button data-action="copySay">複製這句</button></li>
+      <li><b>開打</b><br>瀏覽器會自動打開遊戲頁面：你是藍軍，Claude 是紅軍。Claude 停下來時，到對話裡說「繼續」。</li>
+    </ol>
+    <p class="dim">還沒有 Claude 桌面版：<a href="${esc(c.desktopUrl)}" target="_blank" rel="noopener">到 Claude 官網下載</a>。用 Claude 打字時第一次會詢問是否允許使用 proxy-war 的工具，選允許即可。</p>
+    <p class="dim">只想在這裡和 Claude 對戰（不用安裝）：選主選單的「和 Claude 對戰」。</p>
     <p><button data-action="mmBack">返回</button></p>`;
 }
