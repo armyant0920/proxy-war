@@ -3,6 +3,8 @@
 // and saves changes in this browser so the art test battlefield uses them.
 import { build, check, dispose, pose, THREE, type Look, type ModelDef, type PartDef } from '../art/rig';
 import { defaultModels, MODEL_SETS } from '../art/bake';
+import { allSets, BUILTIN_SETS, customSets, deleteCustomSet, saveCustomSet } from '../art/sets';
+import { parseSpec, type ParsedSpec } from '../art/spec';
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
 import { FORMAT, PROMPT_INTRO } from '../art/format';
 
@@ -71,7 +73,14 @@ export class CharEditor {
   private def!: ModelDef;
   private models!: Models;
   private sel = -1;
-  private tab: 'parts' | 'colors' | 'claude' | 'data' = 'parts';
+  private tab: 'parts' | 'colors' | 'claude' | 'data' | 'spec' = 'parts';
+  // ---- 依設定稿做一套 ----
+  private specText = '';
+  private spec: ParsedSpec | null = null;
+  private specPick = 0;
+  private specBase = 'grim';
+  private specName = '';
+  private specRun: { abort: AbortController; status: Record<string, string>; id: string } | null = null;
   private clip = 'idle';
   private team = 0;
   private look: Look = 'toon';
@@ -361,7 +370,10 @@ export class CharEditor {
       const edited = JSON.stringify(d) !== JSON.stringify(defaultModels(this.set)[k][id]);
       return `<button data-pick="${k}:${id}" class="${k === this.kind && id === this.id ? 'on' : ''}">${esc(this.names(k, id))}<br><small class="dim">${esc(d.name ?? '')}${edited ? '・已修改' : ''}</small></button>`;
     };
-    this.q('chList').innerHTML = `<label class="ce-group">套組 <select id="chSet">${MODEL_SETS.map((m) => `<option value="${m.id}"${m.id === this.set ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+    const custom = customSets().some((c) => c.id === this.set);
+    this.q('chList').innerHTML = `<label class="ce-group">套組 <select id="chSet">${allSets().map((m) => `<option value="${m.id}"${m.id === this.set ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <button data-tab="spec" class="ch-new">＋ 依設定稿做一套</button>
+      ${custom ? '<button data-ch="delSet" class="ch-new">刪除這一套</button>' : ''}
       <div class="ce-group">單位</div>${Object.keys(this.models.units).map((id) => row('units', id)).join('')}
       <div class="ce-group">建築</div>${Object.keys(this.models.buildings).map((id) => row('buildings', id)).join('')}
       <p class="dim ch-note">兵種和建築是現有遊戲內容；外觀只是測試用，世界觀還沒決定。</p>`;
@@ -377,12 +389,13 @@ export class CharEditor {
   }
 
   private renderSide(): void {
-    const tabs = ([['parts', '零件'], ['colors', '顏色'], ['claude', '請 Claude 做'], ['data', '完整資料']] as const)
+    const tabs = ([['parts', '零件'], ['colors', '顏色'], ['claude', '請 Claude 做'], ['data', '完整資料'], ...(this.tab === 'spec' ? [['spec', '設定稿做一套']] : [])] as const)
       .map(([t, n]) => `<button data-tab="${t}" class="${t === this.tab ? 'on' : ''}">${n}</button>`).join('');
     let body = '';
     if (this.tab === 'parts') body = this.partsHtml();
     else if (this.tab === 'colors') body = this.colorsHtml();
     else if (this.tab === 'claude') body = this.claudeHtml();
+    else if (this.tab === 'spec') body = this.specHtml();
     else body = `<p class="dim">整個模型的資料。可以直接修改，或貼上別人（或 AI）給的模型。</p>
       <textarea id="chJson" spellcheck="false">${esc(JSON.stringify(this.def, null, 1))}</textarea>
       <p><button data-ch="json">套用</button> <button data-ch="copy">複製</button> <button data-ch="copyAi" title="格式說明加上這個模型，貼給任何 AI 請它幫忙改">複製給其他 AI</button></p>`;
@@ -434,6 +447,114 @@ export class CharEditor {
       ${this.busy ? '<button data-ch="stop">停止</button>' : ''}</p>
       <p id="chSaid" class="dim"></p>
       <p class="dim">Claude 改完可以按「復原」回到前一版。</p>`;
+  }
+
+  /** Game names for every key, so headings may use either. */
+  private keyNames(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const k of Object.keys(this.models.units)) out[k] = this.names('units', k);
+    for (const k of Object.keys(this.models.buildings)) out[k] = this.names('buildings', k);
+    return out;
+  }
+
+  private specHtml(): string {
+    const names = this.keyNames();
+    const sets = this.spec?.sets ?? [];
+    const pick = sets[this.specPick];
+    const found = pick ? pick.sections.map((x) => x.key) : [];
+    const missing = Object.keys(names).filter((k) => !found.includes(k));
+    const run = this.specRun;
+    const rows = Object.keys(names).map((k) => {
+      const st = run?.status[k] ?? (found.includes(k) ? '等待' : '設定稿裡沒有，沿用參考套組');
+      return `<li><b>${esc(names[k]!)}</b> <span class="dim">${esc(st)}</span></li>`;
+    }).join('');
+    return `<p>把設定稿貼進來：每個兵種和建築一段，段落標題寫出它是哪一個（例如「對應 \`rifleman\`」或「步槍兵」）。Claude 會照每一段做出模型，存成一個新的套組，用你的 Claude 訂閱；九個模型大約要幾分鐘。</p>
+      <textarea id="chSpec" rows="7" placeholder="貼上設定稿">${esc(this.specText)}</textarea>
+      ${sets.length > 1 ? `<p>這份設定稿有 ${sets.length} 套，先做哪一套？<select id="chSpecSet">${sets.map((x, i) => `<option value="${i}"${i === this.specPick ? ' selected' : ''}>${esc(x.title)}（${x.sections.length} 段）</option>`).join('')}</select></p>` : ''}
+      ${this.specText && !sets.length ? '<p class="me-bad">沒找到兵種或建築的段落：段落標題要寫出是哪一個，例如「步槍兵」或「對應 `rifleman`」。</p>' : ''}
+      ${pick ? `<p class="dim">找到 ${found.length} 段${missing.length ? `，少了 ${missing.map((k) => names[k]).join('、')}（沿用參考套組）` : ''}。</p>` : ''}
+      <p><label>參考 <select id="chSpecBase">${BUILTIN_SETS.map((b) => `<option value="${b.id}"${b.id === this.specBase ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+      <span class="dim">只借骨架、比例和動作的做法，不借外觀。</span></p>
+      <p><label>新套組名稱 <input id="chSpecName" value="${esc(this.specName || pick?.title || '')}" size="18"></label></p>
+      <p><button data-ch="specGo" class="me-play"${!pick || run ? ' disabled' : ''}>${run ? '正在做…' : '開始做這一套'}</button> ${run ? '<button data-ch="specStop">停止</button>' : ''}</p>
+      <ol class="ch-spec">${rows}</ol>`;
+  }
+
+  private readSpec(): void {
+    this.spec = this.specText.trim() ? parseSpec(this.specText, this.keyNames()) : null;
+    if (this.specPick >= (this.spec?.sets.length ?? 0)) this.specPick = 0;
+  }
+
+  /** Make every model of the chosen set, a few at a time, saving the set as each one lands. */
+  private async runSpec(): Promise<void> {
+    const pick = this.spec?.sets[this.specPick];
+    if (!pick || this.specRun) return;
+    const sample = await claudeApp();
+    if (!sample) { this.toast('要在 Claude 裡打開遊戲，才能請 Claude 照設定稿做'); return; }
+    const name = (this.root.querySelector('#chSpecName') as HTMLInputElement | null)?.value.trim() || pick.title;
+    this.specName = name;
+    const base = defaultModels(this.specBase);
+    const models: Models = clone(base);
+    const id = `c${Date.now().toString(36)}`;
+    const status: Record<string, string> = {};
+    for (const k of Object.keys(this.keyNames())) status[k] = pick.sections.some((x) => x.key === k) ? '等待' : '設定稿裡沒有，沿用參考套組';
+    const abort = new AbortController();
+    this.specRun = { abort, status, id };
+    const save = () => saveCustomSet({ id, name, models });
+    save();
+    this.renderSide();
+    const names = this.keyNames();
+    const shared = [this.spec!.common, pick.brief].filter(Boolean).join('\n\n');
+    const queue = [...pick.sections];
+    let made = 0;
+    const work = async () => {
+      for (let sec = queue.shift(); sec && !abort.signal.aborted; sec = queue.shift()) {
+        const kind: Kind = sec.key in base.units ? 'units' : 'buildings';
+        status[sec.key] = '做中…';
+        this.renderSide();
+        const prompt = `${PROMPT_INTRO}
+
+${FORMAT}
+
+The player is making a whole set of models from a design brief. The game's setting is not decided: follow the brief, not any genre, and keep the set consistent (shared palette, proportions and shapes).
+Brief for the whole set, and rules for every model:
+${shared}
+
+Make this model: the game's "${names[sec.key]}" (${kind === 'units' ? 'a unit' : 'a building'}, id ${sec.key}).
+Its part of the brief:
+${sec.title}
+${sec.text}
+
+Reference model for the same role from another set: borrow only its structure (scale, footprint, bone layout, how the animations are built), never its look:
+${JSON.stringify(base[kind][sec.key])}
+
+Reply with ONLY one JSON object: {"say": "one short sentence in Traditional Chinese saying what you made", "model": { ...the complete model... }}.`;
+        try {
+          const r = await sample(prompt, { signal: abort.signal, modelTier: 'complex', cache: false });
+          const a = r.text.indexOf('{'), b = r.text.lastIndexOf('}');
+          const parsed = JSON.parse(r.text.slice(a, b + 1)) as { model?: ModelDef };
+          const errs = parsed.model ? check(parsed.model) : ['回覆裡沒有模型'];
+          if (errs.length) throw new Error(errs.join('；'));
+          parsed.model!.name ??= sec.title;
+          models[kind][sec.key] = parsed.model!;
+          save();
+          made++;
+          status[sec.key] = '完成';
+        } catch (e) {
+          status[sec.key] = abort.signal.aborted ? '已停止，沿用參考套組'
+            : isSampleError(e) ? `沒做成：${sampleErrorText(e)}`
+            : e instanceof SyntaxError ? '沒做成：Claude 的回覆不完整，沿用參考套組'
+            : `沒做成（${e instanceof Error ? e.message : String(e)}），沿用參考套組`;
+          if (isSampleError(e) && (e.code === 'not_granted' || e.code === 'rate_limited')) abort.abort();
+        }
+        if (this.tab === 'spec') this.renderSide();
+      }
+    };
+    await Promise.all([work(), work()]);
+    this.specRun = null;
+    this.toast(`「${name}」做好了 ${made} 個模型，其他沿用參考套組。可以在美術測試區選它。`);
+    this.tab = 'parts';
+    this.open(id);
   }
 
   private colorHex(c: string): string {
@@ -519,12 +640,23 @@ export class CharEditor {
       case 'ask': void this.askClaude(this.q<HTMLTextAreaElement>('chAsk').value.trim(), false); return;
       case 'review': void this.askClaude(this.q<HTMLTextAreaElement>('chAsk')?.value.trim() ?? '', true); return;
       case 'stop': this.busy?.abort(); return;
+      case 'specGo': void this.runSpec(); return;
+      case 'specStop': this.specRun?.abort.abort(); return;
+      case 'delSet': {
+        const name = customSets().find((c) => c.id === this.set)?.name ?? '';
+        if (!confirm(`刪除自訂套組「${name}」？刪除後找不回來。`)) return;
+        deleteCustomSet(this.set);
+        this.open(MODEL_SETS[0]!.id);
+        return;
+      }
     }
   }
 
   private onChange(e: Event): void {
     const t = e.target as HTMLInputElement;
     if (t.id === 'chSet') { this.open(t.value); return; }
+    if (t.id === 'chSpecSet') { this.specPick = Number(t.value); this.specName = ''; this.renderSide(); return; }
+    if (t.id === 'chSpecBase') { this.specBase = t.value; return; }
     if (t.id === 'chRef' && t.files?.[0]) {
       this.ref = t.files[0];
       if (this.refUrl) URL.revokeObjectURL(this.refUrl);
@@ -547,6 +679,21 @@ export class CharEditor {
 
   private onInput(e: Event): void {
     const t = e.target as HTMLInputElement;
+    if (t.id === 'chSpec') {
+      this.specText = t.value;
+      clearTimeout(this.specTimer);
+      this.specTimer = window.setTimeout(() => {
+        this.readSpec();
+        const ta = this.root.querySelector('#chSpec') as HTMLTextAreaElement | null;
+        const pos = ta?.selectionStart ?? 0;
+        this.renderSide();
+        const nt = this.root.querySelector('#chSpec') as HTMLTextAreaElement | null;
+        nt?.focus();
+        nt?.setSelectionRange(pos, pos);
+      }, 400);
+      return;
+    }
+    if (t.id === 'chSpecName') { this.specName = t.value; return; }
     if (t.dataset.pal) {
       const k = t.dataset.pal;
       this.def.palette![k] = t.value;
@@ -567,6 +714,7 @@ export class CharEditor {
     this.changed();
   }
   private lastField = '';
+  private specTimer = 0;
 
   // ---------- Claude ----------
 

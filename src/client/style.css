@@ -393,3 +393,6 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #chareditor #chSmall { width: 72px; height: 72px; }
   #chareditor .me-top button { padding: 3px 6px; font-size: 12px; }
 }
+#chareditor .ch-new { margin: 6px 0 0; text-align: left; border: 1px dashed #4e5a42 !important; }
+#chareditor .ch-spec { padding-left: 20px; line-height: 1.6; }
+#chareditor #chSpec { font-size: 12px; }

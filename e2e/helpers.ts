@@ -49,7 +49,7 @@ const FAKE_CLAUDE = `(cfg) => {
     const m = window.__fake.mode ?? 'play';
     if (m !== 'play' && my > (m.afterTurns ?? 0)) throw { code: m.code, message: m.code, reason: m.reason };
     // The character editor asks for a whole model back: return the current one plus a gem on top.
-    const cur = typeof _input === 'string' ? /Current model:\\n(.*)\\n/.exec(_input) : null;
+    const cur = typeof _input === 'string' ? /(?:Current model|Reference model[^\\n]*):\\n(.*)\\n/.exec(_input) : null;
     if (cur) {
       const model = JSON.parse(cur[1]);
       model.parts.push({ shape: 'gem', size: [0.2, 0.3, 0.2], at: [0, 2.2, 0], color: 'team' });
