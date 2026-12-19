@@ -465,7 +465,7 @@ class App {
     overlayCard.dataset.kind = 'gamemenu';
     overlayCard.innerHTML = gameMenuHtml({
       local,
-      canRestart: !this.pvp && !(this.remote?.spectator && this.online),
+      canRestart: !this.pvp && !this.lost && !(this.remote?.spectator && this.online),
       playback: !!this.playback,
       opponentName: opponentName(this.opponent),
       spectate: this.spectate,
@@ -2142,7 +2142,7 @@ class App {
       if (!this.remote.reveal) this.remote.control('reveal');
     }
     const watchingAis = !!this.llm && !!this.remote?.spectator;
-    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? (watchingAis ? '觀戰：顯示全圖' : '除錯：全圖模式（顯示原始狀態，非正常視野）') : '';
+    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? (watchingAis ? '觀戰：顯示全圖' : '全圖：看得到整張地圖（練習用，對手的位置也會顯示）') : '';
     replayBar.classList.toggle('show', !!this.playback);
     if (this.playback) {
       const end = this.playback.file.tick;

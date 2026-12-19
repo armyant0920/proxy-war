@@ -70,6 +70,11 @@ describe('the extension stops (Claude Desktop closed)', () => {
     expect(await page.textContent('#topbar')).not.toContain('正在想');
     expect((await page.textContent('#sidebanner')) ?? '').not.toContain('繼續');
     expect(await page.isHidden('#sidebanner .sb')).toBe(true);
+    // Nothing left that looks usable but does nothing: no restart in the menu, no pause.
+    expect(await page.$('#topbar [data-action=pause]')).toBeNull();
+    await page.click('#topbar [data-action=gameMenu]');
+    expect(await page.$('#overlay [data-action=restart]')).toBeNull();
+    expect(await page.$('#overlay [data-action=newMap]')).toBeNull();
     await ctx.close();
   });
 });
