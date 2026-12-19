@@ -9,6 +9,9 @@ button { background: #262d21; color: #e6e6dc; border: 1px solid #3c4634; border-
 button:hover { background: #313a2a; }
 button.on { background: #3e5a30; border-color: #7cc265; }
 button:disabled { opacity: 0.4; cursor: default; }
+a.btn { display: inline-block; background: #3e5a30; color: #e6e6dc; border: 1px solid #7cc265; border-radius: 4px; padding: 4px 9px; text-decoration: none; }
+a.btn:hover { background: #4a6b39; }
+.mm-small { font-size: 12px; padding: 2px 8px; }
 #view { flex: 1; position: relative; min-height: 0; }
 #game { width: 100%; height: 100%; display: block; cursor: default; }
 #game.target { cursor: crosshair; }
@@ -164,7 +167,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 
 /* ---- title screen (main menu) ---- */
-body.in-menu #topbar, body.in-menu #bottom, body.in-menu #debugbanner, body.in-menu #dock, body.in-menu #replaybar { display: none !important; }
+body.in-menu #topbar, body.in-menu #bottom, body.in-menu #debugbanner, body.in-menu #sidebanner, body.in-menu #dock, body.in-menu #replaybar { display: none !important; }
 #mainmenu { position: fixed; inset: 0; z-index: 30; display: flex; align-items: stretch; animation: mm-in 0.6s ease-out; }
 #mainmenu[hidden] { display: none; }
 @keyframes mm-in { from { opacity: 0; } to { opacity: 1; } }
@@ -197,9 +200,10 @@ button.mm-go:hover { background: #4d6f3b; }
 /* ---- in-game menu (F10) ---- */
 #topbar .speeds { display: inline-flex; gap: 2px; }
 #topbar .menu-btn { margin-left: 6px; border-color: #8a6f22; }
-#overlay .gm { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 380px; }
-#overlay .gm button { text-align: left; padding: 7px 10px; }
-#overlay .gm button small { display: block; color: #8f957f; font-size: 11px; }
+#overlay .gm, #mmPanel .gm { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-width: 380px; }
+#overlay .gm button, #mmPanel .gm button { text-align: left; padding: 7px 10px; }
+#mmPanel .gm { min-width: 0; }
+#overlay .gm button small, #mmPanel .gm button small { display: block; color: #8f957f; font-size: 11px; }
 #overlay .gm .gm-wide { grid-column: 1 / -1; text-align: center; }
 #overlay .gm .gm-note { align-self: center; }
 #overlay h4 { margin: 14px 0 6px; color: #8f957f; font-weight: normal; }
@@ -304,3 +308,17 @@ body.touch #commands button { padding: 6px 8px; }
 @media (max-width: 700px) {
   #contenteditor .ce-row { grid-template-columns: 1fr; }
 }
+
+.mm-more summary { cursor: pointer; color: #c9d98f; margin: 6px 0; }
+.mm-more textarea, #mmPanel textarea { width: 100%; background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 6px; font: inherit; }
+
+/* Sides strip (top bar) and the banner that says what to do when a side needs the player */
+.side { white-space: nowrap; margin: 0 4px; }
+.side-busy .dim { color: #c9d98f; }
+.side-warn .dim { color: #ffcf6e; }
+.side-bad .dim { color: #ff8c7a; }
+#sidebanner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 6; max-width: min(720px, 92%); }
+#sidebanner:empty { display: none; }
+#sidebanner .sb { background: rgba(20, 24, 16, 0.94); border: 1px solid #6b5a2a; border-radius: 6px; padding: 8px 12px; line-height: 1.5; }
+#sidebanner .sb-bad { border-color: #a5473a; }
+#sidebanner .sb button { margin-left: 6px; }

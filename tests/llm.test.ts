@@ -130,7 +130,7 @@ describe('browser LLM commander (in-page room)', () => {
     // Orders went through the gateway into the game: red units were told to capture.
     const applied = room.exportReplay().commands.filter(([, p, c]) => p === 1 && c.type === 'capture');
     expect(applied.length).toBeGreaterThanOrEqual(3);
-    expect(cmd.log.some((e) => e.kind === 'tool' && e.text.startsWith('capture'))).toBe(true);
+    expect(cmd.log.some((e) => e.kind === 'tool' && !!e.raw?.startsWith('capture') && e.text.includes('去占領'))).toBe(true);
     // The chosen language is asked for in the system prompt; each turn starts with a marked line in the log.
     expect(calls0[0]!.body.messages[0].content).toMatch(/reports in 繁體中文/);
     expect(cmd.log.filter((e) => e.kind === 'turn').map((e) => e.text).slice(0, 2)).toEqual([expect.stringMatching(/^第 1 輪・0:00$/), expect.stringMatching(/^第 2 輪・0:05$/)]);

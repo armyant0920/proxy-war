@@ -65,31 +65,34 @@ export function isSampleError(e: unknown): e is SampleError {
   return !!e && typeof e === 'object' && typeof (e as SampleError).code === 'string' && !(e instanceof Error);
 }
 
+/** Failures that trying again cannot fix (permission, account or app version). */
+export const NOT_RETRYABLE = new Set(['not_granted', 'sampling_disabled', 'tools_unavailable']);
+
 /** What to tell the player (and whether the match can go on) for a failed call. */
 export function sampleErrorText(e: SampleError): string {
   switch (e.code) {
     case 'not_granted':
-      return '你沒有允許這個遊戲使用 Claude（或你的組織不允許）。要再試，重新整理頁面後在詢問視窗按允許。';
+      return '你沒有允許這個遊戲使用 Claude。重新整理頁面，再開始一次，詢問視窗出現時按「允許」。';
     case 'sampling_disabled':
-      return '這個帳號或組織不能在 artifact 裡使用 Claude。';
+      return '你的 Claude 帳號目前不能讓這個遊戲使用 Claude（可能是組織的設定）。可以改玩「開始遊戲」對電腦。';
     case 'rate_limited':
       return e.reason === 'usage_limit'
-        ? '已經用到 Claude 訂閱的用量上限，等額度恢復後再開一局。'
-        : 'Claude 呼叫太頻繁（可能同時開著另一個使用 Claude 的頁面）。稍等一下再開一局。';
+        ? '已經用到 Claude 訂閱的用量上限。額度恢復後按「再試一次」。'
+        : 'Claude 一下子被呼叫太多次（可能還開著另一個使用 Claude 的頁面）。等一分鐘再按「再試一次」。';
     case 'session_expired':
-      return '登入已過期，請重新登入 Claude 後再試。';
+      return '登入已過期：在另一個分頁重新登入 Claude，再回來按「再試一次」。';
     case 'tools_unavailable':
-      return '這個 Claude app 版本還不能讓 Claude 使用遊戲工具；請更新 app，或改用網頁版 claude.ai。';
+      return '這個版本的 Claude app 還不能讓 Claude 玩這個遊戲：請更新 app，或改用瀏覽器打開 claude.ai。';
     case 'prompt_too_large':
-      return '這一輪送給 Claude 的資料太多了。';
+      return '這一輪要給 Claude 看的資料太多了。按「再試一次」。';
     case 'refused':
-      return 'Claude 拒絕了這一輪的請求。';
+      return 'Claude 這一輪沒有回應遊戲。按「再試一次」。';
     case 'cancelled':
       return '已停止。';
     case 'upstream_error':
-      return 'Claude 暫時沒有回應（服務或連線問題）。';
+      return 'Claude 暫時沒有回應（服務或網路問題）。等一下再按「再試一次」。';
     default:
-      return `Claude 回報錯誤：${e.code}${e.message ? `（${e.message}）` : ''}`;
+      return 'Claude 發生了沒預料到的問題。按「再試一次」；一直出現的話，用主選單的「回報問題」把狀況交給 AI 判斷。';
   }
 }
 

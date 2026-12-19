@@ -21,12 +21,14 @@
     "map:new": "tsx scripts/map-new.ts",
     "map:validate": "tsx scripts/map-validate.ts",
     "package:host": "tsx scripts/package-host.ts",
-    "package:mcpb": "tsx scripts/package-mcpb.ts"
+    "package:mcpb": "tsx scripts/package-mcpb.ts",
+    "e2e": "npm run build:single && vitest run -c vitest.e2e.config.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.25.12",
+    "playwright": "^1.66.1",
     "postject": "^1.0.0-alpha.6",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",

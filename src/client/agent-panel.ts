@@ -28,7 +28,7 @@ export interface PanelHandlers {
 }
 
 const STATUS: Record<string, string> = {
-  starting: '連線中', thinking: '思考中…', acting: '下令中', waiting: '等待事件，遊戲進行中', over: '對局結束', stopped: '已停止', error: '發生錯誤',
+  starting: '準備中', thinking: '正在想…', acting: '正在下令', waiting: '等下一輪', over: '對局結束', stopped: '已停止', error: '停下來了',
 };
 
 export class AgentPanel {
@@ -133,8 +133,8 @@ export class AgentPanel {
       if (c && log) {
         set(st, STATUS[c.status] ?? c.status, `llm-st llm-${c.status}`);
         const usage = c.subscription
-          ? '用量算在你的 Claude 訂閱'
-          : `token 輸入 ${c.tokens.input.toLocaleString()}${c.tokens.cacheReported ? `（快取 ${c.tokens.cached.toLocaleString()}）` : ''}／輸出 ${c.tokens.output.toLocaleString()}`;
+          ? '用你的 Claude 訂閱'
+          : `用量：送出 ${c.tokens.input.toLocaleString()}／回覆 ${c.tokens.output.toLocaleString()}`;
         set(meta, `第 ${c.turns} 輪・${usage}${s.note ? `・${s.note}` : ''}`);
         const html = c.log.slice(-per).map((e) => `<div class="llm-${e.kind}">${esc(e.text)}</div>`).join('');
         if (this.logShown.get(s.key) !== html) {
