@@ -5,7 +5,6 @@
   "paperDark": "#d8ccb2",
   "wood": "#8a5a32",
   "woodDark": "#5c3a20",
-  "red": "#c8352b",
   "drumSkin": "#e8dcc0",
   "brass": "#c9a23a",
   "face": "#f4efe4",
@@ -105,7 +104,7 @@
     0.08,
     0
    ],
-   "color": "red"
+   "color": "teamDark"
   },
   {
    "bone": "hip",
@@ -594,7 +593,7 @@
     0,
     90
    ],
-   "color": "red",
+   "color": "teamDark",
    "seg": 10
   }
  ],
