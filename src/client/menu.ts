@@ -204,7 +204,7 @@ export function moreHtml(): string {
 }
 
 /** 在 Claude 對話裡指揮: the Claude desktop extension, step by step for someone who never installed one. */
-export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; version: string; servedByExtension: boolean; update: string | null; inClaude: boolean }): string {
+export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; version: string; servedByExtension: boolean; update: string | null; inClaude: boolean; gamePageUrl: string }): string {
   if (c.servedByExtension)
     return `<h2>在 Claude 對話裡指揮</h2>
       <p>你現在打開的就是擴充套件的遊戲頁面。回到 Claude 桌面版的對話，跟 Claude 說「我們來打一局 proxy-war」或「繼續」，它就會上場。</p>
@@ -219,6 +219,6 @@ export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; versi
       <li><b>開打</b><br>瀏覽器會自動打開遊戲頁面：你是藍軍，Claude 是紅軍。Claude 停下來時，到對話裡說「繼續」。</li>
     </ol>
     <p class="dim">還沒有 Claude 桌面版：<a href="${esc(c.desktopUrl)}" target="_blank" rel="noopener">到 Claude 官網下載</a>。Claude 第一次使用遊戲時會問你是否允許，選允許即可。</p>
-    <p class="dim">${c.inClaude ? '只想在這裡和 Claude 對戰（不用安裝）：選主選單的「和 Claude 對戰」。' : '不想安裝：在 Claude 裡打開遊戲，選「和 Claude 對戰」也能對戰。'}</p>
+    <p class="dim">${c.inClaude ? '只想在這裡和 Claude 對戰（不用安裝）：選主選單的「和 Claude 對戰」。' : `不想安裝：<a href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a>，選「和 Claude 對戰」也能對戰。`}</p>
     <p><button data-action="mmBack">返回</button></p>`;
 }

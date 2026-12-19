@@ -25,6 +25,8 @@ describe('AI match failures', () => {
     await startVsAi(page);
     await page.waitForSelector('#sidebanner .sb', { timeout: 30_000 });
     expect(await page.textContent('#sidebanner')).toContain('使用量');
+    // The player cannot accidentally resume against an idle side.
+    expect(await page.isDisabled('#topbar [data-action=pause]')).toBe(true);
     const t1 = await page.textContent('#topbar');
     await page.waitForTimeout(1500);
     expect(/時間\s*(\S+)/.exec((await page.textContent('#topbar')) ?? '')?.[1]).toBe(/時間\s*(\S+)/.exec(t1 ?? '')?.[1]);
