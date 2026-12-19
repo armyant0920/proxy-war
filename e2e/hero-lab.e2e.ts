@@ -22,7 +22,10 @@ const shown = (page: Page, sel: string) =>
 
 /** Seconds left on a skill button (0 if ready). */
 const cooldown = (page: Page, slot: number) =>
-  page.evaluate((i) => Number(document.querySelector(`#hlHud [data-slot="${i}"] .hl-cdn`)?.textContent ?? 0), slot);
+  page.evaluate((i) => Number(document.querySelector(`#hlHud [data-slot="${i}"] .hl-cdn`)?.textContent || 0), slot);
+/** Wait until a skill button shows a countdown. */
+const cooling = (page: Page, slot: number) =>
+  page.waitForFunction((i) => !!document.querySelector(`#hlHud [data-slot="${i}"] .hl-cdn`)?.textContent, slot);
 
 describe('英雄測試區', () => {
   it('desktop: skills by mouse and keys, both control styles, talents, enemies', async () => {
@@ -44,13 +47,13 @@ describe('英雄測試區', () => {
     await page.waitForTimeout(500);
     await page.keyboard.up('d');
     await page.mouse.click(900, 330);
-    await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="0"] .hl-cdn'));
+    await cooling(page, 0);
     await page.mouse.click(900, 330, { button: 'right' });
-    await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="1"] .hl-cdn'));
+    await cooling(page, 1);
     await page.keyboard.down('3');
     await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"].on'));
     await page.keyboard.up('3');
-    await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"] .hl-cdn'));
+    await cooling(page, 2);
     expect(await cooldown(page, 2)).toBeGreaterThan(5);
 
     // Click-to-move style: Q W E R.
@@ -59,7 +62,7 @@ describe('英雄測試區', () => {
     await page.mouse.click(700, 420, { button: 'right' });
     await page.keyboard.down('r');
     await page.keyboard.up('r');
-    await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="3"] .hl-cdn'));
+    await cooling(page, 3);
 
     // Level up: a talent choice appears and goes away once picked.
     await page.click('#herolab [data-hl=level]');
@@ -84,7 +87,7 @@ describe('英雄測試區', () => {
     expect(errors).toEqual([]);
   }, 120_000);
 
-  it('phone: the help fits, a tap on a skill button uses it at the nearest enemy', async () => {
+  it('phone: drag a skill button off the button and let go: it is used there; countdowns run out', async () => {
     const page = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -94,8 +97,23 @@ describe('英雄測試區', () => {
     const help = await shown(page, '#hlHelp');
     expect(help).toContain('技能按鈕');
     await page.tap('#hlHelp [data-hl=help]');
-    await page.tap('#hlHud [data-slot="2"]');
-    await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"] .hl-cdn'));
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: string, pts: { x: number; y: number }[]) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p) => ({ x: p.x, y: p.y, id: 1 })) } as never);
+    // Grenade: press, drag well off the button toward the field, let go there.
+    const b = (await page.locator('#hlHud [data-slot="2"]').boundingBox())!;
+    const x0 = b.x + b.width / 2, y0 = b.y + b.height / 2;
+    await touch('touchStart', [{ x: x0, y: y0 }]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [{ x: x0 - i * 12, y: y0 - i * 6 }]);
+      await page.waitForTimeout(30);
+    }
+    await touch('touchEnd', []);
+    await cooling(page, 2);
+    // A tap on the rifle: used, and its countdown clears when it is ready again.
+    await page.tap('#hlHud [data-slot="0"]');
+    await cooling(page, 0);
+    await page.waitForFunction(() => !document.querySelector('#hlHud [data-slot="0"] .hl-cdn')?.textContent, null, { timeout: 5000 });
     expect(errors).toEqual([]);
   }, 120_000);
 });
