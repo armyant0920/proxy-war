@@ -64,10 +64,10 @@ export function seatStatus(s: SeatState, opts: { mine: boolean; sinceMs: number;
   const idle = (s.idleMs ?? 0) + opts.sinceMs;
   if (s.deciding) {
     if (idle >= DECIDING_WARN_MS)
-      return { who, state: '好一陣子沒回應', action: `遊戲在等 ${who} 下令。${who} 可能停下來了：到 Claude 對話裡說「繼續」。`, level: 'warn' };
+      return { who, state: '好一陣子沒回應', action: `遊戲在等它下令，它可能停下來了：到 Claude 對話裡說「繼續」。`, level: 'warn' };
     return { who, state: '正在想（遊戲暫停中）', level: 'busy' };
   }
   if (idle >= IDLE_WARN_MS)
-    return { who, state: `超過 ${Math.floor(idle / 60_000) || 1} 分鐘沒有動作`, action: `${who} 可能停下來了：到 Claude 對話裡說「繼續」。`, level: 'warn' };
+    return { who, state: `超過 ${Math.floor(idle / 60_000) || 1} 分鐘沒有動作`, action: `可能停下來了：到 Claude 對話裡說「繼續」。`, level: 'warn' };
   return { who, state: '指揮中', level: 'ok' };
 }
