@@ -365,6 +365,13 @@ export class Room {
     this.broadcastObservations();
   }
 
+  /** Pause or resume from the page that runs this room (e.g. while its AI waits for the player to fix a problem). */
+  setPaused(p: boolean): void {
+    if (this.paused === p) return;
+    this.paused = p;
+    this.broadcastObservations();
+  }
+
   /** Advance one tick. Public for tests. */
   tick(): void {
     if (!this.started || this.paused || this.state.over) return;

@@ -80,8 +80,8 @@ export function skirmishHtml(c: SkirmishChoices): string {
       <tr><td>你是</td><td>${c.sideNames.map((n, i) => `<label class="mm-side"><input type="radio" name="skSide" value="${i}" ${i === c.side ? 'checked' : ''}><span style="color:${c.sideColors[i]}">●</span> ${esc(n)}</label>`).join(' ')}</td></tr>
       <tr><td>對手</td><td><select id="skOpp">${opt(c.opponents, c.opponent)}</select></td></tr>
       <tr><td>地圖</td><td><select id="skMap">${opt(c.maps, c.map)}</select>
-        <span id="skSeedRow"${c.map === 'random' ? '' : ' hidden'}> 種子 <input id="skSeed" size="10" value="${esc(c.seed)}" placeholder="空白＝隨機"></span></td></tr>
-      <tr><td>內容</td><td><select id="skContent">${opt(c.contents, c.content)}</select></td></tr>
+        <span id="skSeedRow"${c.map === 'random' ? '' : ' hidden'}> 地圖編號 <input id="skSeed" size="10" value="${esc(c.seed)}" placeholder="空白＝每次不同"></span></td></tr>
+      <tr${c.contents.length > 1 ? '' : ' hidden'}><td>規則</td><td><select id="skContent">${opt(c.contents, c.content)}</select></td></tr>
     </table>
     <p class="dim">對局中按 F10（或沒有選取東西時按 Esc）打開選單：暫停、重新開始、換對手、匯出重播、回主選單。</p>
     <p><button data-action="skStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
@@ -124,7 +124,7 @@ export function gameMenuHtml(s: GameMenuState): string {
       ${s.canRestart && !s.playback ? `<button data-action="restart">重新開始<small>同一張地圖</small></button><button data-action="newMap">換一張新地圖</button>` : ''}
       ${s.local && !s.playback ? `<button data-action="opponent">對手：${esc(s.opponentName)}<small>點一下換下一種</small></button>
         <button data-action="spectate" class="${s.spectate ? 'on' : ''}">觀戰${s.spectate ? '中' : ''}<small>我方也交給電腦</small></button>` : ''}
-      ${s.canSwitch ? '<button data-action="switch">切換操控方</button>' : ''}
+      ${s.canSwitch ? '<button data-action="switch">切換操控方<small>改操作另一方（練習用）</small></button>' : ''}
       <button data-action="replay">${s.playback ? '匯出／重播…' : '匯出這一局／看重播…'}</button>
       <button data-action="help">操作說明<small>H</small></button>
       <button data-action="report">回報問題<small>複製狀況給 AI 判斷</small></button>
@@ -133,8 +133,8 @@ export function gameMenuHtml(s: GameMenuState): string {
     <h4>進階</h4>
     <div class="gm">
       ${s.reveal !== null ? `<button data-action="reveal" class="${s.reveal ? 'on' : ''}">全圖${s.reveal ? '（開）' : ''}</button>` : ''}
-      <button data-action="copySeed">種子 ${s.seed} ⧉</button>
-      <span class="dim gm-note">繪圖 ${Math.max(1, Math.round(s.frameMs))} ms／幀</span>
+      <button data-action="copySeed" title="複製這張地圖的編號，開始遊戲時填入就能再玩同一張">地圖編號 ${s.seed} ⧉</button>
+      <span class="dim gm-note" title="畫一個畫面花的時間">畫面 ${Math.max(1, Math.round(s.frameMs))} 毫秒</span>
     </div>
     <p><button data-action="toMenu" class="gm-leave">回主選單<small>${esc(s.leaveLabel)}</small></button></p>`;
 }
@@ -218,7 +218,7 @@ export function desktopHtml(c: { extensionUrl: string; desktopUrl: string; versi
       <li><b>開一個新對話，說：</b><br><code class="say">我們來打一局 proxy-war</code> <button data-action="copySay">複製這句</button></li>
       <li><b>開打</b><br>瀏覽器會自動打開遊戲頁面：你是藍軍，Claude 是紅軍。Claude 停下來時，到對話裡說「繼續」。</li>
     </ol>
-    <p class="dim">還沒有 Claude 桌面版：<a href="${esc(c.desktopUrl)}" target="_blank" rel="noopener">到 Claude 官網下載</a>。用 Claude 打字時第一次會詢問是否允許使用 proxy-war 的工具，選允許即可。</p>
+    <p class="dim">還沒有 Claude 桌面版：<a href="${esc(c.desktopUrl)}" target="_blank" rel="noopener">到 Claude 官網下載</a>。Claude 第一次使用遊戲時會問你是否允許，選允許即可。</p>
     <p class="dim">只想在這裡和 Claude 對戰（不用安裝）：選主選單的「和 Claude 對戰」。</p>
     <p><button data-action="mmBack">返回</button></p>`;
 }

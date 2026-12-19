@@ -52,3 +52,15 @@ describe('room seat states', () => {
     room.stop();
   });
 });
+
+describe('AI log in plain words', () => {
+  it('says what an order does, and why a refused one did not go through from the AI\'s own side', async () => {
+    const { toolText, refusalText } = await import('../src/llm/plain');
+    const { reasonText } = await import('../src/client/text');
+    expect(toolText('attack_move', { units: ['all'], x: 40, y: 30 })).toBe('全軍攻擊前進到 (40, 30)');
+    expect(toolText('capture', { units: ['G1'], point: 'c' })).toBe('G1 隊去占領 C 點');
+    const why = refusalText('3 units capturing A → refused: ALREADY_OWNED', reasonText);
+    expect(why).toBe('這個據點已經是自己的');
+    expect(why).not.toContain('你');
+  });
+});

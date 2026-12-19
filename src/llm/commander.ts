@@ -191,8 +191,8 @@ export class Commander {
     const tier = (['quick', 'default', 'complex'].includes(this.cfg.model) ? this.cfg.model : 'default') as ModelTier;
     const ending = 'Give your orders with the tools, then end with your plan for this turn in one or two sentences.';
     let prompt = `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\n${ending}`;
-    this.turns = 1;
-    this.note('turn', `第 1 輪・${fmtTime(this.link.tick)}`);
+    this.turns = Math.max(1, this.turns);
+    this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
     while (!this.stopped && !this.link.over) {
       this.set('thinking');
       let calls = 0;
@@ -257,8 +257,8 @@ export class Commander {
         return this.finish();
       }
       let msgs: Msg[] = [{ role: 'user', text: `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\nGive your first orders, then call wait_for_event.` }];
-      this.turns = 1;
-      this.note('turn', `第 1 輪・${fmtTime(this.link.tick)}`);
+      this.turns = Math.max(1, this.turns);
+      this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
       let callsThisTurn = 0;
       while (!this.stopped && !this.link.over) {
         this.set('thinking');

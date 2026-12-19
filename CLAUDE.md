@@ -17,6 +17,15 @@
 6. **雙方公平**：地圖是點對稱的，模擬和 bot 裡任何「平手時選哪一個」的規則都不能依賴絕對方向或 id 先後（例如依 y、x 排序、整數座標落在格線上再取 floor）。需要時用「離地圖中心近」或對第二位玩家反轉。改動移動、尋路、戰鬥、地圖生成後，`tests/symmetry.test.ts` 必須通過。手做地圖用 `symmetry: "point"`，`npm run map:validate` 會檢查這些規則。
 7. **代理只能經過 `Gateway`**（`src/gateway/gateway.ts`）：觀察與指令都要扣預算。伺服器內建 bot 也一樣。協定變更要同步更新 `docs/protocol.md`。
 
+## 一般玩家可完成（所有面向使用者的功能的驗收門檻）
+
+一般玩家：有 Claude 訂閱、會用瀏覽器、可能裝了 Claude 桌面版；沒開過終端機、不會改設定檔、不會上 GitHub 找東西、出問題時不會來找開發者。
+
+- 面向使用者的功能，只有在一般玩家能自己完成時才算做完：不能要求他開終端機、改設定檔、到 GitHub 找檔案，或來問開發者。命令列、主機程式、手改設定是開發者工具，只寫在開發者文件與「更多 → 進階功能」。
+- 畫面上的說明、狀態與錯誤都用一般人看得懂的話，並說出下一步要做什麼；不能出現空白、一直轉圈或只有英文錯誤碼。技術細節放在「回報問題」的內容裡。
+- 驗證：`npm run e2e`（無頭瀏覽器從主選單走每個模式、每種故障注入、掃描畫面上的開發用語，`e2e/plain-words.e2e.ts` 的 `JARGON`）；擴充套件 `node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs --play` 打到分出勝負。大改動交付前，由沒參與開發的代理以一般玩家身分照遊戲內說明走一遍。
+- 交給使用者驗收時，每個模式一張步驟清單，每一步都是點按或對 Claude 說一句話。
+
 ## 工作流程
 
 - 依 `docs/milestones.md` 進行。使用者說「執行 Mx」時：做到該里程碑的完成條件全部通過、開 PR、回報結果與偏差。
@@ -29,7 +38,7 @@
 - **每個版本都要在 `docs/version-history.md` 新增一筆**：為什麼改、解決什麼、重要決策。README 的功能列表要與實際一致。
 - **和使用者討論出新的玩法方向或決定時，更新 `docs/vision.md`**（標記 ✅ 已決定／💭 構想中／❓ 待討論，並在「討論紀錄」加一行）。使用者的例子是方向示意，記錄時不要擴寫成硬性規格。
 - 遇到會影響玩法或架構的設計決策，停下來問使用者，不要自己猜。使用者給的例子是方向示意，不是硬性規格，不要把它展開成一堆設定或列舉。
-- 提交前執行 `npm run check`（typecheck + test + build）。
+- 提交前執行 `npm run check`（typecheck + test + build）；動到畫面或流程時加跑 `npm run e2e`（無頭瀏覽器走查，CI 也會跑）。
 - **平衡調查（`npm run balance`）和地圖／對稱性的深入檢查不要每一輪都做**：只有評估會有巨大影響或風險，或使用者主動要求時才做。原則是別讓問題放大到之後規劃正式遊戲內容時難以修正；一般改動只要 `npm run check` 通過即可。
 
 ## 指令
@@ -53,5 +62,6 @@
 
 ## 試玩版 artifact
 
-- 每個需要使用者試玩驗收的版本，執行 `npm run build:single`，把 `dist-single/index.html` 重新發布到同一個 artifact（slug `a96dd45d-9951-4784-aa88-94ae5dd1e5b2`），不要另開新的。
+- 每個需要使用者試玩驗收的版本，執行 `npm run build:single`，把 `dist-single/index.html` 重新發布到同一個 artifact（slug `a96dd45d-9951-4784-aa88-94ae5dd1e5b2`，網址寫在 `src/client/screen.ts` 的 `GAME_PAGE_URL`），不要另開新的。它宣告的能力：`sample`、`downloads`、`ui: { claims: "all" }`（拿掉平台浮在頁面上的分享列，主選單用 `<claude-share>` 補回分享）。
+- 一般玩家下載的擴充套件來自 GitHub release（`.github/workflows/release.yml`，push 到 main 時發布；遊戲連到 `releases/latest/download/proxy-war.mcpb`）。倉庫要公開，沒有權限的人才下載得到。
 - artifact 中網址參數無效，地圖種子請看遊戲內資訊欄。

@@ -47,3 +47,28 @@ describe('在 Claude 對話裡指揮', () => {
     await server.close();
   });
 });
+
+describe('the extension stops (Claude Desktop closed)', () => {
+  it('the page says this game is over and how to start again, instead of stale advice', async () => {
+    const server = await serve({ port: 0, host: '127.0.0.1', kind: 'extension', clientHtml: readFileSync('dist-single/index.html', 'utf8'), seats: [{ kind: 'human' }, { kind: 'agent' }] });
+    const b = await launch();
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    await page.goto(`http://127.0.0.1:${server.port}/`);
+    const agent = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+    await new Promise((ok) => agent.on('open', ok));
+    agent.send(JSON.stringify({ t: 'hello', role: 'agent', name: 'claude' }));
+    await page.waitForFunction(() => /紅軍\s*Claude・指揮中/.test(document.querySelector('#topbar')?.textContent ?? ''), null, { timeout: 15_000 });
+    agent.terminate();
+    await server.close();
+    await page.waitForSelector('#overlay.show [data-action=closeOverlay]', { timeout: 15_000 });
+    const text = (await page.textContent('#overlay .card')) ?? '';
+    expect(text).toContain('這一局已經停止');
+    expect(text).toContain('我們來打一局 proxy-war');
+    expect(text).not.toMatch(/主機|單機|房間/);
+    await page.click('#overlay [data-action=closeOverlay]');
+    expect(await page.textContent('#topbar')).not.toContain('正在想');
+    expect((await page.textContent('#sidebanner')) ?? '').not.toContain('繼續');
+    await ctx.close();
+  });
+});

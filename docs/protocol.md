@@ -11,7 +11,7 @@
 - `GET /api/info` → `{ server, build, rooms: [房間摘要…], maxRooms, mainRoom, styles, addresses }`。`addresses` 是主機在區網的 `位址:埠`，邀請朋友用。有命令列房間時另外帶 `seats, started, waitingFor, debug`（舊版客戶端讀這些）。
 - `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content? }` → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
 - `GET /api/rooms/<房號>` → 房間摘要，或 404。
-- 房間摘要：`{ code, name, seats: [{ kind, style?, taken }], started, over, winner, tick, seed, map, content, window, spectators, debug }`。
+- 房間摘要：`{ code, name, seats: [{ kind, style?, taken }], started, over, winner, tick, seed, map, content, window, spectators, debug }`。`/api/info` 另有 `kind`：`extension`（Claude 桌面版擴充套件開的）、`host`（主機程式）、`cli`（命令列）。
 - 沒有人連著的房間 10 分鐘後移除（已結束的 2 分鐘）。
 - **兩位以上人類玩家的房間**：任何人都不能暫停、改速度、重新開始或開全圖（`control` 回 `NOT_ALLOWED`）。只有一位人類（對 bot 或 AI）時照舊。命令列用 `--debug` 開的房間例外。
 
@@ -85,6 +85,7 @@
 { "t": "over", "winner": 0, "tick": 5321 }
 { "t": "replay", "data": { ...重播檔（含 notes）... } }  // 回應 control:export
 { "t": "notes", "entries": [ { "tick", "pid", "role", "detachment", "kind": "order"|"report", "text", "order" } ] }  // 給 human：己方新的思考紀錄
+{ "t": "seats", "seats": [ { "kind", "style"?, "connected", "name"?, "idleMs"?, "deciding"? } ] }  // 給 human／觀戰者：每個座位有沒有人、AI 多久沒傳訊息（毫秒）、決策窗口是否在等它；有變化時與每秒各送一次（v0.26）
 { "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED" | "NO_DETACHMENT" | "DETACHMENT_TAKEN" | "AGENT_LIMIT", "detail": "..." }
 ```
 
