@@ -68,6 +68,6 @@ export function seatStatus(s: SeatState, opts: { mine: boolean; sinceMs: number;
     return { who, state: '正在想（遊戲暫停中）', level: 'busy' };
   }
   if (idle >= IDLE_WARN_MS)
-    return { who, state: `${Math.floor(idle / 60_000) || 1} 分鐘沒有動作`, action: `${who} 可能停下來了：到 Claude 對話裡說「繼續」。`, level: 'warn' };
+    return { who, state: `超過 ${Math.floor(idle / 60_000) || 1} 分鐘沒有動作`, action: `${who} 可能停下來了：到 Claude 對話裡說「繼續」。`, level: 'warn' };
   return { who, state: '指揮中', level: 'ok' };
 }

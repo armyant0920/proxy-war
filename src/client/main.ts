@@ -99,6 +99,7 @@ document.getElementById('app')!.innerHTML = `
     <canvas id="minimap" width="220" height="151"></canvas>
     <div id="info"></div>
     <div id="commands"></div>
+    <div id="morecue" hidden>▼ 往下捲還有按鈕</div>
   </div>
   <div id="mainmenu" hidden></div>
   <div id="overlay"><div class="card"></div></div>`;
@@ -113,6 +114,12 @@ const statsEl = $('stats');
 const controlsEl = $('controls');
 const info = $('info');
 const commands = $('commands');
+const moreCue = $('morecue');
+commands.addEventListener('scroll', () => {
+  const more = commands.scrollHeight - commands.scrollTop - commands.clientHeight > 4;
+  commands.classList.toggle('more', more);
+  moreCue.hidden = !more;
+});
 const toasts = $('toasts');
 const overlay = $('overlay');
 const overlayCard = overlay.querySelector('.card') as HTMLElement;
@@ -344,7 +351,7 @@ class App {
     mmPanel.hidden = false;
     this.menuPanel = kind;
     if (kind === 'desktop') {
-      mmPanel.innerHTML = desktopHtml({ extensionUrl: EXTENSION_URL, desktopUrl: DESKTOP_APP_URL, version: BUILD, servedByExtension: this.serverInfo?.kind === 'extension', update: this.update });
+      mmPanel.innerHTML = desktopHtml({ extensionUrl: EXTENSION_URL, desktopUrl: DESKTOP_APP_URL, version: BUILD, servedByExtension: this.serverInfo?.kind === 'extension', update: this.update, inClaude: this.hasClaudeApp === true });
       return;
     }
     if (kind === 'settings') {
@@ -453,7 +460,7 @@ class App {
 
   renderGameMenu(): void {
     const local = !this.remote && !this.playback;
-    const leave = this.online ? '離開房間' : this.llm ? '結束對戰' : this.coop?.ownRoom ? '收回 AI 分隊，結束這一局' : this.playback ? '離開重播' : '結束這一局';
+    const leave = this.online ? (this.serverInfo?.kind === 'extension' ? '結束這一局' : '離開房間') : this.llm ? '結束對戰' : this.coop?.ownRoom ? '收回 AI 分隊，結束這一局' : this.playback ? '離開重播' : '結束這一局';
     overlayCard.dataset.kind = 'gamemenu';
     overlayCard.innerHTML = gameMenuHtml({
       local,
@@ -715,8 +722,6 @@ class App {
     // Watching AIs play: the whole map by default (marked on screen; one button back to blue's view).
     this.pendingReveal = vs !== 'human';
     for (const c of commanders) void c.run();
-    // Playing against Claude, its plans stay folded away unless the player opens them.
-    llmPanel.classList.toggle('folded', vs === 'human');
     this.renderLlmPanel();
   }
 
@@ -772,7 +777,7 @@ class App {
     const l = this.llm;
     if (l)
       for (const c of l.commanders)
-        sections.push({ key: `seat:${c.seat}`, title: `${PLAYER_NAMES[c.seat]} ${c.subscription ? 'Claude' : 'AI'}`, color: playerColor(c.seat), subtitle: c.subscription ? c.model.replace(/^Claude/, '') : c.model, commander: c, canTell: true, canRecall: false, note: l.vs === 'human' ? '對手的想法' : undefined });
+        sections.push({ key: `seat:${c.seat}`, title: `${PLAYER_NAMES[c.seat]} ${c.subscription ? 'Claude' : 'AI'}`, color: playerColor(c.seat), subtitle: c.subscription ? c.model.replace(/^Claude/, '') : c.model, commander: c, canTell: l.vs !== 'human', canRecall: false, hideLog: l.vs === 'human', note: l.vs === 'human' ? '你的對手：它的計畫不會顯示' : undefined });
     for (const d of this.coop?.delegates ?? []) {
       const det = this.obs.detachments.find((x) => x.id === d.detId);
       sections.push({
@@ -1812,7 +1817,7 @@ class App {
       <p>按「複製」，貼給 Claude（或任何 AI），再用一兩句話說你遇到什麼狀況，它就能判斷原因、告訴你怎麼做。</p>
       <textarea id="reportOut" readonly rows="8" style="width:100%">${escapeHtml(text)}</textarea>
       <p><button data-action="copyReport" class="mm-go">複製</button> <button data-action="saveReport">存成檔案</button> <button data-action="closeOverlay">關閉</button></p>
-      <p class="dim">內容是這一局的狀態與紀錄，不含你的帳號或個人資料。</p>`;
+      <p class="dim">${this.inMenu ? '內容是遊戲的版本與最近的訊息' : '內容是這一局的狀態與紀錄'}，不含你的帳號或個人資料。</p>`;
     overlay.classList.add('show');
     this.helpShown = true;
   }
@@ -1946,7 +1951,7 @@ class App {
       )
       .join('');
     const scope = this.remote ? '只顯示你這一方' : this.playback || this.spectate || this.revealAll ? '顯示雙方' : '只顯示你這一方（觀戰或全圖時顯示雙方）';
-    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。這裡會顯示你交給 AI 的分隊下令的原因；觀戰或看全圖時，也會顯示電腦對手的。</div>'}`;
+    notesEl.innerHTML = `<div class="head">思考紀錄 <span class="dim">${scope}・共 ${list.length} 則</span></div>${rows || '<div class="dim">還沒有紀錄。你這一方的 AI 分隊下令時寫的理由，會出現在這裡。</div>'}`;
   }
 
   onlineLabel(): string {
@@ -2126,6 +2131,7 @@ class App {
     if (commands.classList.contains('more') !== more) {
       commands.classList.toggle('more', more);
       commands.title = more ? '往下捲還有更多按鈕' : '';
+      moreCue.hidden = !more;
     }
     this.updateNotesPanel();
     if (this.pendingReveal && this.remote?.welcomeSeen()) {

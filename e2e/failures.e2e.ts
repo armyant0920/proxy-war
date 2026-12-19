@@ -53,7 +53,7 @@ describe('AI match failures', () => {
       await page.evaluate(() => ((window as unknown as { __fake: { mode: string } }).__fake.mode = 'play'));
       await page.click('#sidebanner [data-action=aiRetry]');
       await page.waitForFunction(() => !document.querySelector('#sidebanner .sb'), null, { timeout: 30_000 });
-      await page.waitForFunction(() => document.querySelector('#llmpanel')?.textContent?.includes('往中央推進'), null, { timeout: 30_000 });
+      await page.waitForFunction(() => /紅軍\s*Claude・(等下一輪|正在)/.test(document.querySelector('#topbar')?.textContent ?? ''), null, { timeout: 30_000 });
       await page.context().close();
     });
 

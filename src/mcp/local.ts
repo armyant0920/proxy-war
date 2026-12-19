@@ -99,6 +99,8 @@ export function localGameConnector(o: LocalGameOptions): Connector {
     target ??= findOrStartGame(o);
     target.then(
       ({ url }) => {
+        // Name the address actually used (the usual port may have been taken).
+        c.label = url.replace(/^ws:\/\/127\.0\.0\.1/, 'localhost').replace(/\/ws.*$/, '');
         if (closed) return;
         inner = wsConnector(url, o.WebSocket as never)(ev);
         for (const m of queue.splice(0)) inner.send(m);
