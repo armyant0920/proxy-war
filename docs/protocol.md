@@ -68,7 +68,9 @@
 
 英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0 | 1, "x"?, "y"?, "targetId"? }`（拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
 
-指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`capture`、`guard`（v0.22：`pointId` 或 `x`、`y`，駐守一個地點）、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
+技能積木與障礙物（v0.31 起，目前只在英雄測試區的內容裡出現，見 `docs/skills.md`）：`{ "type": "steer", "unitIds": [...], "dx": 1, "dy": 0 }` 直接操控（朝一個方向一直走，長度不限、會換成單位向量；`(0,0)` 停下；牆邊會沿牆滑、不尋路，只打射程內的敵人、不追）。`useSkill` 的 `slot` 可以是英雄的任何技能格；effects 技能的 `target` 多了 `direction`（`x`、`y` 是瞄準點）；`point` 技能的點太遠會拉回施放距離內而不是拒絕。新的拒絕：`STUNNED`（英雄被暈眩）、`BUSY`（正在蓄力或被擊飛）。觀察多了 `props`（障礙物：位置、大小、耐久，永遠看得到）、`missiles`（看得到的飛行中技能子彈）、`pending`（看得到的即將發生的效果：`lob` 拋物中、`area` 延遲範圍的形狀、`cast` 蓄力中，都有 `inTicks`）；單位多了 `pushed`（被擊飛或衝刺中）、`casting`（蓄力剩幾 tick），`buffs` 裡的 `status:<id>` 是狀態（暈眩、緩速…）；事件多了 `fx`（`cast` 施放、`area` 範圍生效、`impact` 子彈命中）與 `skill`、`shape`、`r`、`angle`、`width`。
+
+指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`steer`（v0.31）、`capture`、`guard`（v0.22：`pointId` 或 `x`、`y`，駐守一個地點）、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
 
 ## 伺服器 → 客戶端
 

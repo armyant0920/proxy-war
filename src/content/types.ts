@@ -58,8 +58,58 @@ export interface BuildingDef {
  *            target point (`friendlyFire` 1: ours too); buildings take `buildingMult`.
  *  - dash:   charge an enemy unit at `speedMult` x speed; `damage` on contact.
  */
-export type SkillKind = 'buff' | 'strike' | 'dash';
-export type SkillTarget = 'self' | 'point' | 'unit';
+export type SkillKind = 'buff' | 'strike' | 'dash' | 'effects';
+/** direction: aimed from the caster toward a point (the point only gives the direction). */
+export type SkillTarget = 'self' | 'point' | 'unit' | 'direction';
+
+/**
+ * A number in an effect: a plain number, or "$key" for the skill's `p.key`
+ * (so talents that change the skill's numbers change the effect too).
+ */
+export type EffNum = number | string;
+
+/**
+ * Building blocks of "effects" skills (docs/skills.md). Times in seconds and
+ * speeds in tiles per second, in the source and once compiled alike (they are
+ * turned into ticks when cast). The effects run in list order.
+ */
+export type Effect =
+  /** Flies along the aim and stops at the first enemy, building or obstacle it meets (or flies through units: pierce). */
+  | { do: 'projectile'; speed: EffNum; range?: EffNum; width?: EffNum; pierce?: boolean; onHit: Effect[]; onEnd?: Effect[] }
+  /** Thrown over everything to the target point (clamped to the skill's range); lands after distance / speed. */
+  | { do: 'lob'; speed: EffNum; onLand: Effect[] }
+  /**
+   * Everything of the chosen side in a shape: circle (radius), cone (radius = length, angle in degrees),
+   * line (radius = length, width). at: the caster (default) or the point the effect happens at.
+   * blocked: a rock or obstacle between the origin and the target shields it.
+   */
+  | {
+      do: 'area'; shape: 'circle' | 'cone' | 'line'; radius: EffNum; angle?: EffNum; width?: EffNum;
+      at?: 'caster' | 'here'; delay?: EffNum; who?: 'enemies' | 'allies' | 'all'; blocked?: boolean;
+      /** Multiplier for buildings and obstacles in the area (default 1; 0 leaves them alone). */
+      structures?: EffNum; onHit: Effect[];
+    }
+  | { do: 'damage'; amount: EffNum }
+  | { do: 'heal'; amount: EffNum }
+  /** Pushes the target away from where the effect came from, over `time` seconds; walls stop it. */
+  | { do: 'knockback'; distance: EffNum; time?: EffNum }
+  /** One of `statuses` for `duration` seconds (a new one refreshes the old). */
+  | { do: 'status'; id: string; duration: EffNum }
+  /** The caster moves along the aim; walls stop it. */
+  | { do: 'dash'; distance: EffNum; speed: EffNum; onEnd?: Effect[] };
+
+/** A state a unit can be put in (stun, slow...): modifiers while it lasts. */
+export interface StatusDef {
+  name: string;
+  text: string;
+  /** Cannot move, attack or cast. */
+  stun?: boolean;
+  /** Cannot move (can still attack). */
+  root?: boolean;
+  speedMult?: number;
+  damageMult?: number;
+  damageTakenMult?: number;
+}
 export interface SkillParams {
   radius?: number;
   duration?: number; // ticks (seconds in the source)
@@ -73,6 +123,11 @@ export interface SkillParams {
   damage?: number;
   friendlyFire?: number;
   buildingMult?: number;
+  /** Statuses (and skill buffs carrying them): cannot act / cannot move. */
+  stun?: number;
+  root?: number;
+  /** Any other number an "effects" skill names ($key). */
+  [key: string]: number | undefined;
 }
 export interface SkillDef {
   name: string;
@@ -85,6 +140,10 @@ export interface SkillDef {
   /** Hero level that unlocks it. */
   unlock: number;
   p: SkillParams;
+  /** kind "effects": what happens, in order. */
+  effects?: Effect[];
+  /** kind "effects": seconds of wind-up before it goes off (the caster stands still). */
+  windup?: number;
 }
 
 /** A talent adds to or multiplies numbers of the hero ('hero') or of one of its skills (skill id). */
@@ -151,6 +210,9 @@ export interface Content {
   talents: Record<string, TalentDef>;
   heroes: Record<HeroId, HeroDef>;
   heroRules: HeroRules;
+  statuses: Record<string, StatusDef>;
+  /** Destructible obstacles a map can place. */
+  props: Record<string, PropDef>;
   /** Hero ids in pick order (the first is the default). */
   heroIds: HeroId[];
   /** The building type that is a side's HQ (main: true). */
@@ -180,4 +242,14 @@ export interface ContentSource {
   talents: Record<string, TalentDef>;
   heroes: Record<string, HeroDef>;
   heroRules: HeroRules;
+  statuses?: Record<string, StatusDef>;
+  props?: Record<string, PropDef>;
+}
+
+/** A destructible obstacle (rock pile, cover): blocks movement and shots until destroyed. */
+export interface PropDef {
+  name: string;
+  w: number;
+  h: number;
+  hp: number;
 }

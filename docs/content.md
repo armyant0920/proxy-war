@@ -22,7 +22,9 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `startUnits` | 開局送的單位 |
 | `units` | 單位：血量、傷害、射程、攻擊間隔、速度、視野、碰撞半徑、價格、生產時間、人口；可選 `vsBuildings`（對建築倍率）、`fromTowers`（受塔傷害倍率）、`hero`（英雄的身體） |
 | `buildings` | 建築：尺寸（整數格）、血量、視野、價格、建造時間、`produces`、`buildable`；恰好一棟 `main: true`（主堡）；可選 `attack`（防禦塔）、`heal`（治療型建築，`calm`＝多久沒受傷才開始治療；預設內容沒有） |
-| `skills` | 技能：`kind`、`target`、施放距離、冷卻、幾級解鎖、數值 `p` |
+| `skills` | 技能：`kind`、`target`、施放距離、冷卻、幾級解鎖、數值 `p`；`kind: "effects"` 的技能用效果積木組成（`effects`、選填 `windup`），見 `docs/skills.md` |
+| `statuses` | 選填（v0.31）：狀態，例如暈眩、緩速；effects 技能用 `status` 積木給 |
+| `props` | 選填（v0.31）：障礙物，例如石堆、掩體；擋路也擋技能子彈，打得壞 |
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
 | `heroes` | 英雄：技能（依欄位順序）、各等級的二選一天賦；key 必須是一個 `hero: true` 的單位 |
 | `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |

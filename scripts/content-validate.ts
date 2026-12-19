@@ -25,4 +25,16 @@ for (const f of files.length ? files : ['content/default.json']) {
     console.log((e as Error).message);
   }
 }
+// The hero test area's content is laid over the default pack (content/hero-lab.json).
+if (!files.length) {
+  const { LAB_SOURCE } = await import('../src/content/lab');
+  const errors = validateContent(LAB_SOURCE);
+  if (errors.length) {
+    bad++;
+    console.log(formatErrors('content/hero-lab.json (over default.json)', errors));
+  } else {
+    const c = compileContent(LAB_SOURCE);
+    console.log(`content/hero-lab.json over default.json: OK  — ${Object.keys(c.statuses).length} statuses, ${Object.keys(c.props).length} obstacles, ${Object.keys(c.heroes).length} heroes, ${Object.keys(c.skills).length} skills`);
+  }
+}
 process.exit(bad ? 1 : 0);

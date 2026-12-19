@@ -181,6 +181,26 @@
         "$ref": "#/definitions/hero"
       }
     },
+    "statuses": {
+      "type": "object",
+      "description": "狀態（選填）：暈眩、緩速…，effects 技能用 status 積木給",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/status"
+      }
+    },
+    "props": {
+      "type": "object",
+      "description": "障礙物（選填）：擋路也擋技能子彈，打得壞",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/prop"
+      }
+    },
     "heroRules": {
       "type": "object",
       "required": [
@@ -528,17 +548,19 @@
           "enum": [
             "buff",
             "strike",
-            "dash"
+            "dash",
+            "effects"
           ],
-          "description": "buff 範圍增益、strike 延遲範圍打擊、dash 衝向單位"
+          "description": "buff 範圍增益、strike 延遲範圍打擊、dash 衝向單位、effects 用效果積木組成（docs/skills.md）"
         },
         "target": {
           "enum": [
             "self",
             "point",
-            "unit"
+            "unit",
+            "direction"
           ],
-          "description": "strike 必須 point，dash 必須 unit"
+          "description": "strike 必須 point，dash 必須 unit；direction 只給 effects 技能（朝一個方向）"
         },
         "range": {
           "type": "number",
@@ -564,6 +586,37 @@
             "type": "number"
           },
           "description": "技能數值。buff: radius, duration, damageMult, speedMult, damageTakenMult, regen；strike: delay, radius, damage, friendlyFire, buildingMult；dash: speedMult, damage。duration/delay 用秒"
+        },
+        "windup": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "effects 技能：蓄力秒數，期間不能動，被暈眩就取消"
+        },
+        "effects": {
+          "type": "array",
+          "description": "effects 技能的效果積木（docs/skills.md）。數字可寫 \"$鍵\" 引用 p",
+          "items": {
+            "type": "object",
+            "required": [
+              "do"
+            ],
+            "properties": {
+              "do": {
+                "enum": [
+                  "projectile",
+                  "lob",
+                  "area",
+                  "damage",
+                  "heal",
+                  "knockback",
+                  "status",
+                  "dash"
+                ],
+                "description": "積木種類"
+              }
+            }
+          }
         }
       }
     },
@@ -649,6 +702,84 @@
           },
           "additionalProperties": false,
           "description": "等級 → 兩個天賦二選一"
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": [
+        "name",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "名稱"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "一句話說明（給 AI 看，英文）"
+        },
+        "stun": {
+          "type": "boolean",
+          "description": "暈眩：不能移動、攻擊、施放"
+        },
+        "root": {
+          "type": "boolean",
+          "description": "定身：不能移動，還能攻擊"
+        },
+        "speedMult": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "移動速度倍率"
+        },
+        "damageMult": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "造成傷害倍率"
+        },
+        "damageTakenMult": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "受到傷害倍率"
+        }
+      }
+    },
+    "prop": {
+      "type": "object",
+      "required": [
+        "name",
+        "w",
+        "h",
+        "hp"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "名稱"
+        },
+        "w": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "寬（格）"
+        },
+        "h": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "高（格）"
+        },
+        "hp": {
+          "type": "number",
+          "minimum": 1,
+          "description": "耐久"
         }
       }
     }

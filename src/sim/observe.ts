@@ -22,8 +22,56 @@ export interface ObsUnit {
   detachment?: EntityId | null;
   /** Heroes: level (seen by anyone who sees the hero). */
   heroLevel?: number;
-  /** Skill effects on it right now (skill ids). */
+  /** Skill effects on it right now (skill ids, or "status:<id>" for statuses such as status:stun). */
   buffs?: string[];
+  /** Being knocked back or dashing (moves on its own). */
+  pushed?: boolean;
+  /** Winding up a skill: ticks left. */
+  casting?: number;
+}
+
+/** A destructible obstacle (always visible: it is part of the map). */
+export interface ObsProp {
+  id: EntityId;
+  type: string;
+  tx: number;
+  ty: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+}
+
+/** A skill shot in flight. */
+export interface ObsMissile {
+  id: EntityId;
+  owner: PlayerId;
+  skill: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+/** Something about to happen: a grenade in the air, a blast about to go off, a skill wind-up. */
+export interface ObsPending {
+  id: EntityId;
+  kind: 'lob' | 'area' | 'cast';
+  owner: PlayerId;
+  skill: string;
+  /** Where it will happen (for a cast: the caster's spot when it started). */
+  x: number;
+  y: number;
+  /** Aim (unit vector). */
+  dx: number;
+  dy: number;
+  inTicks: number;
+  totalTicks: number;
+  /** A lob's start. */
+  fromX?: number;
+  fromY?: number;
+  /** An area's shape (show it as a warning). */
+  shape?: { shape: 'circle' | 'cone' | 'line'; radius: number; angle?: number; width?: number };
 }
 
 /** Your own hero (never the enemy's progress). */
@@ -125,6 +173,9 @@ export interface Observation {
   /** Heroes you can still pick from, and until which tick (then the first is given to you). Empty once picked. */
   heroPick: { options: HeroId[]; until: number } | null;
   strikes: ObsStrike[];
+  props: ObsProp[];
+  missiles: ObsMissile[];
+  pending: ObsPending[];
 }
 
 /**
@@ -140,6 +191,8 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u) };
     if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
+    if (u.push) o.pushed = true;
+    if (u.busyUntil > state.tick) o.casting = u.busyUntil - state.tick;
     if (u.owner === pid) {
       o.order = { ...u.order };
       o.targetId = u.targetId;
@@ -220,6 +273,18 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     strikes: state.strikes
       .filter((s) => s.owner === pid || pointVisibleTo(state, s.x, s.y, pid))
       .map((s) => ({ x: s.x, y: s.y, radius: s.radius, landsIn: s.at - state.tick, owner: s.owner, friendlyFire: s.friendlyFire })),
+    props: state.props.map((p) => ({ id: p.id, type: p.type, tx: p.tx, ty: p.ty, w: p.w, h: p.h, hp: p.hp, maxHp: p.maxHp })),
+    missiles: state.missiles
+      .filter((m) => m.owner === pid || pointVisibleTo(state, m.x, m.y, pid))
+      .map((m) => ({ id: m.id, owner: m.owner, skill: m.skill, x: m.x, y: m.y, dx: m.dx, dy: m.dy })),
+    pending: state.pending
+      .filter((p) => p.kind !== 'then' && (p.owner === pid || pointVisibleTo(state, p.x, p.y, pid) || (p.fromX !== undefined && pointVisibleTo(state, p.fromX, p.fromY!, pid))))
+      .map((p) => ({
+        id: p.id, kind: p.kind as 'lob' | 'area' | 'cast', owner: p.owner, skill: p.skill, x: p.x, y: p.y, dx: p.dx, dy: p.dy,
+        inTicks: p.at - state.tick, totalTicks: p.at - p.born,
+        ...(p.fromX !== undefined ? { fromX: p.fromX, fromY: p.fromY } : {}),
+        ...(p.shape ? { shape: { ...p.shape } } : {}),
+      })),
   };
 }
 

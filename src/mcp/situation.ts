@@ -70,6 +70,7 @@ function orderSummary(units: ObsUnit[], obs: Observation): string {
     else if (o.type === 'attack') k = `attacking #${o.targetId}`;
     else if (o.type === 'guard') k = `guarding ${xy(o.x, o.y)}`;
     else if (o.type === 'retreat') k = 'falling back to heal';
+    else if (o.type === 'steer') k = o.dx || o.dy ? 'walking (steered)' : 'standing (steered)';
     else k = `${o.type === 'move' ? 'moving' : 'attack-moving'}→${xy(o.x, o.y)}`;
     m.set(k, (m.get(k) ?? 0) + 1);
   }
@@ -321,7 +322,7 @@ function heroRules(C: Content): string {
     const skills = h.skills
       .map((s, i) => {
         const k = SKILLS[s]!;
-        return `    skill ${i + 1} ${s} (${k.target}${k.range ? `, range ${k.range}` : ''}, cooldown ${k.cooldown / TICK_RATE}s${k.unlock > 1 ? `, from level ${k.unlock}` : ''}): ${k.text} — ${Object.entries(k.p).map(([a, v]) => `${a} ${a === 'duration' || a === 'delay' ? `${v / TICK_RATE}s` : v}`).join(', ')}`;
+        return `    skill ${i + 1} ${s} (${k.target}${k.range ? `, range ${k.range}` : ''}, cooldown ${k.cooldown / TICK_RATE}s${k.unlock > 1 ? `, from level ${k.unlock}` : ''}): ${k.text} — ${Object.entries(k.p).map(([a, v]) => `${a} ${a === 'duration' || a === 'delay' ? `${(v ?? 0) / TICK_RATE}s` : v}`).join(', ')}`;
       })
       .join('\n');
     const talents = Object.entries(h.talents)

@@ -13,6 +13,7 @@ import {
 } from '../sim/index';
 import { Camera, playerColor, SELECT_COLOR } from './view';
 import type { ArtSkin } from '../art/bake';
+import { SkillFx } from './skill-fx';
 
 // Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
 // game state, only observations. A unit's body is drawn exactly at its
@@ -160,6 +161,12 @@ export class Renderer {
   frameMs = 0;
   /** Art test: units and buildings drawn from baked model sprites instead of shapes. */
   skin: ArtSkin | null = null;
+  /** Effects skills: obstacles, shots, grenades, warnings, flashes, statuses. */
+  readonly fx = new SkillFx();
+  /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
+  bodies: ((u: ObsUnit) => boolean) | null = null;
+  /** Drawn over the ground and units, under effects and marks (the live 3D bodies). */
+  midLayer: ((ctx: CanvasRenderingContext2D, r: RenderInput) => void) | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly camera: Camera) {
     this.ctx = canvas.getContext('2d')!;
@@ -187,11 +194,20 @@ export class Renderer {
     this.effects = [];
     this.face.clear(); this.fired.clear(); this.hit.clear(); this.healedAt.clear(); this.dashLabelAt.clear();
     this.decals = [];
+    this.fx.reset();
   }
 
   /** Call once per new observation: shots, hits, deaths seen this tick. */
   addShots(events: ShotEvent[], obs: Observation, now: number, prev: Observation | null = null): void {
     for (const e of events) {
+      if (this.fx.add(e, obs, now, this.effects.length)) {
+        if (e.fx === 'area' && e.shape === 'circle') {
+          for (let i = 0; i < 10; i++) this.debris(e.x1, e.y1, now, 2, i);
+          this.decals.push({ x: e.x1, y: e.y1, r: (e.r ?? 1) * 0.8 });
+        }
+        if (e.fx === 'cast') this.fired.set(e.shooterId, { at: now, x: e.x2, y: e.y2 });
+        continue;
+      }
       if (e.blast) {
         this.effects.push({ kind: 'blast', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 700, r: e.blast });
         this.effects.push({ kind: 'shock', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 450, r: e.blast * 1.8 });
@@ -205,6 +221,7 @@ export class Renderer {
       this.hit.set(e.targetId, now);
     }
     if (prev) {
+      this.fx.diffProps(prev, obs, now);
       this.deaths(prev, obs, now);
       this.skillCues(prev, obs, now);
       // Healing is not an event; show it where a unit's hp went up.
@@ -476,6 +493,7 @@ export class Renderer {
     }
 
     this.drawPoints(r, now);
+    this.fx.drawGround(ctx, cam, obs, now);
 
     if (r.ghost) {
       ctx.save();
@@ -540,7 +558,14 @@ export class Renderer {
       ctx.restore();
     }
 
+    if (this.midLayer) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.midLayer(ctx, r);
+      ctx.restore();
+    }
     this.drawEffects(r, now);
+    this.fx.drawOver(ctx, cam, obs, r.prev, r.alpha, now);
 
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
@@ -747,7 +772,7 @@ export class Renderer {
       ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(s.x, s.y, rad + 5, 0, Math.PI * 2); ctx.stroke();
     }
-    if (u.buffs?.length) {
+    if ((u.buffs ?? []).some((b) => Object.hasOwn(r.obs.content.skills, b))) {
       const pulse = 0.5 + 0.5 * Math.sin(now / 110 + u.id);
       ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.5 + 0.4 * pulse; ctx.lineWidth = Math.max(1.5, z * 0.09);
       ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.8, 0, Math.PI * 2); ctx.stroke();
@@ -943,10 +968,12 @@ export class Renderer {
       ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(s.x, s.y + rad * 0.15, rad + 4, (rad + 4) * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    if (u.buffs?.length) {
+    // Skill buffs only (statuses such as status:stun have their own marks, skill-fx.ts).
+    const skillBuffs = (u.buffs ?? []).filter((b) => Object.hasOwn(r.obs.content.skills, b));
+    if (skillBuffs.length) {
       // Damage taken down: a pale shield bubble. Anything else (hits harder, moves faster): a gold glow.
-      const shield = u.buffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) < 1);
-      const boost = u.buffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) >= 1);
+      const shield = skillBuffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) < 1);
+      const boost = skillBuffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) >= 1);
       const pulse = 0.5 + 0.5 * Math.sin(now / 110 + u.id);
       if (boost) {
         const g = ctx.createRadialGradient(s.x, s.y, rad * 0.4, s.x, s.y, rad * 2.1);
@@ -966,6 +993,10 @@ export class Renderer {
       ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(1.5, z * 0.07);
       const a0 = now / 700;
       ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.4, a0, a0 + Math.PI * 1.5); ctx.stroke();
+    }
+    if (this.bodies?.(u)) {
+      ctx.restore();
+      return;
     }
     const bob = moving ? Math.sin(now / 70 + u.id) * 0.05 : 0;
     ctx.translate(s.x, s.y - bob * z * 0.3);

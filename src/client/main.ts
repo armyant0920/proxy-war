@@ -223,6 +223,7 @@ class App {
   /** The test bar on the battlefield is showing. */
   artOn = false;
   private charEditor: CharEditor | null = null;
+  private heroLab: import('./hero-lab').HeroLab | null = null;
   private artJob = 0;
   private pausedBeforeEditor = false;
 
@@ -348,6 +349,17 @@ class App {
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
     this.charEditor.open(this.artChoice.sides[0]);
+  }
+
+  /** 更多 → 測試中 → 英雄測試區. */
+  async openHeroLab(): Promise<void> {
+    if (!this.heroLab) {
+      const { HeroLab } = await import('./hero-lab');
+      this.heroLab = new HeroLab(() => { this.paused = this.pausedBeforeEditor; }, (msg) => this.toast(msg));
+    }
+    this.pausedBeforeEditor = this.paused;
+    this.paused = true;
+    this.heroLab.open();
   }
 
   openEditor(): void {
@@ -2473,6 +2485,9 @@ class App {
         return;
       case 'mmCharEditor':
         void this.openCharEditor();
+        return;
+      case 'mmHeroLab':
+        void this.openHeroLab();
         return;
       case 'artStart':
         void this.startArtTest();
