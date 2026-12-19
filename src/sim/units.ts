@@ -58,12 +58,12 @@ function posOf(e: Unit | Building): Vec {
  * fire, built in for every side — then the nearest. Ties by id. `post`: only
  * enemies within that circle (a guard's area).
  */
-function acquire(state: GameState, u: Unit, radius: number, range: number, post?: { x: number; y: number; r: number }): Unit | Building | undefined {
+function acquire(state: GameState, u: Unit, radius: number, range: number, post?: { x: number; y: number; r: number }, ahead?: (p: Vec) => boolean): Unit | Building | undefined {
   let best: Unit | undefined;
   let bestGroup = 2;
   let bestShare = Infinity;
   let bestD = Infinity;
-  const inPost = (p: Vec) => !post || dist(p.x, p.y, post.x, post.y) <= post.r;
+  const inPost = (p: Vec) => (!post || dist(p.x, p.y, post.x, post.y) <= post.r) && (!ahead || ahead(p));
   for (const e of state.units) {
     if (e.hp <= 0 || e.owner === u.owner) continue;
     const d = edgeDistance(u, e);
@@ -276,9 +276,18 @@ export function updateUnits(state: GameState): void {
       // already in range, never chasing.
       const o = u.order;
       if ((o.dx !== 0 || o.dy !== 0) && !rooted(u)) steerStep(state, u, o.dx, o.dy, st.speed / TICK_RATE);
+      // While walking, only what is ahead (within 70° of the way it walks): a hero running
+      // past an enemy does not keep twisting round to shoot it. Standing still: any direction.
+      const walking = o.dx !== 0 || o.dy !== 0;
+      const ahead = (p: Vec) => {
+        if (!walking) return true;
+        const vx = p.x - u.x, vy = p.y - u.y;
+        const d = Math.sqrt(vx * vx + vy * vy);
+        return d < 1e-6 || vx * o.dx + vy * o.dy >= d * STEER_FIRE_COS;
+      };
       let t = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
-      if (t && (!visibleTo(state, t, u.owner) || edgeDistance(u, t) > st.range)) t = undefined;
-      if (!t) t = acquire(state, u, st.range, st.range);
+      if (t && (!visibleTo(state, t, u.owner) || edgeDistance(u, t) > st.range || !ahead(posOf(t)))) t = undefined;
+      if (!t) t = acquire(state, u, st.range, st.range, undefined, ahead);
       u.targetId = t ? t.id : null;
       if (t && u.cooldown === 0) {
         hits.push({ target: t, damage: 'tx' in t ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
@@ -407,6 +416,9 @@ export function updateUnits(state: GameState): void {
   }
   for (const h of hits) applyDamage(state, h.target, h.damage, h.from);
 }
+
+/** cos 70°: how far to the side a walking, steered unit still shoots. */
+const STEER_FIRE_COS = 0.3420201433256687;
 
 /** One step of direct movement: straight, or sliding along whatever blocks it. */
 function steerStep(state: GameState, u: Unit, dx: number, dy: number, step: number): void {

@@ -291,7 +291,8 @@ export class HeroLab {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointermove', (e) => {
       const r = cv.getBoundingClientRect();
-      this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
+      // Only a mouse (or pen) aims by pointing; a finger on the field is the stick, not an aim.
+      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
       if (this.stick?.id === e.pointerId) { this.stick.x = e.clientX; this.stick.y = e.clientY; }
       if (this.armed?.touch?.id === e.pointerId) { this.armed.touch.x = e.clientX; this.armed.touch.y = e.clientY; }
     });
@@ -302,7 +303,8 @@ export class HeroLab {
     }, { passive: false });
     cv.addEventListener('pointerdown', (e) => {
       const r = cv.getBoundingClientRect();
-      this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
+      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
+      else if (this.mode === 'moba') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: false };
       if (this.helpOpen) { this.helpOpen = false; this.renderHelp(); }
       if (e.pointerType === 'touch') {
         this.touch = true;
@@ -324,7 +326,7 @@ export class HeroLab {
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
-    // Phone skill buttons: press, drag to aim, let go to use; a tap aims at the nearest enemy.
+    // Phone skill buttons: press, drag to aim, let go to use; a tap uses it straight ahead.
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
     hud.addEventListener('pointerdown', (e) => {
       const b = (e.target as HTMLElement).closest('[data-slot]') as HTMLElement | null;
@@ -340,16 +342,16 @@ export class HeroLab {
       b.setPointerCapture(e.pointerId);
       this.armed = { slot, touch: { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY } };
     });
-    hud.addEventListener('pointermove', (e) => {
+    // The finger may leave the button while aiming: follow it and let go anywhere on the screen.
+    window.addEventListener('pointermove', (e) => {
       if (this.armed?.touch?.id === e.pointerId) { this.armed.touch.x = e.clientX; this.armed.touch.y = e.clientY; }
     });
-    const hudUp = (e: PointerEvent) => {
+    window.addEventListener('pointerup', (e) => {
       if (this.armed?.touch?.id !== e.pointerId) return;
       this.cast(this.armed.slot);
       this.armed = null;
-    };
-    hud.addEventListener('pointerup', hudUp);
-    hud.addEventListener('pointercancel', (e) => { if (this.armed?.touch?.id === e.pointerId) this.armed = null; });
+    });
+    window.addEventListener('pointercancel', (e) => { if (this.armed?.touch?.id === e.pointerId) this.armed = null; });
   }
 
   /** Direct control: walk where WASD (or the stick) points; tell the game only when it changes. */
@@ -357,14 +359,8 @@ export class HeroLab {
     if (this.mode !== 'arpg') return;
     let dx = 0, dy = 0;
     if (this.stick) {
-      let vx = this.stick.x - this.stick.x0, vy = this.stick.y - this.stick.y0;
-      let l = Math.hypot(vx, vy);
-      // A floating stick: dragged past its rim, the base follows the thumb, so turning back is instant.
-      if (l > 60) {
-        this.stick.x0 = this.stick.x - (vx / l) * 60;
-        this.stick.y0 = this.stick.y - (vy / l) * 60;
-        vx = this.stick.x - this.stick.x0; vy = this.stick.y - this.stick.y0; l = 60;
-      }
+      const vx = this.stick.x - this.stick.x0, vy = this.stick.y - this.stick.y0;
+      const l = Math.hypot(vx, vy);
       if (l > 9) {
         // Screen down is squashed ground: undo it so the stick's angle is the walking angle.
         dx = vx / l;
@@ -422,8 +418,11 @@ export class HeroLab {
       const vx = t.x - t.x0, vy = t.y - t.y0;
       const l = Math.hypot(vx, vy);
       if (l < 12) {
-        const n = this.nearestEnemy(h, (sk?.range ?? 8) + 2);
-        return n ? { x: n.x, y: n.y } : null;
+        // A tap: straight ahead, where the hero faces (a thrown skill lands most of the way out).
+        const f = this.h3d.faceOf(h.id) ?? 0;
+        const def = sk ? this.obs.content.skills[sk.id] : undefined;
+        const d = def?.target === 'point' ? (sk?.range ?? 8) * 0.7 : (sk?.range ?? 8);
+        return { x: h.x + Math.sin(f) * d, y: h.y + Math.cos(f) * d };
       }
       const reach = Math.min(1, l / 110) * (sk?.range ?? 8);
       const dx = vx / l, dy = vy / l / this.cam.tilt;
@@ -432,16 +431,6 @@ export class HeroLab {
     }
     if (this.touch && !this.mouse.in) return null;
     return this.cam.toWorld(this.mouse.x, this.mouse.y);
-  }
-
-  private nearestEnemy(h: ObsUnit, within: number): ObsUnit | undefined {
-    let best: ObsUnit | undefined, bd = within;
-    for (const u of this.obs.units) {
-      if (u.owner === 0) continue;
-      const d = Math.hypot(u.x - h.x, u.y - h.y);
-      if (d < bd) { best = u; bd = d; }
-    }
-    return best;
   }
 
   private skill(slot: number) {
@@ -486,7 +475,7 @@ export class HeroLab {
     const dpr = window.devicePixelRatio || 1;
     const z = this.cam.zoom;
     const h = this.hero();
-    const aim = this.aimPoint();
+    const aim = this.aimPoint() ?? (h && this.stick && (this.steerSent.dx || this.steerSent.dy) ? { x: h.x + this.steerSent.dx * 3, y: h.y + this.steerSent.dy * 3 } : null);
     const lerp = (u: ObsUnit) => {
       const p = this.prev?.units.find((v) => v.id === u.id);
       return p ? { x: p.x + (u.x - p.x) * alpha, y: p.y + (u.y - p.y) * alpha } : { x: u.x, y: u.y };
@@ -519,6 +508,18 @@ export class HeroLab {
             shapePath(g, this.cam, 'circle', hp.x + dx * d, hp.y + dy * d, dx, dy, pv.radius);
           } else shapePath(g, this.cam, 'circle', hp.x, hp.y, dx, dy, pv.radius);
           g.fill(); g.stroke();
+        } else if (this.stick && (this.steerSent.dx || this.steerSent.dy)) {
+          const sx = this.steerSent.dx, sy = this.steerSent.dy;
+          const a = this.cam.toScreen(hp.x + sx * 0.7, hp.y + sy * 0.7);
+          const b = this.cam.toScreen(hp.x + sx * 1.6, hp.y + sy * 1.6);
+          const nx = -sy, ny = sx;
+          const w1 = this.cam.toScreen(hp.x + sx * 1.25 + nx * 0.3, hp.y + sy * 1.25 + ny * 0.3);
+          const w2 = this.cam.toScreen(hp.x + sx * 1.25 - nx * 0.3, hp.y + sy * 1.25 - ny * 0.3);
+          g.fillStyle = 'rgba(255,255,255,0.75)';
+          g.strokeStyle = 'rgba(255,255,255,0.75)';
+          g.lineWidth = 3;
+          g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+          g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(w1.x, w1.y); g.lineTo(w2.x, w2.y); g.closePath(); g.fill();
         } else if (this.mode === 'arpg' && !this.touch) {
           const c = this.cam.toScreen(hp.x + dx * 0.8, hp.y + dy * 0.8);
           const e = this.cam.toScreen(hp.x + dx * 2.2, hp.y + dy * 2.2);
@@ -575,18 +576,13 @@ export class HeroLab {
       ctx.fillText(f.text, s.x, y);
     }
     ctx.globalAlpha = 1;
-    // Phone joystick.
+    // Phone stick: only a faint ring where the thumb started (the thumb covers it anyway);
+    // the direction shows at the hero's feet, where the eyes are.
     if (this.stick) {
       const r = this.canvas.getBoundingClientRect();
-      const x0 = this.stick.x0 - r.left, y0 = this.stick.y0 - r.top;
-      const vx = this.stick.x - this.stick.x0, vy = this.stick.y - this.stick.y0;
-      const l = Math.hypot(vx, vy), m = Math.min(l, 55);
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(x0, y0, 60, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.beginPath(); ctx.arc(x0 + (l ? (vx / l) * m : 0), y0 + (l ? (vy / l) * m : 0), 26, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(this.stick.x0 - r.left, this.stick.y0 - r.top, 44, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.restore();
   }
@@ -604,39 +600,64 @@ export class HeroLab {
     return p;
   }
 
-  private hudKey = '';
+  private hudShape = '';
+  private talentKey = '';
+  /**
+   * The HUD is built once (per hero, control style and device) and then updated in place: a
+   * button that is rebuilt while a finger is on it loses that finger, and the release never comes.
+   */
   private renderHud(): void {
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
     const H = this.obs.hero;
     if (!H) return;
     const u = this.hero();
-    const keys = this.touch ? ['', '', '', ''] : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
-    const cds = H.skills.map((s) => {
-      const def = this.obs.content.skills[s.id]!;
-      return def.cooldown > 0 ? Math.min(1, s.readyIn / def.cooldown) : 0;
+    const C = this.obs.content;
+    const shape = JSON.stringify([H.id, H.skills.map((s) => s.id), this.mode, this.touch]);
+    if (shape !== this.hudShape) {
+      this.hudShape = shape;
+      const keys = this.touch ? ['', '', '', ''] : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
+      hud.innerHTML = `
+        <div class="hl-hero">
+          <div class="hl-name"><span data-h="name"></span> <span data-h="lv"></span> <span class="hl-st" data-h="st"></span></div>
+          <div class="hl-bar"><i data-h="hp"></i><b data-h="hpt"></b></div>
+          <div class="hl-xp"><i data-h="xp"></i></div>
+        </div>
+        <div class="hl-skills">${H.skills.map((s, i) => `
+          <button class="hl-skill" data-slot="${i}" title="${esc(C.skills[s.id]?.name ?? '')}">
+            <span class="hl-k">${keys[i]}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
+            <span class="hl-cd"></span><span class="hl-cdn"></span>
+          </button>`).join('')}</div>`;
+    }
+    const q = (k: string) => hud.querySelector(`[data-h="${k}"]`) as HTMLElement;
+    const set = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
+    const width = (el: HTMLElement, k: number) => { const w = `${(Math.max(0, Math.min(1, k)) * 100).toFixed(1)}%`; if (el.style.width !== w) el.style.width = w; };
+    set(q('name'), C.units[H.id]?.name ?? '');
+    set(q('lv'), `等級 ${H.level}`);
+    set(q('st'), (u?.buffs ?? []).filter((b) => b.startsWith('status:')).map((b) => C.statuses[b.slice(7)]?.name ?? '').filter(Boolean).join('、'));
+    width(q('hp'), u ? u.hp / u.maxHp : 0);
+    set(q('hpt'), u ? `${Math.ceil(u.hp)} / ${Math.round(u.maxHp)}` : `倒下了，${Math.ceil((H.respawnIn ?? 0) / TICK_RATE)} 秒後回來`);
+    const base = C.heroRules.levels[H.level - 1] ?? 0;
+    width(q('xp'), H.nextXp ? (H.xp - base) / Math.max(1, H.nextXp - base) : 1);
+    H.skills.forEach((s, i) => {
+      const b = hud.querySelector(`[data-slot="${i}"]`) as HTMLElement | null;
+      if (!b) return;
+      const def = C.skills[s.id]!;
+      const k = s.readyIn > 0 && def.cooldown > 0 ? Math.min(1, s.readyIn / def.cooldown) : 0;
+      b.classList.toggle('on', this.armed?.slot === i);
+      b.classList.toggle('locked', !s.unlocked);
+      b.classList.toggle('cooling', k > 0);
+      const cd = b.querySelector('.hl-cd') as HTMLElement;
+      const h = `${(k * 100).toFixed(0)}%`;
+      if (cd.style.height !== h) cd.style.height = h;
+      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
     });
-    const st = (u?.buffs ?? []).filter((b) => b.startsWith('status:')).map((b) => this.obs.content.statuses[b.slice(7)]?.name ?? '').filter(Boolean);
-    const key = JSON.stringify([H.level, H.xp, Math.round((u?.hp ?? 0)), H.respawnIn, cds.map((c) => Math.round(c * 40)), st, this.mode, this.touch, this.armed?.slot, H.talentChoice]);
-    if (key === this.hudKey) return;
-    this.hudKey = key;
-    const hpK = u ? u.hp / u.maxHp : 0;
-    const xpK = H.nextXp ? (H.xp - (this.obs.content.heroRules.levels[H.level - 1] ?? 0)) / Math.max(1, H.nextXp - (this.obs.content.heroRules.levels[H.level - 1] ?? 0)) : 1;
-    hud.innerHTML = `
-      <div class="hl-hero">
-        <div class="hl-name">${this.obs.content.units[H.id]?.name ?? ''} <span>等級 ${H.level}</span>${st.length ? ` <span class="hl-st">${st.join('、')}</span>` : ''}</div>
-        <div class="hl-bar"><i style="width:${(hpK * 100).toFixed(1)}%"></i><b>${u ? `${Math.ceil(u.hp)} / ${Math.round(u.maxHp)}` : `倒下了，${Math.ceil((H.respawnIn ?? 0) / TICK_RATE)} 秒後回來`}</b></div>
-        <div class="hl-xp"><i style="width:${(xpK * 100).toFixed(1)}%"></i></div>
-      </div>
-      <div class="hl-skills">${H.skills.map((s, i) => `
-        <button class="hl-skill${this.armed?.slot === i ? ' on' : ''}${s.unlocked ? '' : ' locked'}" data-slot="${i}" title="${this.obs.content.skills[s.id]?.name ?? ''}">
-          <span class="hl-k">${keys[i]}</span><span class="hl-n">${this.obs.content.skills[s.id]?.name ?? s.id}</span>
-          ${cds[i]! > 0 ? `<span class="hl-cd" style="height:${(cds[i]! * 100).toFixed(0)}%"></span><span class="hl-cdn">${Math.ceil(s.readyIn / TICK_RATE)}</span>` : ''}
-        </button>`).join('')}</div>`;
     const tal = this.root.querySelector('#hlTalent') as HTMLElement;
     const c = H.talentChoice;
-    tal.hidden = !c;
-    if (c) {
-      tal.innerHTML = `<b>升級了！選一個天賦</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${this.obs.content.talents[t]?.name ?? t}</b><small>${talentText(this.obs, t)}</small></button>`).join('')}`;
+    const tk = JSON.stringify(c);
+    if (tk !== this.talentKey) {
+      this.talentKey = tk;
+      tal.hidden = !c;
+      if (c) tal.innerHTML = `<b>升級了！選一個天賦</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}`;
     }
   }
 
@@ -652,7 +673,7 @@ export class HeroLab {
     el.hidden = !this.helpOpen;
     if (!this.helpOpen) return;
     const arpg = this.touch
-      ? '<li>左半邊螢幕按住拖曳：走路（放開就停下，會自動射擊射程內的敵人）</li><li>右下技能按鈕：按住拖曳瞄準，放開施放；只點一下會瞄準最近的敵人</li>'
+      ? '<li>左半邊螢幕按住拖曳：走路（英雄腳下的箭頭是方向；放開就停下）。走路時只會自動射擊前方的敵人，站著時任何方向都會</li><li>右下技能按鈕：按住拖曳瞄準（手指可以拖到按鈕外），放開施放；只點一下就往英雄面向的方向施放</li>'
       : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準</li><li><b>左鍵</b> 精準步槍、<b>右鍵</b> 散彈槍</li><li><b>1 2 3 4</b>：按住看範圍，放開施放</li><li>站著或走路時，會自動射擊射程內的敵人</li>';
     const moba = this.touch
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
@@ -735,4 +756,8 @@ function talentText(obs: Observation, id: string): string {
     const what = m.on === 'hero' ? '英雄' : obs.content.skills[m.on]?.name ?? m.on;
     return `${what}${KEY_NAMES[m.key] ?? m.key} ${m.add !== undefined ? (m.add > 0 ? `+${m.add}` : m.add) : `×${m.mul}`}`;
   }).join('，');
+}
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

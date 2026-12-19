@@ -204,6 +204,18 @@ describe('effects skills', () => {
     expect(hero.x).toBe(10.5);
   });
 
+  it('steer: while walking, shoots only what is ahead; standing still, any direction', () => {
+    const { s, hero } = field(10.5, 15.5, LAB_CONTENT);
+    const behind = dummy(s, 7.5, 15.5);
+    run(s, 30, [{ type: 'steer', unitIds: [hero.id], dx: 1, dy: 0 }]);
+    expect(behind.hp).toBe(full);
+    const ahead = dummy(s, hero.x + 3.5, 15.5);
+    run(s, 20);
+    expect(ahead.hp).toBeLessThan(full);
+    run(s, 30, [{ type: 'steer', unitIds: [hero.id], dx: 0, dy: 0 }]);
+    expect(behind.hp + ahead.hp).toBeLessThan(full * 2);
+  });
+
   it('talents change effect numbers through "$key"', () => {
     const { s } = field();
     s.players[0]!.hero!.talents = ['nade_wide'];

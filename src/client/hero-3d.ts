@@ -111,6 +111,11 @@ export class Hero3D {
     return !this.failed && !!this.models[u.type];
   }
 
+  /** Where a unit's body faces now (radians, as atan2(dx, dy) on the ground), if drawn here. */
+  faceOf(id: number): number | null {
+    return this.bodies.get(id)?.face ?? null;
+  }
+
   /** Height of an obstacle's model in tiles. */
   propHeight(type: string): number {
     return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : 0.6;
