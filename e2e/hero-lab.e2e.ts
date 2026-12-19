@@ -169,6 +169,17 @@ describe('英雄測試區', () => {
     const h1 = Number(await phone.getAttribute('#herolab', 'data-heading'));
     expect(Math.abs(h1 - h0)).toBeGreaterThan(0.4);
     await touch('touchEnd', []);
+    // A slide down on the fire button: a quick turn round (about 180°).
+    const h2 = Number(await phone.getAttribute('#herolab', 'data-heading'));
+    await touch('touchStart', [{ x: fx, y: fy - 30, id: 3 }]);
+    for (let i = 1; i <= 5; i++) {
+      await touch('touchMove', [{ x: fx, y: fy - 30 + i * 15, id: 3 }]);
+      await phone.waitForTimeout(30);
+    }
+    await touch('touchEnd', []);
+    await phone.waitForTimeout(600);
+    const h3 = Number(await phone.getAttribute('#herolab', 'data-heading'));
+    expect(Math.abs(Math.abs(h3 - h2) - Math.PI)).toBeLessThan(0.15);
     await phone.tap('#hlHud [data-weapon="2"]');
     await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"].on'));
     await phone.tap('#hlHud [data-fire]');
