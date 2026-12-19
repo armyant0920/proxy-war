@@ -26,10 +26,11 @@ import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
 import { saveFile } from './save-file';
-import { bigScreenHelpHtml, isFullscreen, toggleFullscreen } from './screen';
+import { bigScreenHelpHtml, GAME_PAGE_URL, isFullscreen, toggleFullscreen } from './screen';
+import { pageAiStatus, seatStatus, type SideStatus } from './status';
 import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
-import { gameMenuHtml, loadSettings, mainMenuHtml, saveSettings, settingsHtml, skirmishHtml, type Settings } from './menu';
+import { aiMatchHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type Settings } from './menu';
 import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
@@ -88,6 +89,7 @@ document.getElementById('app')!.innerHTML = `
   <div id="view">
     <canvas id="game"></canvas>
     <div id="debugbanner"></div>
+    <div id="sidebanner"></div>
     <div id="toasts"></div>
     <div id="replaybar"></div>
     <div id="dock"><div id="llmpanel" hidden></div><div id="notes"></div></div>
@@ -113,6 +115,7 @@ const toasts = $('toasts');
 const overlay = $('overlay');
 const overlayCard = overlay.querySelector('.card') as HTMLElement;
 const debugBanner = $('debugbanner');
+const sideBanner = $('sidebanner');
 const replayBar = $('replaybar');
 const notesEl = $('notes');
 const llmPanel = $('llmpanel');
@@ -327,10 +330,27 @@ class App {
     this.camera.centerOn(cx + (tx - cx) * k, cy + (ty - cy) * k);
   }
 
-  showMenuPanel(kind: 'skirmish' | 'settings'): void {
+  /** Turn on the whole-map view once the watcher's connection is welcomed. */
+  pendingReveal = false;
+  /** Which main-menu panel is open (re-drawn when Claude's availability becomes known). */
+  menuPanel: string | null = null;
+
+  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | AiMatchKind): void {
     mmPanel.hidden = false;
+    this.menuPanel = kind;
     if (kind === 'settings') {
       mmPanel.innerHTML = settingsHtml(this.settings);
+      return;
+    }
+    if (kind === 'more') {
+      mmPanel.innerHTML = moreHtml();
+      return;
+    }
+    if (kind === 'vsAi' || kind === 'watch') {
+      const a = loadAiChoices();
+      const d = loadLlmSettings().doctrine;
+      const docs = { red: d?.red ?? '', blue: d?.blue ?? '' };
+      mmPanel.innerHTML = aiMatchHtml({ kind, claude: this.hasClaudeApp, tier: a.tier, blue: a.blue, every: this.llmPace.every, pause: this.llmPace.pause, doctrine: docs, gamePageUrl: GAME_PAGE_URL });
       return;
     }
     const k = this.skirmish;
@@ -351,6 +371,33 @@ class App {
       sideNames: [PLAYER_NAMES[0]!, PLAYER_NAMES[1]!],
       sideColors: [playerColor(0), playerColor(1)],
     });
+  }
+
+  /** 和 Claude 對戰／看 AI 對打 → 開始: Claude on the player's subscription, no endpoint to fill in. */
+  private startAiMatch(): void {
+    const kind = this.menuPanel === 'watch' ? 'watch' : 'vsAi';
+    const q = <T extends HTMLElement>(id: string) => mmPanel.querySelector('#' + id) as T | null;
+    const prev = loadAiChoices();
+    const blue = kind === 'watch' ? (((mmPanel.querySelector('input[name=aiBlue]:checked') as HTMLInputElement | null)?.value ?? prev.blue) as 'claude' | 'bot') : prev.blue;
+    const tier = { red: q<HTMLSelectElement>('aiTierRed')?.value ?? prev.tier.red, blue: q<HTMLSelectElement>('aiTierBlue')?.value ?? prev.tier.blue };
+    const every = Math.max(10, Math.min(60, Number(q<HTMLSelectElement>('aiEvery')?.value) || 20));
+    const pause = !!q<HTMLInputElement>('aiPause')?.checked;
+    const od = loadLlmSettings().doctrine;
+    const old = { red: od?.red ?? '', blue: od?.blue ?? '' };
+    const doctrine = { red: q<HTMLTextAreaElement>('aiDocRed')?.value.trim() ?? old.red, blue: q<HTMLTextAreaElement>('aiDocBlue')?.value.trim() ?? old.blue };
+    this.llmPace = { every, pause };
+    try {
+      localStorage.setItem('pw-llm-pace', JSON.stringify(this.llmPace));
+      localStorage.setItem('pw-ai-match', JSON.stringify({ tier, blue }));
+      const s = loadLlmSettings();
+      s.doctrine = doctrine;
+      localStorage.setItem('pw-llm', JSON.stringify(s));
+    } catch {
+      // not kept: fine
+    }
+    const cfg = (t: string): LlmConfig => ({ provider: 'claude', baseUrl: '', apiKey: '', model: t, language: '繁體中文', retries: 2 });
+    const vs = kind === 'vsAi' ? 'human' : blue === 'claude' ? 'llm' : 'bot';
+    this.startLlmMatch(cfg(tier.red), vs, pause ? every : 0, vs === 'llm' ? cfg(tier.blue) : undefined, { red: doctrine.red, blue: vs === 'llm' ? doctrine.blue : undefined }, every);
   }
 
   /** 開始遊戲 → 開始. */
@@ -646,6 +693,8 @@ class App {
     if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update, { doctrine: doctrine.blue, every }));
     this.llm = { room, commanders, vs };
     this.goRemote(memoryConnector(room, '本機對局'), vs === 'human' ? 'human' : 'spectator');
+    // Watching AIs play: the whole map by default (marked on screen; one button back to blue's view).
+    this.pendingReveal = vs !== 'human';
     for (const c of commanders) void c.run();
     this.renderLlmPanel();
   }
@@ -669,7 +718,7 @@ class App {
     const l = this.llm;
     if (l)
       for (const c of l.commanders)
-        sections.push({ key: `seat:${c.seat}`, title: `${PLAYER_NAMES[c.seat]} LLM`, color: playerColor(c.seat), subtitle: c.model, commander: c, canTell: true, canRecall: false, note: l.vs === 'human' ? '這是對手的思考，測試用' : undefined });
+        sections.push({ key: `seat:${c.seat}`, title: `${PLAYER_NAMES[c.seat]} ${c.subscription ? 'Claude' : 'AI'}`, color: playerColor(c.seat), subtitle: c.subscription ? c.model.replace(/^Claude/, '') : c.model, commander: c, canTell: true, canRecall: false, note: l.vs === 'human' ? '對手的想法' : undefined });
     for (const d of this.coop?.delegates ?? []) {
       const det = this.obs.detachments.find((x) => x.id === d.detId);
       sections.push({
@@ -680,7 +729,7 @@ class App {
       });
     }
     if (!sections.length) return this.agentPanel.hide();
-    this.agentPanel.show(l ? 'LLM 對戰' : 'AI 分隊', l ? '結束 LLM 對戰' : '全部收回', sections);
+    this.agentPanel.show(l ? 'AI 的想法' : 'AI 分隊', l ? '結束對戰' : '全部收回', sections);
   }
 
   // ---- delegation (M4f): units handed to an AI detachment with a guideline, in real time ----
@@ -1772,6 +1821,34 @@ class App {
     return `<span class="dim" title="${this.llm ? '頁面內的房間：和伺服器同一套規則與閘道' : '伺服器權威模式'}">${where}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
   }
 
+  /** Each side's controller and state, when an AI or another player is involved (null otherwise). */
+  sideStatuses(): SideStatus[] | null {
+    const l = this.llm;
+    if (l) {
+      return l.room.seats.map((seat, i) => {
+        const c = l.commanders.find((x) => x.seat === i);
+        if (c) return pageAiStatus({ status: c.status, lastError: c.lastError, windowMode: l.room.windowTicks > 0, retryable: c.retryable });
+        return seat.kind === 'bot' ? { who: '電腦', state: '', level: 'ok' } : { who: '你', state: '', level: 'ok' };
+      });
+    }
+    const r = this.remote;
+    if (r && r.seats.length && !this.coop)
+      return r.seats.map((seat, i) => seatStatus(seat, { mine: i === this.pid && !r.spectator, sinceMs: r.seatsAt ? performance.now() - r.seatsAt : 0, windowMode: false, over: !!r.over }));
+    return null;
+  }
+
+  /** The top bar's sides strip; also fills the banner that says what to do when a side needs the player. */
+  sidesHtml(): string {
+    const st = this.sideStatuses();
+    const banner = (st ?? [])
+      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}</div>` : ''))
+      .join('');
+    if (sideBanner.innerHTML !== banner) sideBanner.innerHTML = banner;
+    if (!st) return '';
+    const room = this.online ? `<span class="dim" title="房號，朋友在主選單「線上對戰」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b></span> ` : '';
+    return `${room}${st.map((x, i) => `<span class="side side-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]}</b> ${esc(x.who)}${x.state ? `<span class="dim">・${esc(x.state)}</span>` : ''}</span>`).join('<span class="dim">vs</span>')}`;
+  }
+
   showLobby(): void {
     const r = this.remote!;
     const key = r.started || !r.welcomeSeen() ? '' : r.waitingFor.join(',');
@@ -1845,8 +1922,9 @@ class App {
     const controls = `
       ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}" title="P">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       <span class="speeds">${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</span>`}
-      ${this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : ''}
+      ${this.sidesHtml() || (this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : '')}
       <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
+      ${this.llm && this.remote?.spectator ? `<button data-action="reveal" title="切換全圖／藍軍視野">${this.remote.reveal ? '只看藍軍視野' : '看全圖'}</button>` : ''}
       <button data-action="fullscreen" title="放大戰場">${isFullscreen() ? '結束全螢幕' : '全螢幕'}</button>
       <button data-action="gameMenu" class="menu-btn" title="F10，或沒有選取東西時按 Esc">選單</button>`;
     if (stats !== this.hudParts.stats) {
@@ -1857,7 +1935,12 @@ class App {
     this.patch(info, 'info', this.infoHtml());
     this.patch(commands, 'commands', this.commandsHtml());
     this.updateNotesPanel();
-    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? '除錯：全圖模式（顯示原始狀態，非正常視野）' : '';
+    if (this.pendingReveal && this.remote?.welcomeSeen()) {
+      this.pendingReveal = false;
+      if (!this.remote.reveal) this.remote.control('reveal');
+    }
+    const watching = !!this.llm && !!this.remote?.spectator;
+    debugBanner.textContent = (this.remote ? this.remote.reveal : this.revealAll) ? (watching ? '觀戰：顯示全圖' : '除錯：全圖模式（顯示原始狀態，非正常視野）') : '';
     replayBar.classList.toggle('show', !!this.playback);
     if (this.playback) {
       const end = this.playback.file.tick;
@@ -1943,6 +2026,7 @@ class App {
   }
 
   commandsHtml(): string {
+    if (this.remote?.spectator) return '<div class="dim" style="padding:8px">觀戰中：部隊由雙方的 AI 指揮。點單位可以看它的狀態。</div>';
     const o = this.obs;
     const b = this.selectedBuilding();
     const parts: string[] = [];
@@ -2019,6 +2103,18 @@ class App {
       case 'mmLlm':
         this.openLlmDialog();
         return;
+      case 'mmVsAi':
+        this.showMenuPanel('vsAi');
+        return;
+      case 'mmWatchAi':
+        this.showMenuPanel('watch');
+        return;
+      case 'mmMore':
+        this.showMenuPanel('more');
+        return;
+      case 'aiStart':
+        this.startAiMatch();
+        return;
       case 'mmReplay':
         this.showReplay();
         return;
@@ -2030,6 +2126,9 @@ class App {
         return;
       case 'mmHelp':
         this.toggleHelp();
+        return;
+      case 'aiRetry':
+        this.llm?.commanders.find((c) => c.seat === Number(el.dataset.v))?.retry();
         return;
       case 'fullscreen':
         void toggleFullscreen().then((r) => {
@@ -2333,7 +2432,7 @@ rbSlider.addEventListener('change', () => {
   app.seeking = false;
   app.seek(Number(rbSlider.value));
 });
-for (const el of [topbar, commands, overlay, replayBar, llmPanel, mainMenu]) {
+for (const el of [topbar, commands, overlay, replayBar, llmPanel, mainMenu, sideBanner]) {
   el.addEventListener('mousedown', (e) => {
     const t = (e.target as HTMLElement).closest('[data-action]') as HTMLElement | null;
     if (t && e.button === 0 && !(t as HTMLButtonElement).disabled) {
@@ -2446,6 +2545,10 @@ for (const root of [mainMenu, overlay]) {
       if (input && t.value) input.value = t.value;
       return;
     }
+    if (t.name === 'aiBlue') {
+      root.querySelectorAll<HTMLElement>('.ai-blue').forEach((el) => (el.hidden = t.value !== 'claude'));
+      return;
+    }
     if (t.id === 'stEdge') app.settings.edgeScroll = t.checked;
     else if (t.id === 'stSpeed') {
       app.settings.scrollSpeed = Number(t.value);
@@ -2462,7 +2565,10 @@ for (const root of [mainMenu, overlay]) {
 
 app.enterMenu();
 requestAnimationFrame(app.frame);
-void claudeApp().then((f) => (app.hasClaudeApp = !!f));
+void claudeApp().then((f) => {
+  app.hasClaudeApp = !!f;
+  if (app.inMenu && !mmPanel.hidden && (app.menuPanel === 'vsAi' || app.menuPanel === 'watch')) app.showMenuPanel(app.menuPanel);
+});
 // Served by a proxy-war server: join its command-line room (classic `npm run server`), the room in
 // ?room=CODE, or show its lobby. Opened from disk: ?room needs a host, so only the lobby button.
 void detectServer().then((info) => {
@@ -2508,4 +2614,15 @@ function saveLlmSettings(p: Provider, c: LlmConfig, rememberKey: boolean, more: 
     if (more.doctrine) s.doctrine = more.doctrine;
     localStorage.setItem('pw-llm', JSON.stringify(s));
   } catch { /* no storage */ }
+}
+
+/** The simple AI-match choices (tiers, blue's controller) remembered in this browser. */
+function loadAiChoices(): { tier: { red: string; blue: string }; blue: 'claude' | 'bot' } {
+  const ok = (t: unknown) => (typeof t === 'string' && ['quick', 'default', 'complex'].includes(t) ? t : 'default');
+  try {
+    const v = JSON.parse(localStorage.getItem('pw-ai-match') ?? '{}') as { tier?: { red?: unknown; blue?: unknown }; blue?: unknown };
+    return { tier: { red: ok(v.tier?.red), blue: ok(v.tier?.blue) }, blue: v.blue === 'bot' ? 'bot' : 'claude' };
+  } catch {
+    return { tier: { red: 'default', blue: 'default' }, blue: 'claude' };
+  }
 }

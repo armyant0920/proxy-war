@@ -42,15 +42,16 @@ export function mainMenuHtml(version: string): string {
     <div class="mm-left">
       ${LOGO_HTML}
       <nav class="mm-nav">
-        <button data-action="mmPlay" class="mm-primary">開始遊戲<small>對 bot、選地圖與內容</small></button>
-        <button data-action="mmOnline">線上對戰<small>連到主機，建立或加入房間</small></button>
-        <button data-action="mmLlm">LLM 對戰<small>讓你的 LLM 上場，寫戰略、喊話</small></button>
+        <button data-action="mmPlay" class="mm-primary">開始遊戲<small>你對電腦，選地圖</small></button>
+        <button data-action="mmVsAi">和 Claude 對戰<small>你對 Claude，用你的 Claude 訂閱</small></button>
+        <button data-action="mmWatchAi">看 AI 對打<small>Claude 對 Claude，或 Claude 對電腦</small></button>
+        <button data-action="mmDesktop">在 Claude 對話裡指揮<small>用 Claude 桌面版，邊聊邊打</small></button>
         <button data-action="mmReplay">觀看重播<small>貼上對局，從頭看或接手</small></button>
         <div class="mm-sep"></div>
-        <button data-action="mmMapEditor">地圖編輯器</button>
-        <button data-action="mmContentEditor">內容編輯器</button>
         <button data-action="mmSettings">設定</button>
         <button data-action="mmHelp">操作說明</button>
+        <button data-action="mmReport">回報問題</button>
+        <button data-action="mmMore">更多<small>地圖與內容編輯器、進階功能</small></button>
       </nav>
       <div class="mm-foot"><button data-action="fullscreen" class="mm-small">全螢幕</button> <claude-share></claude-share> v${esc(version)}・開發中</div>
     </div>
@@ -135,4 +136,68 @@ export function gameMenuHtml(s: GameMenuState): string {
       <span class="dim gm-note">繪圖 ${Math.max(1, Math.round(s.frameMs))} ms／幀</span>
     </div>
     <p><button data-action="toMenu" class="gm-leave">回主選單<small>${esc(s.leaveLabel)}</small></button></p>`;
+}
+
+export type AiMatchKind = 'vsAi' | 'watch';
+export interface AiMatchChoices {
+  kind: AiMatchKind;
+  /** Claude on the player's subscription: true here, false outside Claude, null while still checking. */
+  claude: boolean | null;
+  tier: { red: string; blue: string };
+  /** Blue in 看 AI 對打: another Claude or the computer. */
+  blue: 'claude' | 'bot';
+  every: number;
+  pause: boolean;
+  doctrine: { red: string; blue: string };
+  gamePageUrl: string;
+}
+
+const TIERS: [string, string][] = [['quick', '快速（反應快、比較省用量）'], ['default', '均衡（建議）'], ['complex', '最強（想得最久、最耗用量）']];
+
+/** 和 Claude 對戰／看 AI 對打: everything an everyday player needs, nothing about endpoints or keys. */
+export function aiMatchHtml(c: AiMatchChoices): string {
+  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '看 AI 對打';
+  if (c.claude === null)
+    return `<h2>${title}</h2><p>正在確認能不能使用 Claude…</p><p class="dim">通常幾秒內就好。</p><p><button data-action="mmBack">返回</button></p>`;
+  if (!c.claude)
+    return `<h2>${title}</h2>
+      <p>這個模式用你的 Claude 訂閱讓 Claude 上場，要在 Claude 裡打開遊戲才能用。</p>
+      <p><a class="btn" href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a></p>
+      <p class="dim">打開後登入你的 Claude 帳號，再從主選單選「${title}」。</p>
+      <p class="dim">已經有其他 AI 服務的帳號：主選單「更多」→「其他 AI 服務」。</p>
+      <p><button data-action="mmBack">返回</button></p>`;
+  const tier = (id: string, cur: string) => `<select id="${id}">${TIERS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const everyOpts = [10, 20, 30, 60].map((v) => `<option value="${v}"${v === c.every ? ' selected' : ''}>${v} 秒</option>`).join('');
+  const watch = c.kind === 'watch';
+  return `<h2>${title}</h2>
+    <p class="dim">${watch ? '你當觀眾，右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
+    <table class="mm-form">
+      ${watch ? `<tr><td style="color:#4da3ff">藍軍</td><td><label><input type="radio" name="aiBlue" value="claude"${c.blue === 'claude' ? ' checked' : ''}> Claude</label> <label><input type="radio" name="aiBlue" value="bot"${c.blue === 'bot' ? ' checked' : ''}> 電腦（腳本）</label></td></tr>
+      <tr class="ai-blue"${c.blue === 'claude' ? '' : ' hidden'}><td>藍軍強度</td><td>${tier('aiTierBlue', c.tier.blue)}</td></tr>` : ''}
+      <tr><td style="color:#ff6b57">${watch ? '紅軍強度' : 'Claude 強度'}</td><td>${tier('aiTierRed', c.tier.red)}</td></tr>
+      <tr><td>節奏</td><td>Claude 每 <select id="aiEvery">${everyOpts}</select> 調整一次戰略<br><label><input type="checkbox" id="aiPause"${c.pause ? ' checked' : ''}> Claude 思考時暫停遊戲</label></td></tr>
+    </table>
+    <p class="dim">不暫停時遊戲一直進行，部隊會自己集火、撤退、駐守，Claude 負責大方向；勾選暫停可以看清每一步，但比較慢。</p>
+    <details class="mm-more"${c.doctrine.red || (watch && c.doctrine.blue) ? ' open' : ''}><summary>給 AI 的打法（選填）</summary>
+      ${watch ? `<p class="ai-blue"${c.blue === 'claude' ? '' : ' hidden'}><span style="color:#4da3ff">藍軍</span><br><textarea id="aiDocBlue" rows="3" maxlength="4000" placeholder="例如：先搶近的兩個點，守穩再進攻">${esc(c.doctrine.blue)}</textarea></p>` : ''}
+      <p><span style="color:#ff6b57">${watch ? '紅軍' : 'Claude'}</span><br><textarea id="aiDocRed" rows="3" maxlength="4000" placeholder="例如：一開始就猛攻，不要蓋防禦塔">${esc(c.doctrine.red)}</textarea></p>
+      <p class="dim">對戰中也可以在右邊的面板對任一方喊話，它下一輪就會看到。</p>
+    </details>
+    <p><button data-action="aiStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
+}
+
+/** 更多: editors and the features that need something installed or set up. */
+export function moreHtml(): string {
+  return `<h2>更多</h2>
+    <div class="gm">
+      <button data-action="mmMapEditor">地圖編輯器<small>畫自己的地圖</small></button>
+      <button data-action="mmContentEditor">內容編輯器<small>調整單位、建築與數值</small></button>
+    </div>
+    <h4>進階功能</h4>
+    <p class="dim">下面這些需要另外安裝程式或準備連線資料，適合熟悉電腦設定的玩家。</p>
+    <div class="gm">
+      <button data-action="mmLlm">其他 AI 服務<small>用其他公司的 AI，或自己電腦上的模型</small></button>
+      <button data-action="mmOnline">區域網路對戰<small>同一個網路裡的朋友，需要有人開主機</small></button>
+    </div>
+    <p><button data-action="mmBack">返回</button></p>`;
 }

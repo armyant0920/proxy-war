@@ -21,7 +21,8 @@
     "map:new": "tsx scripts/map-new.ts",
     "map:validate": "tsx scripts/map-validate.ts",
     "package:host": "tsx scripts/package-host.ts",
-    "package:mcpb": "tsx scripts/package-mcpb.ts"
+    "package:mcpb": "tsx scripts/package-mcpb.ts",
+    "e2e": "npm run build:single && vitest run -c vitest.e2e.config.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

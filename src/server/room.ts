@@ -4,7 +4,7 @@ import { DECISION_INTERVAL } from '../bots/controller';
 import { ScriptedBot, STYLES } from '../bots/scripted';
 import { debugRevealObservation } from '../gateway/debug';
 import { Gateway, type SeatKind } from '../gateway/gateway';
-import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
+import type { ClientMessage, SeatConfig, SeatState, ServerMessage } from '../gateway/protocol';
 import { mapToWire, obsToWire } from '../gateway/wire';
 import { applyCommand, createGame, DEFAULT_CONTENT, observe, step, TICK_RATE, type Content, type GameMap, type GameState } from '../sim/index';
 
@@ -51,7 +51,12 @@ interface Client {
   reveal: boolean;
   /** Next decision-log entry number to send (humans). */
   notesNext: number;
+  /** Name from hello (agents say who they are, e.g. "Claude"). */
+  name?: string;
+  /** Wall-clock time of this connection's last message: an agent silent for long has probably stopped. */
+  lastAt: number;
 }
+
 
 const gatewayKind = (s: SeatConfig): SeatKind => (s.kind === 'human' ? 'human' : 'agent');
 
@@ -114,12 +119,35 @@ export class Room {
   // ---- connections ----
 
   connect(conn: Conn): void {
-    this.clients.set(conn, { seat: -1, role: 'human', ctrl: -1, sub: false, reveal: false, notesNext: 0 });
+    this.clients.set(conn, { seat: -1, role: 'human', ctrl: -1, sub: false, reveal: false, notesNext: 0, lastAt: Date.now() });
+  }
+
+  /** Each seat as players see it: who is there and whether its AI still answers. */
+  seatStates(now = Date.now()): SeatState[] {
+    return this.seats.map((s, i) => {
+      const lead = [...this.clients.values()].find((c) => c.seat === i && !c.sub && c.role !== 'spectator');
+      return {
+        kind: s.kind,
+        ...(s.kind === 'bot' ? { style: s.style } : {}),
+        connected: s.kind === 'bot' || !!lead,
+        ...(lead?.name ? { name: lead.name } : {}),
+        ...(lead && lead.role === 'agent' ? { idleMs: now - lead.lastAt, deciding: !!this.awaiting?.has(lead.ctrl) } : {}),
+      };
+    });
+  }
+
+  private seatsSentAt = 0;
+  /** Tell humans and spectators how the seats stand (on changes, and every second for the idle clocks). */
+  private broadcastSeats(): void {
+    this.seatsSentAt = Date.now();
+    const seats = this.seatStates(this.seatsSentAt);
+    for (const [k, v] of this.clients) if ((v.role === 'human' || v.role === 'spectator') && v.seat >= 0) k.send({ t: 'seats', seats });
   }
 
   disconnect(conn: Conn): void {
     const c = this.clients.get(conn);
     this.clients.delete(conn);
+    if (c && c.seat >= 0) queueMicrotask(() => this.broadcastSeats());
     if (c?.sub) this.gateway.remove(c.ctrl);
     if (c && this.awaiting) {
       this.awaiting.delete(c.ctrl);
@@ -193,8 +221,10 @@ export class Room {
       conn.send({ t: 'error', reason: 'BAD_MESSAGE' });
       return;
     }
+    c.lastAt = Date.now();
     switch (msg.t) {
       case 'hello': {
+        if (typeof msg.name === 'string') c.name = msg.name.slice(0, 40);
         if (msg.role === 'spectator') {
           const seat = typeof msg.seat === 'number' && msg.seat >= 0 && msg.seat < this.seats.length ? msg.seat : 0;
           Object.assign(c, { seat, role: 'spectator', ctrl: seat, sub: false });
@@ -234,6 +264,7 @@ export class Room {
         c.sub = false;
         this.welcome(conn, c);
         this.maybeStart();
+        this.broadcastSeats();
         return;
       }
       case 'cmd': {
@@ -411,6 +442,7 @@ export class Room {
       this.timer = null;
       if (this.stopped) return;
       this.tick();
+      if (Date.now() - this.seatsSentAt >= 1000) this.broadcastSeats();
       const delay = this.tickMs === 0 ? 0 : this.tickMs / this.speed;
       this.timer = setTimeout(loop, this.paused || !this.started ? 50 : delay);
     };

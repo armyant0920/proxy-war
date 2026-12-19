@@ -1,6 +1,6 @@
 import type { ReplayFile } from '../bots/replay';
 import type { NoteEntry } from '../gateway/notes';
-import type { ClientMessage, SeatConfig, ServerMessage } from '../gateway/protocol';
+import type { ClientMessage, SeatConfig, SeatState, ServerMessage } from '../gateway/protocol';
 import { fetchInfo, type ServerInfo } from './online';
 import { b64ToBytes, obsFromWire, type WireMap } from '../gateway/wire';
 import { wsConnector, type Channel, type Connector } from '../net/channel';
@@ -29,7 +29,9 @@ export class RemoteLink {
   private terrain: Uint8Array | undefined;
   seat = -1;
   seed = 0;
-  seats: { kind: string; style?: string; connected: boolean }[] = [];
+  seats: SeatState[] = [];
+  /** When `seats` last arrived (idle clocks count on from there). */
+  seatsAt = 0;
   debug = false;
   started = false;
   waitingFor: number[] = [];
@@ -143,6 +145,10 @@ export class RemoteLink {
         break;
       case 'notes':
         this.notes.push(...m.entries);
+        break;
+      case 'seats':
+        this.seats = m.seats;
+        this.seatsAt = performance.now();
         break;
       case 'tick':
         break;

@@ -24,6 +24,18 @@ export type ClientMessage =
   | { t: 'report'; text: string }
   | { t: 'control'; action: 'pause' | 'resume' | 'speed' | 'reveal' | 'restart' | 'export'; value?: number };
 
+/** What players see about each seat while the game runs (who is in it, whether its AI is still active). */
+export interface SeatState {
+  kind: SeatConfig['kind'];
+  style?: string;
+  connected: boolean;
+  name?: string;
+  /** Agents: milliseconds since their last message. */
+  idleMs?: number;
+  /** Decision-window mode: the game is paused waiting for this seat's AI. */
+  deciding?: boolean;
+}
+
 export type ServerMessage =
   | {
       t: 'welcome';
@@ -62,6 +74,8 @@ export type ServerMessage =
   | { t: 'over'; winner: number | null; tick: number }
   /** Humans: new decision-log entries for their side (every side when revealing in --debug). */
   | { t: 'notes'; entries: NoteEntry[] }
+  /** Humans and spectators: who is in each seat and whether its AI still answers (on changes and every second). */
+  | { t: 'seats'; seats: SeatState[] }
   | { t: 'replay'; data: ReplayFile }
   | {
       t: 'error';

@@ -1,0 +1,52 @@
+// Fault injection: every way an AI match can go wrong shows plain words and the next step on the battlefield.
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Page } from 'playwright';
+import { closeBrowser, openGame } from './helpers';
+
+afterAll(closeBrowser);
+
+async function startVsAi(page: Page): Promise<void> {
+  await page.click('[data-action=mmVsAi]');
+  await page.waitForSelector('#mmPanel [data-action=aiStart]');
+  await page.click('#mmPanel [data-action=aiStart]');
+}
+
+const CASES: { name: string; mode: { code: string; reason?: string; afterTurns?: number }; expect: RegExp; retry?: false }[] = [
+  { name: 'subscription usage limit', mode: { code: 'rate_limited', reason: 'usage_limit', afterTurns: 1 }, expect: /用量上限/ },
+  { name: 'player did not allow Claude', mode: { code: 'not_granted' }, expect: /沒有允許/, retry: false },
+  { name: 'Claude service hiccup', mode: { code: 'upstream_error' }, expect: /暫時沒有回應/ },
+  { name: 'signed out', mode: { code: 'session_expired' }, expect: /重新登入/ },
+];
+
+describe('AI match failures', () => {
+  for (const c of CASES)
+    it(`${c.name}: banner says what happened and what to do`, async () => {
+      const page = await openGame({ claude: { mode: c.mode, delay: 100 } });
+      await startVsAi(page);
+      await page.waitForSelector('#sidebanner .sb', { timeout: 30_000 });
+      const text = (await page.textContent('#sidebanner')) ?? '';
+      expect(text).toMatch(c.expect);
+      expect(text).toContain('紅軍 Claude');
+      expect(text.replace(/Claude|claude\.ai/g, '')).not.toMatch(/[A-Za-z_]{4,}/); // no error codes
+      expect(await page.textContent('#topbar')).toContain('停下來了');
+      if (c.retry === false) {
+        expect(await page.$('#sidebanner [data-action=aiRetry]')).toBeNull();
+        await page.context().close();
+        return;
+      }
+      // The cause goes away (limit reset, permission given): one click and the match goes on.
+      await page.evaluate(() => ((window as unknown as { __fake: { mode: string } }).__fake.mode = 'play'));
+      await page.click('#sidebanner [data-action=aiRetry]');
+      await page.waitForFunction(() => !document.querySelector('#sidebanner .sb'), null, { timeout: 30_000 });
+      await page.waitForFunction(() => document.querySelector('#llmpanel')?.textContent?.includes('往中央推進'), null, { timeout: 30_000 });
+      await page.context().close();
+    });
+
+  it('outside Claude, a match that needs Claude cannot be started by mistake', async () => {
+    const page = await openGame();
+    await page.click('[data-action=mmWatchAi]');
+    await page.waitForSelector('#mmPanel a.btn');
+    expect(await page.$('#mmPanel [data-action=aiStart]')).toBeNull();
+    await page.context().close();
+  });
+});

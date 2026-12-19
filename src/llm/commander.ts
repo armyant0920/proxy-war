@@ -1,9 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { refusalText, toolText } from './plain';
+import { reasonText } from '../client/text';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
 import { fmtTime } from '../mcp/situation';
 import type { Connector } from '../net/channel';
-import { claudeApp, isSampleError, pageTools, sampleErrorText, type ModelTier } from './claude-app';
+import { claudeApp, isSampleError, NOT_RETRYABLE, pageTools, sampleErrorText, type ModelTier } from './claude-app';
 import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
 
 // An LLM commander that runs anywhere JavaScript runs (here: the browser).
@@ -13,12 +15,17 @@ import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } f
 export interface LogEntry {
   at: number;
   kind: 'say' | 'think' | 'tool' | 'result' | 'error' | 'info' | 'turn' | 'human';
+  /** What the player reads. */
   text: string;
+  /** The exact call or error behind it, for the problem report. */
+  raw?: string;
 }
 export type CommanderStatus = 'starting' | 'thinking' | 'acting' | 'waiting' | 'over' | 'stopped' | 'error';
 
 /** Tool calls in one decision window before we end the turn for the model. */
 const MAX_CALLS_PER_TURN = 16;
+/** An order the game did not accept (the tool still answers normally). */
+const REFUSED = /→ (refused|.*budget)/i;
 /** Tools the browser commander leaves out: one LLM commands the whole side. */
 const SKIP = new Set(['create_detachment', 'assign_units', 'update_detachment', 'disband_detachment']);
 
@@ -48,6 +55,10 @@ export class Commander {
   log: LogEntry[] = [];
   tokens = { input: 0, output: 0, cached: 0, cacheReported: false };
   turns = 0;
+  /** Why it stopped, in the player's words (status 'error'). */
+  lastError = '';
+  /** Whether 再試一次 can help (not for a missing permission or an app that cannot run tools). */
+  retryable = true;
   private abort = new AbortController();
   private client: Client | null = null;
   private link: GameLink;
@@ -93,6 +104,17 @@ export class Commander {
     return this.cfg.provider === 'claude';
   }
 
+  /** After an error (usage limit, a network hiccup…): play on from the current situation. */
+  retry(): void {
+    if (this.status !== 'error' || this.link.over) return;
+    this.lastError = '';
+    this.retryable = true;
+    this.abort = new AbortController();
+    this.set('starting');
+    this.note('info', '再試一次');
+    void this.run();
+  }
+
   stop(): void {
     if (this.status === 'stopped') return;
     this.status = 'stopped';
@@ -105,8 +127,8 @@ export class Commander {
     return this.status === 'stopped';
   }
 
-  private note(kind: LogEntry['kind'], text: string): void {
-    this.log.push({ at: Date.now(), kind, text });
+  private note(kind: LogEntry['kind'], text: string, raw?: string): void {
+    this.log.push({ at: Date.now(), kind, text, ...(raw !== undefined ? { raw } : {}) });
     if (this.log.length > 400) this.log.splice(0, this.log.length - 400);
     this.onUpdate();
   }
@@ -139,7 +161,7 @@ export class Commander {
   private finish(): void {
     if (!this.link.over) return;
     this.set('over');
-    this.note('info', `對局結束，勝方：${this.link.over.winner === null ? '平手' : this.link.over.winner === this.link.seat ? 'LLM' : '對手'}`);
+    this.note('info', `對局結束：${this.link.over.winner === null ? '平手' : this.link.over.winner === this.link.seat ? '這一方獲勝' : '這一方落敗'}`);
   }
 
   /** The prompt for a new turn: the latest situation, what the human said, the model's own recent reports. */
@@ -156,10 +178,16 @@ export class Commander {
    */
   private async runClaudeApp(system: string, tools: ToolSpec[]): Promise<void> {
     const sample = await claudeApp();
-    if (!sample) throw new LlmError('「Claude（你的訂閱）」只能在 Claude 裡開啟遊戲時使用（claude.ai 網頁、桌面版或手機 app 的 artifact）。');
+    if (!sample) {
+      this.retryable = false;
+      throw new LlmError('「Claude（你的訂閱）」只能在 Claude 裡開啟遊戲時使用（在 claude.ai 打開遊戲）。');
+    }
     const lim = await sample.limits().catch(() => null);
     const max = lim?.tools?.maxCount ?? 0;
-    if (!max) throw new LlmError(sampleErrorText({ code: 'tools_unavailable', message: '' }));
+    if (!max) {
+      this.retryable = false;
+      throw new LlmError(sampleErrorText({ code: 'tools_unavailable', message: '' }));
+    }
     const tier = (['quick', 'default', 'complex'].includes(this.cfg.model) ? this.cfg.model : 'default') as ModelTier;
     const ending = 'Give your orders with the tools, then end with your plan for this turn in one or two sentences.';
     let prompt = `The game has started. Current situation:\n${(await this.call('get_situation')).text}\n\n${ending}`;
@@ -172,13 +200,14 @@ export class Commander {
         if (this.stopped) throw new Error('the match was stopped');
         if (++calls > MAX_CALLS_PER_TURN) throw new Error(`turn limit reached (${MAX_CALLS_PER_TURN} tool calls): stop calling tools and write your short plan to end the turn`);
         this.set('acting');
-        this.note('tool', `${name} ${JSON.stringify(args)}`);
+        this.note('tool', toolText(name, args), `${name} ${JSON.stringify(args)}`);
         if (name === 'report' && typeof args.summary === 'string') this.reports.push(args.summary);
         const r = await this.call(name, args);
         if (r.error) {
-          this.note('error', `${name}：${r.text.slice(0, 200)}`);
+          this.note('result', `沒有執行：${refusalText(r.text, reasonText)}`, `${name}: ${r.text.slice(0, 300)}`);
           throw new Error(r.text.slice(0, 2000));
         }
+        if (REFUSED.test(r.text)) this.note('result', `沒有執行：${refusalText(r.text, reasonText)}`, `${name}: ${r.text.slice(0, 300)}`);
         return r.text.slice(0, 30_000);
       };
       let res: { text: string; truncated: boolean };
@@ -187,6 +216,7 @@ export class Commander {
       } catch (e) {
         if (isSampleError(e)) {
           if (this.stopped) return;
+          this.retryable = !NOT_RETRYABLE.has(e.code);
           if (e.text) this.note('say', e.text);
           throw new LlmError(sampleErrorText(e));
         }
@@ -221,7 +251,7 @@ export class Commander {
       const app = this.cfg.provider === 'claude';
       const turnNote = app ? `${APP_NOTE}${this.link.windowMode ? ' The game is paused while you think.' : ' The game runs in real time while you think.'}` : this.link.windowMode ? WINDOW_NOTE : REALTIME_NOTE;
       const system = `${INSTRUCTIONS}\n\n${turnNote}${subNote}${docNote}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
-      this.note('info', `已連上對局，${tools.length} 個工具可用`);
+      this.note('info', '已加入對局', `connected, ${tools.length} tools`);
       if (app) {
         await this.runClaudeApp(system, tools);
         return this.finish();
@@ -262,10 +292,10 @@ export class Commander {
               continue;
             }
             callsThisTurn++;
-            this.note('tool', `${c.name} ${JSON.stringify(c.args)}`);
+            this.note('tool', toolText(c.name, c.args), `${c.name} ${JSON.stringify(c.args)}`);
             if (c.name === 'report' && typeof c.args.summary === 'string') this.reports.push(c.args.summary);
             const r = await this.call(c.name, c.args);
-            if (r.error) this.note('error', `${c.name}：${r.text.slice(0, 200)}`);
+            if (r.error || REFUSED.test(r.text)) this.note('result', `沒有執行：${refusalText(r.text, reasonText)}`, `${c.name}: ${r.text.slice(0, 300)}`);
             results.push({ id: c.id, name: c.name, text: r.text, error: r.error });
           }
           msgs.push({ role: 'tool', results });
@@ -285,6 +315,7 @@ export class Commander {
       this.finish();
     } catch (e) {
       if (this.stopped || (e as Error).name === 'AbortError') return;
+      this.lastError = (e as Error).message;
       this.note('error', (e as Error).message + (e instanceof LlmError && e.hint ? `\n${e.hint}` : ''));
       this.set('error');
       if (e instanceof LlmError && e.kind === 'model') {
