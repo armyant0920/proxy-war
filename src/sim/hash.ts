@@ -66,6 +66,8 @@ export function hashState(state: GameState): string {
       num(u.push.left);
     }
     num(u.busyUntil);
+    num(u.fx);
+    num(u.fy);
   }
   for (const m of state.missiles) {
     num(m.id);

@@ -26,6 +26,17 @@ export function getEntity(state: GameState, id: EntityId): Unit | Building | und
 }
 
 export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x: number, y: number): Unit {
+  // Faces the middle of the map to begin with (mirrored for the other side).
+  let fx = state.map.width / 2 - x;
+  let fy = state.map.height / 2 - y;
+  const fl = Math.sqrt(fx * fx + fy * fy);
+  if (fl > 1e-6) {
+    fx /= fl;
+    fy /= fl;
+  } else {
+    fx = owner === 0 ? 1 : -1;
+    fy = 0;
+  }
   const u: Unit = {
     id: newId(state),
     type,
@@ -50,6 +61,8 @@ export function createUnit(state: GameState, owner: PlayerId, type: UnitType, x:
     dash: null,
     push: null,
     busyUntil: 0,
+    fx,
+    fy,
   };
   state.units.push(u);
   return u;

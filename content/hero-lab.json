@@ -75,6 +75,25 @@
       "cost": 0,
       "buildTime": 0,
       "pop": 0
+    },
+    "trooper_follow": {
+      "name": "突擊隊長（跟隨視角）",
+      "hp": 620,
+      "damage": 20,
+      "range": 5.5,
+      "cooldown": 0.7,
+      "speed": 3.3,
+      "sight": 10,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true,
+      "cone": {
+        "angle": 110,
+        "range": 13,
+        "near": 2.5
+      }
     }
   },
   "skills": {
@@ -222,6 +241,106 @@
           ]
         }
       ]
+    },
+    "assault_rifle": {
+      "name": "突擊步槍",
+      "text": "rapid fire: each shot stops at the first thing in its way",
+      "kind": "effects",
+      "target": "direction",
+      "range": 12,
+      "cooldown": 0.15,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 14,
+        "speed": 36
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.12,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "pump_shotgun": {
+      "name": "霰彈槍",
+      "text": "a wide blast in front, slow to reload; cover blocks it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4.5,
+      "cooldown": 0.9,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 60,
+        "radius": 4.5,
+        "angle": 55
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "blocked": true,
+          "structures": 0.5,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.6,
+              "time": 0.12
+            }
+          ]
+        }
+      ]
+    },
+    "frag": {
+      "name": "手榴彈",
+      "text": "thrown over walls to a point; goes off after a short fuse, hurting enemies around it and breaking obstacles",
+      "kind": "effects",
+      "target": "point",
+      "range": 9,
+      "cooldown": 6,
+      "unlock": 1,
+      "p": {
+        "damage": 130,
+        "radius": 2.3,
+        "fuse": 0.7
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 10,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$fuse",
+              "structures": 2,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "weapon": true
     }
   },
   "talents": {
@@ -288,6 +407,15 @@
           "conc_long"
         ]
       }
+    },
+    "trooper_follow": {
+      "skills": [
+        "assault_rifle",
+        "pump_shotgun",
+        "frag",
+        "concussion"
+      ],
+      "talents": {}
     }
   }
 }

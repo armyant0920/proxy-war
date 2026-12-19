@@ -276,6 +276,18 @@ export function updateUnits(state: GameState): void {
       // already in range, never chasing.
       const o = u.order;
       if ((o.dx !== 0 || o.dy !== 0) && !rooted(u)) steerStep(state, u, o.dx, o.dy, st.speed / TICK_RATE);
+      // Faces where it aims, else where it walks.
+      if (o.ax !== undefined && o.ay !== undefined) {
+        u.fx = o.ax;
+        u.fy = o.ay;
+      } else if (o.dx !== 0 || o.dy !== 0) {
+        u.fx = o.dx;
+        u.fy = o.dy;
+      }
+      if (o.autoFire === false) {
+        u.targetId = null;
+        continue;
+      }
       // While walking, only what is ahead (within 70° of the way it walks): a hero running
       // past an enemy does not keep twisting round to shoot it. Standing still: any direction.
       const walking = o.dx !== 0 || o.dy !== 0;
@@ -295,6 +307,7 @@ export function updateUnits(state: GameState): void {
         u.lastCombat = state.tick;
         const aim = aimPoint(u, t);
         state.events.push({ shooterId: u.id, targetId: t.id, x1: u.x, y1: u.y, x2: aim.x, y2: aim.y, melee: def.range < 1 });
+        if (o.ax === undefined) faceTo(u, aim.x, aim.y);
       }
       continue;
     }
@@ -361,6 +374,7 @@ export function updateUnits(state: GameState): void {
           u.cooldown = st.cooldown;
           u.lastCombat = state.tick;
           const aim = aimPoint(u, target);
+          faceTo(u, aim.x, aim.y);
           state.events.push({
             shooterId: u.id,
             targetId: target.id,
@@ -415,6 +429,16 @@ export function updateUnits(state: GameState): void {
     }
   }
   for (const h of hits) applyDamage(state, h.target, h.damage, h.from);
+}
+
+/** Turn to face a point (nothing changes when it is right on top). */
+export function faceTo(u: Unit, x: number, y: number): void {
+  const vx = x - u.x;
+  const vy = y - u.y;
+  const l = Math.sqrt(vx * vx + vy * vy);
+  if (l < 1e-6) return;
+  u.fx = vx / l;
+  u.fy = vy / l;
 }
 
 /** cos 70°: how far to the side a walking, steered unit still shoots. */

@@ -388,6 +388,32 @@
         "hero": {
           "type": "boolean",
           "description": "這是英雄的身體，不能生產"
+        },
+        "cone": {
+          "type": "object",
+          "description": "選填：只看得到面向的扇形（angle 度、range 格）和身邊 near 格，岩石擋視線",
+          "required": [
+            "angle",
+            "range",
+            "near"
+          ],
+          "properties": {
+            "angle": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 360
+            },
+            "range": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "near": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            }
+          }
         }
       }
     },
@@ -617,6 +643,10 @@
               }
             }
           }
+        },
+        "weapon": {
+          "type": "boolean",
+          "description": "武器：跟隨視角按住開火、和其他武器切換"
         }
       }
     },

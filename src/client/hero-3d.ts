@@ -7,12 +7,13 @@ import { defaultModels } from '../art/bake';
 import trooperModel from '../art/models/heroes/trooper.json';
 import dummyModel from '../art/models/heroes/dummy.json';
 import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
-import { unitDef } from '../sim/index';
+import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
 
 /** Models for unit types: the hero test area's own, then the 未來戰爭 set for RTS units. */
 export function labModels(): Record<string, ModelDef> {
-  return { ...defaultModels('grim').units, trooper: trooperModel as unknown as ModelDef, dummy: dummyModel as unknown as ModelDef };
+  const trooper = trooperModel as unknown as ModelDef;
+  return { ...defaultModels('grim').units, trooper, trooper_follow: trooper, dummy: dummyModel as unknown as ModelDef };
 }
 
 const PROP_MODELS: Record<string, ModelDef> = {
@@ -173,7 +174,11 @@ export class Hero3D {
   }
 
   /** Draw the bodies for this frame into the canvas (same size as the 2D canvas). */
-  render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number): HTMLCanvasElement | null {
+  /**
+   * `follow`: the follow view — the camera stands behind (hx, hy) looking the way (fx, fy), and
+   * that ground point shows at screen pixel (sx, sy). Without it: north up, as the 2D camera.
+   */
+  render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number, follow?: { hx: number; hy: number; fx: number; fy: number; sx: number; sy: number }): HTMLCanvasElement | null {
     if (!this.gl) return null;
     // Turning goes by time, not frames: a phone drawing 30 frames a second turns as fast as a PC at 144.
     const dt = Math.min(0.1, Math.max(0, (now - (this.lastNow || now)) / 1000));
@@ -185,13 +190,25 @@ export class Hero3D {
     // A ground point at the screen's centre, and the camera looking at it from the tilt.
     const tx = cam.x + cam.viewW / (2 * z);
     const tz = cam.y + cam.viewH / (2 * z * sinE);
-    this.cam.left = -cam.viewW / (2 * z);
-    this.cam.right = cam.viewW / (2 * z);
-    this.cam.top = cam.viewH / (2 * z);
-    this.cam.bottom = -cam.viewH / (2 * z);
-    this.cam.position.set(tx, sinE * 100, tz + cosE * 100);
-    this.cam.up.set(0, cosE, -sinE);
-    this.cam.lookAt(tx, 0, tz);
+    if (follow) {
+      // Looking along (fx, fy) from behind and above; the hero's ground point at (sx, sy).
+      const { hx, hy, fx, fy, sx, sy } = follow;
+      this.cam.left = -sx / z;
+      this.cam.right = (cam.viewW - sx) / z;
+      this.cam.top = sy / z;
+      this.cam.bottom = -(cam.viewH - sy) / z;
+      this.cam.position.set(hx - fx * cosE * 100, sinE * 100, hy - fy * cosE * 100);
+      this.cam.up.set(fx * sinE, cosE, fy * sinE);
+      this.cam.lookAt(hx, 0, hy);
+    } else {
+      this.cam.left = -cam.viewW / (2 * z);
+      this.cam.right = cam.viewW / (2 * z);
+      this.cam.top = cam.viewH / (2 * z);
+      this.cam.bottom = -cam.viewH / (2 * z);
+      this.cam.position.set(tx, sinE * 100, tz + cosE * 100);
+      this.cam.up.set(0, cosE, -sinE);
+      this.cam.lookAt(tx, 0, tz);
+    }
     this.cam.updateProjectionMatrix();
 
     // Obstacles.
@@ -271,7 +288,18 @@ export class Hero3D {
     // The dead: play the death, lie there, sink away.
     for (const [id, b] of this.bodies) {
       if (live.has(id)) continue;
-      if (b.dead === null) b.dead = now;
+      if (b.dead === null) {
+        // Gone from view, or gone for good: only a unit that vanished where we can see died.
+        const tx = Math.floor(b.root.position.x), ty = Math.floor(b.root.position.z);
+        const seen = tx >= 0 && ty >= 0 && tx < obs.map.width && ty < obs.map.height && obs.vision[ty * obs.map.width + tx] === VISIBLE;
+        if (!seen) {
+          this.scene.remove(b.root);
+          dispose(b.root);
+          this.bodies.delete(id);
+          continue;
+        }
+        b.dead = now;
+      }
       const t = (now - b.dead) / 1000;
       pose(b.model, b.def, b.def.anims?.death ? 'death' : 'idle', t);
       if (!b.def.anims?.death) b.model.rotation.x = Math.min(1, t * 2) * -1.4;

@@ -105,6 +105,15 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.pop`, u.pop, 0, 100);
     num(`${p}.vsBuildings`, u.vsBuildings, 0, 100, true);
     num(`${p}.fromTowers`, u.fromTowers, 0, 100, true);
+    if (u.cone !== undefined) {
+      if (!isObj(u.cone)) err(`${p}.cone`, 'must be { angle, range, near }');
+      else {
+        const c = u.cone as Record<string, unknown>;
+        num(`${p}.cone.angle`, c.angle, 1, 360);
+        num(`${p}.cone.range`, c.range, 0, 50);
+        num(`${p}.cone.near`, c.near, 0, 50);
+      }
+    }
     if (u.hero !== undefined && typeof u.hero !== 'boolean') err(`${p}.hero`, 'must be true or false');
   }
 
@@ -260,6 +269,7 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.unlock`, sk.unlock, 1, 100);
     if (!isObj(sk.p)) err(`${p}.p`, 'must be an object of numbers');
     else for (const [pk, pv] of Object.entries(sk.p)) num(`${p}.p.${pk}`, pv);
+    if (sk.weapon !== undefined && typeof sk.weapon !== 'boolean') err(`${p}.weapon`, 'must be true or false');
     if (sk.kind === 'effects') {
       effectsOk(`${p}.effects`, sk.effects, isObj(sk.p) ? sk.p : {}, 0);
       num(`${p}.windup`, sk.windup, 0, 10, true);

@@ -10,29 +10,8 @@ import { applyDamage, maxHp, unitStats } from './heroes';
 import { canOccupy, tileWalkable } from './map';
 import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, Prop, Unit } from './types';
 
-const PI = 3.141592653589793;
-
-/** cos of an angle in degrees, from a polynomial (Math.cos is not the same on every machine). */
-export function cosDeg(deg: number): number {
-  let a = deg % 360;
-  if (a < 0) a += 360;
-  if (a > 180) a = 360 - a;
-  let sign = 1;
-  if (a > 90) {
-    a = 180 - a;
-    sign = -1;
-  }
-  const x = (a * PI) / 180;
-  const x2 = x * x;
-  // Taylor series to x^14: error below 1e-11 on [0, pi/2].
-  let term = 1;
-  let sum = 1;
-  for (let k = 1; k <= 7; k++) {
-    term = (-term * x2) / ((2 * k - 1) * (2 * k));
-    sum += term;
-  }
-  return sign * sum;
-}
+export { cosDeg } from './geometry';
+import { cosDeg } from './geometry';
 
 const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
 
@@ -172,6 +151,10 @@ export function castEffects(state: GameState, caster: Unit, skill: string, effec
     dy = 0;
   }
   state.events.push({ shooterId: caster.id, targetId: 0, x1: caster.x, y1: caster.y, x2: px, y2: py, melee: false, fx: 'cast', skill });
+  if (len > 1e-6) {
+    caster.fx = dx;
+    caster.fy = dy;
+  }
   const ctx: EffectCtx = { owner: caster.owner, casterId: caster.id, skill, x: caster.x, y: caster.y, dx, dy, px, py, range };
   const w = secsToTicks(windup);
   if (w > 0) {

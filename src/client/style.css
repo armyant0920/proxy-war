@@ -449,3 +449,9 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #voiceBubble b { color: #ffd166; }
 #voiceBubble span { font-size: 16px; }
 #voiceBubble small { color: #a9ad98; }
+#herolab .hl-fire { width: 96px; height: 96px; border-radius: 50%; border: 3px solid #e0a040; background: radial-gradient(circle at 50% 40%, #7a3b1c, #3a1a0c); color: #ffe2b0; font-size: 20px; font-weight: 800; touch-action: none; align-self: center; }
+#herolab .hl-skill.weapon .hl-k { color: #9fd8ff; }
+@media (max-width: 760px), (pointer: coarse) {
+  #herolab .hl-skills:has(.hl-fire) { grid-template-columns: repeat(2, 64px) 96px; }
+  #herolab .hl-skills .hl-fire { grid-row: span 2; grid-column: 3; }
+}

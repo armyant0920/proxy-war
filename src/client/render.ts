@@ -165,6 +165,10 @@ export class Renderer {
   readonly fx = new SkillFx();
   /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
   bodies: ((u: ObsUnit) => boolean) | null = null;
+  /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
+  fogExplored = 120;
+  /** Turns the whole field before drawing (the hero test area's follow view rotates it with the hero). */
+  viewXform: ((ctx: CanvasRenderingContext2D) => void) | null = null;
   /** Drawn over the ground and units, under effects and marks (the live 3D bodies). */
   midLayer: ((ctx: CanvasRenderingContext2D, r: RenderInput) => void) | null = null;
 
@@ -433,7 +437,7 @@ export class Renderer {
     let a = new Float32Array(W2 * H2);
     for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
       const v = obs.vision[(y >> 1) * width + (x >> 1)];
-      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : 120;
+      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : this.fogExplored;
     }
     if (!revealAll) {
       const b = new Float32Array(W2 * H2);
@@ -463,6 +467,7 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, cam.viewW, cam.viewH);
+    if (this.viewXform) this.viewXform(ctx);
     const z = cam.zoom;
     const obs = r.obs;
     const now = r.now;

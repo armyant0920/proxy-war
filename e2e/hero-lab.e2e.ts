@@ -116,4 +116,45 @@ describe('英雄測試區', () => {
     await page.waitForFunction(() => !document.querySelector('#hlHud [data-slot="0"] .hl-cdn')?.textContent, null, { timeout: 5000 });
     expect(errors).toEqual([]);
   }, 120_000);
+
+  it('follow view: turns with the hero, fires by hand, one weapon at a time; on a phone too', async () => {
+    const page = await openGame({ viewport: { width: 1200, height: 720 } });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmHeroLab]');
+    await page.waitForSelector('#herolab:not([hidden])');
+    await page.click('#hlHelp [data-hl=help]');
+    await page.click('#herolab [data-hl="mode:follow"]');
+    const help = await shown(page, '#hlHelp');
+    expect(help).toContain('只看得到前方');
+    expect(JARGON.exec(help)).toBeNull();
+    await page.click('#hlHelp [data-hl=help]');
+    // Nothing fires on its own; holding the space bar fires the rifle (weapon 1).
+    await page.keyboard.down('d');
+    await page.waitForTimeout(300);
+    await page.keyboard.up('d');
+    await page.keyboard.down(' ');
+    await cooling(page, 0);
+    await page.keyboard.up(' ');
+    // 2: the shotgun is now in hand and the left button fires it.
+    await page.keyboard.press('2');
+    await page.waitForFunction(() => document.querySelector('#hlHud [data-slot="1"].on'));
+    await page.mouse.click(600, 300);
+    await cooling(page, 1);
+    expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
+    expect(errors).toEqual([]);
+
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await phone.click('[data-action=mmMore]');
+    await phone.click('#mmPanel [data-action=mmHeroLab]');
+    await phone.waitForSelector('#herolab:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#herolab [data-hl="mode:follow"]');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#hlHud [data-weapon="2"]');
+    await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"].on'));
+    await phone.tap('#hlHud [data-fire]');
+    await cooling(phone, 2);
+  }, 120_000);
 });
