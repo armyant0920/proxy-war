@@ -129,6 +129,18 @@ describe('lobby (M5d)', () => {
     expect((await post({ seats: ['human', 'bot'] })).status).toBe(201);
   });
 
+  it('never sweeps the command-line room MAIN, even when nobody has been in it for a long time', async () => {
+    // Regression: agents (e.g. Claude Desktop bridges) reconnect to MAIN after a restart; it must still be there.
+    const s = await serve({ port: 0, tickMs: 5, seats: [{ kind: 'agent' }, { kind: 'agent' }] });
+    servers.push(s);
+    s.lobby.sweep(Date.now() + 60 * 60_000);
+    expect(s.lobby.get('MAIN')).toBeDefined();
+    const a = client(`ws://localhost:${s.port}/ws`, { t: 'hello', role: 'agent', seat: 0 });
+    await until(() => a.got.some((m) => m.t === 'welcome' || m.t === 'error'));
+    expect(a.got.some((m) => m.t === 'welcome')).toBe(true);
+    a.ws.close();
+  });
+
   it('a server started with seats still has its room at /ws (code MAIN) next to lobby rooms', async () => {
     const s = await serve({ port: 0, tickMs: 5, seats: [{ kind: 'human' }, { kind: 'bot', style: 'balanced' }] });
     servers.push(s);

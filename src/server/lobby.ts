@@ -29,6 +29,8 @@ export interface LobbyRoom {
   created: number;
   /** Last time someone was connected (ms). */
   active: number;
+  /** Never swept: the room from the server's command line, which agents reach without a code. */
+  pinned?: boolean;
 }
 
 export class LobbyError extends Error {
@@ -56,8 +58,8 @@ export class Lobby {
   }
 
   /** Register a room made elsewhere (the one from the server's command line). */
-  add(room: Room, name: string, code = this.newCode()): LobbyRoom {
-    const r: LobbyRoom = { code, name, room, created: Date.now(), active: Date.now() };
+  add(room: Room, name: string, code = this.newCode(), pinned = false): LobbyRoom {
+    const r: LobbyRoom = { code, name, room, created: Date.now(), active: Date.now(), ...(pinned ? { pinned } : {}) };
     this.rooms.set(code, r);
     return r;
   }
@@ -109,7 +111,7 @@ export class Lobby {
   /** Drop rooms nobody has been in for a while (sooner once the game is over). */
   sweep(now = Date.now()): void {
     for (const [code, r] of this.rooms) {
-      if (r.room.clientCount > 0) {
+      if (r.pinned || r.room.clientCount > 0) {
         r.active = now;
         continue;
       }

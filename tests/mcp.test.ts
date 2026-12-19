@@ -44,6 +44,18 @@ describe('MCP bridge', () => {
     expect(client.getInstructions()).toMatch(/wait_for_event/);
   });
 
+  it('reports a missing room instead of hanging until the client times out', async () => {
+    // Regression: a NO_ROOM reply used to leave the tool call waiting forever.
+    const srv = await startServer({ port: 0, tickMs: 5, seats: [{ kind: 'agent' }, { kind: 'agent' }] });
+    cleanup = () => srv.close();
+    const link = new GameLink(`ws://localhost:${srv.port}/ws?room=ZZZZ`, 0, 'test');
+    const outcome = await Promise.race([
+      link.ensure().then(() => 'joined', (e: Error) => e.message),
+      new Promise((r) => setTimeout(() => r('hung'), 3000)),
+    ]);
+    expect(outcome).toMatch(/no room ZZZZ/);
+  });
+
   it('a commander using only MCP tools plays a full match to the end', async () => {
     const { call, srv } = await setup({});
     expect(await call('get_rules')).toMatch(/WIN: destroy the enemy hq/);
