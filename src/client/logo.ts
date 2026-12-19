@@ -34,6 +34,6 @@ export const LOGO_HTML = `<div class="logo">
   <div class="logo-mark">${EMBLEM_SVG}</div>
   <div class="logo-words">
     <div class="logo-title"><span style="color:${BLUE}">PROXY</span> <span style="color:${RED}">WAR</span></div>
-    <div class="logo-sub">代理戰爭<span class="logo-code">開發代號</span></div>
+    <div class="logo-sub">代理戰爭<span class="logo-code">試玩版</span></div>
   </div>
 </div>`;

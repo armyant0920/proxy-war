@@ -44,8 +44,8 @@ export const manifest = {
     window: {
       type: 'number',
       title: '等 Claude 想（秒）',
-      description: '遊戲每過幾秒停一下，等 Claude 想好再繼續；0 表示不停（Claude 想的時候遊戲照跑）。',
-      default: 15,
+      description: '0（預設）：遊戲一直進行，部隊自己作戰，Claude 每隔一段時間調整戰略。填秒數：遊戲每過這麼多秒停一下，等 Claude 想好再繼續。',
+      default: 0,
       min: 0,
       max: 60,
       required: false,

@@ -94,6 +94,35 @@ describe('Claude on the subscription (artifact runtime)', () => {
     expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(12 * 20 - 20);
   }, 30_000);
 
+  it('real time on the subscription: a busy battle does not shorten the pace, a message from the player does', async () => {
+    fakeRuntime(async () => 'plan');
+    // Rush bot against an idle side: contact and losses (major events) come early and often.
+    const room = new Room({ seats: [{ kind: 'bot', style: 'rush' }, { kind: 'agent' }], seed: 9, tickMs: 2 });
+    const cmd = new Commander({ provider: 'claude', baseUrl: '', model: 'default', apiKey: '' }, memoryConnector(room, 'x'), 1, () => {}, { every: 20 });
+    void cmd.run();
+    const t0 = Date.now();
+    const starts: number[] = [];
+    let last = 0;
+    let told = false;
+    while (cmd.turns < 4 && Date.now() - t0 < 25_000 && cmd.status !== 'error' && !room.state.over) {
+      if (cmd.turns !== last) {
+        last = cmd.turns;
+        starts.push(room.state.tick);
+        if (cmd.turns === 3 && !told) {
+          told = true;
+          await new Promise((r) => setTimeout(r, 30));
+          cmd.tell('先守家');
+        }
+      }
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    cmd.stop();
+    room.stop();
+    expect(starts.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < 3; i++) expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(20 * 20 - 20);
+    if (starts.length >= 4) expect(starts[3]! - starts[2]!).toBeLessThan(20 * 20 - 20);
+  }, 40_000);
+
   it('a refused tool call goes back to Claude as an error and the turn goes on', async () => {
     let seen = '';
     fakeRuntime(async (_i, tools) => {

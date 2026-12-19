@@ -4,6 +4,7 @@ import { reasonText } from '../client/text';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
 import { fmtTime } from '../mcp/situation';
+import { TICK_RATE } from '../sim/index';
 import type { Connector } from '../net/channel';
 import { claudeApp, isSampleError, NOT_RETRYABLE, pageTools, sampleErrorText, type ModelTier } from './claude-app';
 import { chat, listModels, LlmError, type LlmConfig, type Msg, type ToolSpec } from './providers';
@@ -143,8 +144,22 @@ export class Commander {
    * window (a paused game, a throttled background tab), so it gets no 60-second limit; other
    * failures go back to the model as a tool error instead of ending the commander.
    */
-  private async call(name: string, args: Record<string, unknown> = {}): Promise<{ text: string; error: boolean }> {
-    if (name === 'wait_for_event' && this.opts.every && !this.link.windowMode) {
+  /**
+   * Between turns on the Claude subscription: let the chosen pace pass (every N game seconds) so a
+   * busy battle does not turn every skirmish into a new call; a message from the player ends the wait.
+   */
+  private async waitTurn(): Promise<string> {
+    if (this.link.windowMode || !this.opts.every) return (await this.call('wait_for_event')).text;
+    const start = this.link.tick;
+    const told = this.told.length;
+    const target = this.opts.every * TICK_RATE;
+    while (!this.stopped && !this.link.over && this.told.length === told && this.link.tick - start < target) await this.link.waitTicks(TICK_RATE);
+    // One short look: the situation with everything that happened during the wait.
+    return (await this.call('wait_for_event', { max_seconds: 1 }, false)).text;
+  }
+
+  private async call(name: string, args: Record<string, unknown> = {}, pace = true): Promise<{ text: string; error: boolean }> {
+    if (pace && name === 'wait_for_event' && this.opts.every && !this.link.windowMode) {
       const asked = typeof args.max_seconds === 'number' ? args.max_seconds : 0;
       args = { ...args, max_seconds: Math.min(30, Math.max(asked, this.opts.every)) };
     }
@@ -226,7 +241,7 @@ export class Commander {
       if (res.truncated) this.note('error', '這一輪的回答被截斷（太長或太久）。');
       if (this.stopped || this.link.over) break;
       this.set('waiting');
-      const next = (await this.call('wait_for_event')).text;
+      const next = await this.waitTurn();
       this.turns++;
       this.note('turn', `第 ${this.turns} 輪・${fmtTime(this.link.tick)}`);
       prompt = this.nextTurn(next, ending);
