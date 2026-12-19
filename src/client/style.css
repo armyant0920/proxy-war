@@ -9,6 +9,9 @@ button { background: #262d21; color: #e6e6dc; border: 1px solid #3c4634; border-
 button:hover { background: #313a2a; }
 button.on { background: #3e5a30; border-color: #7cc265; }
 button:disabled { opacity: 0.4; cursor: default; }
+a.btn { display: inline-block; background: #3e5a30; color: #e6e6dc; border: 1px solid #7cc265; border-radius: 4px; padding: 4px 9px; text-decoration: none; }
+a.btn:hover { background: #4a6b39; }
+.mm-small { font-size: 12px; padding: 2px 8px; }
 #view { flex: 1; position: relative; min-height: 0; }
 #game { width: 100%; height: 100%; display: block; cursor: default; }
 #game.target { cursor: crosshair; }

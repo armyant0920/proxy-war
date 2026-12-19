@@ -26,6 +26,7 @@ import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
 import { saveFile } from './save-file';
+import { bigScreenHelpHtml, isFullscreen, toggleFullscreen } from './screen';
 import { GestureRecognizer } from './gestures';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { gameMenuHtml, loadSettings, mainMenuHtml, saveSettings, settingsHtml, skirmishHtml, type Settings } from './menu';
@@ -1846,6 +1847,7 @@ class App {
       <span class="speeds">${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</span>`}
       ${this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : ''}
       <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
+      <button data-action="fullscreen" title="放大戰場">${isFullscreen() ? '結束全螢幕' : '全螢幕'}</button>
       <button data-action="gameMenu" class="menu-btn" title="F10，或沒有選取東西時按 Esc">選單</button>`;
     if (stats !== this.hudParts.stats) {
       this.hudParts.stats = stats;
@@ -2028,6 +2030,14 @@ class App {
         return;
       case 'mmHelp':
         this.toggleHelp();
+        return;
+      case 'fullscreen':
+        void toggleFullscreen().then((r) => {
+          if (r !== 'refused') return;
+          overlayCard.dataset.kind = 'bigscreen';
+          overlayCard.innerHTML = bigScreenHelpHtml(this.hasClaudeApp === true, this.touch || matchMedia('(pointer: coarse)').matches);
+          overlay.classList.add('show');
+        });
         return;
       // ---- in-game menu ----
       case 'gameMenu':
@@ -2313,6 +2323,10 @@ window.addEventListener('keydown', (e) => app.onKey(e));
 window.addEventListener('keyup', (e) => app.keys.delete(e.key));
 window.addEventListener('blur', () => app.keys.clear());
 window.addEventListener('resize', () => app.renderer.resize());
+document.addEventListener('fullscreenchange', () => {
+  app.renderer.resize();
+  mainMenu.querySelectorAll('[data-action=fullscreen]').forEach((b) => (b.textContent = isFullscreen() ? '結束全螢幕' : '全螢幕'));
+});
 // HUD buttons act on mousedown so a HUD refresh between press and release cannot eat the click.
 rbSlider.addEventListener('input', () => (app.seeking = true));
 rbSlider.addEventListener('change', () => {

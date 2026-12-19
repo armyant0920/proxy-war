@@ -52,7 +52,7 @@ export function mainMenuHtml(version: string): string {
         <button data-action="mmSettings">設定</button>
         <button data-action="mmHelp">操作說明</button>
       </nav>
-      <div class="mm-foot">v${esc(version)}・開發中　背景是一場正在進行的 bot 對戰</div>
+      <div class="mm-foot"><button data-action="fullscreen" class="mm-small">全螢幕</button> <claude-share></claude-share> v${esc(version)}・開發中</div>
     </div>
     <div class="mm-panel" id="mmPanel" hidden></div>`;
 }
