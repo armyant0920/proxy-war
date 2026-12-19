@@ -80,6 +80,11 @@ import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** Art test styles (the ids ArtSkin takes, plus 'classic' for today's shapes). */
+/** Art test model sets (ids as in src/art/bake.ts MODEL_SETS; listed here so the menu needs no 3D code). */
+const ART_SETS = [
+  { id: 'grim', name: '未來戰爭（統一風格）', short: '未來戰爭' },
+  { id: 'mixed', name: '混搭（第一版）', short: '混搭' },
+];
 const ART_LOOKS = [
   { id: 'classic', name: '原本的圖形' },
   { id: 'toon', name: '卡通描邊' },
@@ -216,7 +221,7 @@ class App {
   customContent: Content | undefined = undefined;
   private contentEditor: ContentEditor | null = null;
   // ---- art test (測試中): model sprites, art styles and a tilted camera ----
-  artChoice: ArtTestChoices = { look: 'toon', view: 'tilt', mode: 'watch' };
+  artChoice: ArtTestChoices = { set: 'grim', look: 'toon', view: 'tilt', mode: 'watch' };
   /** Model sprites being prepared (0..1), or null. */
   artProgress: number | null = null;
   /** The test bar on the battlefield is showing. */
@@ -247,7 +252,7 @@ class App {
    * Art test: draw units and buildings from model sprites in one style ('classic' = the shapes
    * the game draws today), with the camera straight down or tilted.
    */
-  async setArt(look: string, view: 'top' | 'tilt'): Promise<void> {
+  async setArt(look: string, view: 'top' | 'tilt', set = this.artChoice.set): Promise<void> {
     const job = ++this.artJob;
     const cam = this.camera;
     const mid = cam.toWorld(cam.viewW / 2, cam.viewH / 2);
@@ -260,7 +265,7 @@ class App {
       this.renderArtBar();
       try {
         const [{ ArtSkin }, { loadArtModels }] = await Promise.all([import('../art/bake'), import('./char-editor')]);
-        const skin = new ArtSkin(look as Look, el, [playerColor(0), playerColor(1)], loadArtModels());
+        const skin = new ArtSkin(look as Look, el, [playerColor(0), playerColor(1)], loadArtModels(set));
         const content = this.state.content;
         await skin.bake((t) => content.units[t]?.radius ?? 0.35, (k) => {
           if (job !== this.artJob) return;
@@ -281,6 +286,7 @@ class App {
     cam.centerOn(mid.x, mid.y);
     this.artChoice.look = look;
     this.artChoice.view = view;
+    this.artChoice.set = set;
     this.renderArtBar();
     if (this.inMenu && this.menuPanel === 'art') this.showMenuPanel('art');
   }
@@ -290,6 +296,7 @@ class App {
     const pickv = (n: string) => (mmPanel.querySelector(`input[name=${n}]:checked`) as HTMLInputElement | null)?.value;
     const look = pickv('atLook') ?? this.artChoice.look;
     const view = (pickv('atView') ?? this.artChoice.view) as 'top' | 'tilt';
+    this.artChoice.set = pickv('atSet') ?? this.artChoice.set;
     this.artChoice.mode = (pickv('atMode') ?? this.artChoice.mode) as 'watch' | 'play';
     await this.setArt(look, view);
     this.exitMenu();
@@ -312,7 +319,7 @@ class App {
     bar.hidden = !this.artOn || this.inMenu;
     if (bar.hidden) return;
     const sel = (id: string, opts: [string, string][], v: string) => `<select id="${id}"${this.artProgress !== null ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
-    bar.innerHTML = `<b>測試</b> 風格 ${sel('atBarLook', ART_LOOKS.map((l) => [l.id, l.name]), this.artChoice.look)}
+    bar.innerHTML = `<b>測試</b> 套組 ${sel('atBarSet', ART_SETS.map((m) => [m.id, m.short]), this.artChoice.set)} 風格 ${sel('atBarLook', ART_LOOKS.map((l) => [l.id, l.name]), this.artChoice.look)}
       視角 ${sel('atBarView', [['top', '正上方'], ['tilt', '斜角']], this.artChoice.view)}
       ${this.artProgress !== null ? `<span>準備中 ${Math.round(this.artProgress * 100)}%</span>` : ''}
       <button data-action="mmCharEditor">角色編輯器</button> <button data-action="artEnd" title="回到原本的圖形和視角">結束測試</button>`;
@@ -325,6 +332,7 @@ class App {
         (k, id) => (k === 'units' ? this.state.content.units[id]?.name : this.state.content.buildings[id]?.name) ?? id,
         () => {
           if (this.artChoice.look === 'classic') this.artChoice.look = 'toon';
+          this.artChoice.set = this.charEditor?.set ?? this.artChoice.set;
           this.charEditor?.close();
           if (this.inMenu) {
             this.showMenuPanel('art');
@@ -340,7 +348,7 @@ class App {
     }
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
-    this.charEditor.open();
+    this.charEditor.open(this.artChoice.set);
   }
 
   openEditor(): void {
@@ -472,7 +480,7 @@ class App {
     mmPanel.hidden = false;
     this.menuPanel = kind;
     if (kind === 'art') {
-      mmPanel.innerHTML = artTestHtml({ ...this.artChoice, looks: ART_LOOKS, progress: this.artProgress });
+      mmPanel.innerHTML = artTestHtml({ ...this.artChoice, looks: ART_LOOKS, sets: ART_SETS, progress: this.artProgress });
       return;
     }
     if (kind === 'desktop') {
@@ -2812,7 +2820,8 @@ const artBar = $<HTMLDivElement>('arttest');
 artBar.addEventListener('change', () => {
   const look = (artBar.querySelector('#atBarLook') as HTMLSelectElement | null)?.value ?? app.artChoice.look;
   const view = ((artBar.querySelector('#atBarView') as HTMLSelectElement | null)?.value ?? app.artChoice.view) as 'top' | 'tilt';
-  void app.setArt(look, view);
+  const set = (artBar.querySelector('#atBarSet') as HTMLSelectElement | null)?.value ?? app.artChoice.set;
+  void app.setArt(look, view, set);
 });
 for (const el of [topbar, commands, overlay, replayBar, llmPanel, mainMenu, sideBanner, artBar]) {
   el.addEventListener('mousedown', (e) => {

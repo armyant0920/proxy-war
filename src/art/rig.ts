@@ -34,6 +34,8 @@ export interface BoneDef {
   parent?: string;
   at?: Vec3;
   rot?: Vec3;
+  /** Uniform size at rest (0 hides it until an animation grows it, e.g. a muzzle flash). */
+  scale?: number;
 }
 
 export interface ClipDef {
@@ -125,12 +127,13 @@ export function build(def: ModelDef, team: [string, string], look: Look = 'toon'
   const low = look === 'lowpoly';
   const root = new THREE.Group();
   const bones: Record<string, THREE.Object3D> = { root };
-  const rest = (g: THREE.Object3D) => (g.userData.rest = { pos: g.position.clone(), rot: g.rotation.clone() });
+  const rest = (g: THREE.Object3D) => (g.userData.rest = { pos: g.position.clone(), rot: g.rotation.clone(), scl: g.scale.clone() });
   for (const b of def.bones ?? []) {
     const g = new THREE.Group();
     g.name = b.id;
     g.position.set(...(b.at ?? [0, 0, 0]));
     if (b.rot) g.rotation.set(b.rot[0] * DEG, b.rot[1] * DEG, b.rot[2] * DEG);
+    if (b.scale !== undefined) g.scale.setScalar(Math.max(1e-4, b.scale));
     rest(g);
     const parent = bones[b.parent ?? 'root'];
     if (!parent) throw new Error(`骨架「${b.id}」的上層「${b.parent}」要先定義`);
@@ -225,25 +228,34 @@ function sampleKeys(keys: Key[], t: number): number {
   return keys[keys.length - 1]![1];
 }
 
-/** Pose the model at time t of a clip. Track names: "<bone>.rot.x" (degrees) or "<bone>.pos.y". */
+/**
+ * Pose the model at time t of a clip. Track names: "<bone>.rot.x" (degrees), "<bone>.pos.y", or
+ * "<bone>.scale.all" (size; x, y, z for one axis).
+ */
 export function pose(model: THREE.Object3D, def: ModelDef, clip: string, t: number): void {
   const bones = model.userData.bones as Record<string, THREE.Object3D>;
   for (const b of Object.values(bones)) {
-    const r = b.userData.rest as { pos: THREE.Vector3; rot: THREE.Euler } | undefined;
+    const r = b.userData.rest as { pos: THREE.Vector3; rot: THREE.Euler; scl: THREE.Vector3 } | undefined;
     if (!r) continue;
     b.position.copy(r.pos);
     b.rotation.copy(r.rot);
+    b.scale.copy(r.scl);
   }
   const c = def.anims?.[clip];
   if (!c) return;
   const tt = c.loop === false ? Math.min(t, c.length) : t % c.length;
   for (const [name, keys] of Object.entries(c.tracks)) {
-    const [bone, kind, axis] = name.split('.') as [string, string, 'x' | 'y' | 'z'];
+    const [bone, kind, axis] = name.split('.') as [string, string, 'x' | 'y' | 'z' | 'all'];
     const b = bones[bone];
     if (!b || !keys.length) continue;
     const v = sampleKeys(keys, tt);
-    if (kind === 'rot') b.rotation[axis] += v * DEG;
-    else if (kind === 'pos') b.position[axis] += v;
+    if (kind === 'rot' && axis !== 'all') b.rotation[axis] += v * DEG;
+    else if (kind === 'pos' && axis !== 'all') b.position[axis] += v;
+    else if (kind === 'scale') {
+      const k = Math.max(1e-4, v);
+      if (axis === 'all') b.scale.setScalar(k);
+      else b.scale[axis] = k;
+    }
   }
 }
 
@@ -264,7 +276,8 @@ export function check(def: ModelDef): string[] {
   for (const [n, c] of Object.entries(def.anims ?? {})) {
     for (const t of Object.keys(c.tracks ?? {})) {
       const [bone, kind, axis] = t.split('.');
-      if (!ids.has(bone ?? '') || !['rot', 'pos'].includes(kind ?? '') || !['x', 'y', 'z'].includes(axis ?? '')) out.push(`動作「${n}」的「${t}」寫法不對`);
+      const ok = (kind === 'rot' || kind === 'pos') ? ['x', 'y', 'z'].includes(axis ?? '') : kind === 'scale' && ['x', 'y', 'z', 'all'].includes(axis ?? '');
+      if (!ids.has(bone ?? '') || !ok) out.push(`動作「${n}」的「${t}」寫法不對`);
     }
   }
   return out;

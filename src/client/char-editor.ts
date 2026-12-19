@@ -2,31 +2,32 @@
 // The model is data (src/art/rig.ts); this screen previews it live, edits parts and colours,
 // and saves changes in this browser so the art test battlefield uses them.
 import { build, check, dispose, pose, THREE, type Look, type ModelDef, type PartDef } from '../art/rig';
-import { DEFAULT_MODELS } from '../art/bake';
+import { defaultModels, MODEL_SETS } from '../art/bake';
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
+import { FORMAT, PROMPT_INTRO } from '../art/format';
 
-const STORE = 'pw-art-models';
+const STORE = 'pw-art-models-v2';
 type Kind = 'units' | 'buildings';
 export type Models = { units: Record<string, ModelDef>; buildings: Record<string, ModelDef> };
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-/** The test skin's models: the defaults with this browser's edits on top. */
-export function loadArtModels(): Models {
-  const out = clone(DEFAULT_MODELS);
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<Models>;
-    for (const k of ['units', 'buildings'] as Kind[]) for (const [id, d] of Object.entries(saved[k] ?? {})) if (!check(d).length) out[k][id] = d;
-  } catch {
-    // nothing saved, or unreadable: the defaults
-  }
+type Saved = Record<string, Partial<Models>>;
+function readSaved(): Saved {
+  try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') as Saved; } catch { return {}; }
+}
+
+/** One test set's models: the defaults with this browser's edits on top. */
+export function loadArtModels(set: string): Models {
+  const out = clone(defaultModels(set));
+  const saved = readSaved()[set] ?? {};
+  for (const k of ['units', 'buildings'] as Kind[]) for (const [id, d] of Object.entries(saved[k] ?? {})) if (!check(d).length) out[k][id] = d;
   return out;
 }
 
-function saveModel(kind: Kind, id: string, def: ModelDef | null): void {
-  let saved: Partial<Models> = {};
-  try { saved = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<Models>; } catch { /* start over */ }
-  const bucket = (saved[kind] ??= {});
+function saveModel(set: string, kind: Kind, id: string, def: ModelDef | null): void {
+  const saved = readSaved();
+  const bucket = ((saved[set] ??= {})[kind] ??= {});
   if (def) bucket[id] = def;
   else delete bucket[id];
   try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* not kept */ }
@@ -60,19 +61,11 @@ const CLIPS: [string, string][] = [['idle', '待命'], ['walk', '走路'], ['att
 const LOOK_NAMES: [Look, string][] = [['toon', '卡通描邊'], ['lowpoly', '低多邊形'], ['pixel', '像素']];
 const TEAM: [string, string][] = [['#4da3ff', '#2e6299'], ['#ff6b57', '#994034']];
 
-/** How the data works, for Claude. */
-const FORMAT = `A model is JSON: {"name", "palette": {slot: "#rrggbb"}, "bones": [{"id","parent"?,"at":[x,y,z],"rot"?:[deg,deg,deg]}],
-"parts": [{"bone"?, "shape", "size", "at"?:[x,y,z], "rot"?:[deg x,y,z], "color": palette slot | "team" | "teamDark", "mirror"?: true | boneId, "glow"?: bool, "seg"?, "cut"?, "round"?, "arc"?, "detail"?, "points"?, "depth"?, "bevel"?}],
-"anims": {"idle"|"walk"|"attack": {"length": seconds, "loop"?: false, "tracks": {"<bone>.rot.<x|y|z>" (degrees) | "<bone>.pos.<x|y|z>": [[time, value, ease?], ...]}}}}
-Shapes and size: box [w,h,d] (round = corner radius); sphere [w,h,d] (cut 0..1 keeps the top part); cyl [rTop,h,rBottom]; cone [r,h]; capsule [r,length]; torus [r,thickness] (arc degrees); rock [w,h,d] faceted lump (detail 0|1); gem [w,h,d] octahedron; lathe points [[r,y],...]; extrude points [[x,y],...] outline in the x/y plane, depth along z.
-Space: y up, the model faces +z, its right hand is -x. Parts sit at "at" relative to their bone; bones are relative to their parent. "mirror": a copy at -x (on the same bone, or on the named bone, e.g. armR -> armL).
-Units: about 1.2-1.8 tall, feet at y=0, centred on the origin. Buildings: 1 unit = 1 map tile, footprint centred on the origin, ground at y=0.
-Team colour: use "team" and "teamDark" on parts that should show which side the model is on (the game recolours them per player); keep enough of it to read at 40 pixels.
-Ease: sine (default), linear, in, out, back. Units need idle, walk and attack; buildings need idle (attack if they shoot).
-Keep it readable from above at small size: a clear silhouette, a few big signature features, not many tiny parts.`;
 
 export class CharEditor {
   private root: HTMLElement;
+  /** Which test set is open (MODEL_SETS id). */
+  set = MODEL_SETS[0]!.id;
   private kind: Kind = 'units';
   private id = '';
   private def!: ModelDef;
@@ -136,15 +129,30 @@ export class CharEditor {
     this.root.addEventListener('click', (e) => this.onClick(e));
     this.root.addEventListener('change', (e) => this.onChange(e));
     this.root.addEventListener('input', (e) => this.onInput(e));
+    // Drag to turn, wheel or two fingers to zoom. touch-action: none (CSS) keeps the phone from
+    // scrolling the page instead.
     const cv = this.q<HTMLCanvasElement>('chCanvas');
+    const pts = new Map<number, { x: number; y: number }>();
     let drag: { x: number; y: number; az: number; el: number } | null = null;
-    cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, az: this.az, el: this.el }; cv.setPointerCapture(e.pointerId); });
+    let pinch: { d: number; zoom: number } | null = null;
+    const spread = () => { const [a, b] = [...pts.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+    cv.addEventListener('pointerdown', (e) => {
+      cv.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) { drag = null; pinch = { d: spread(), zoom: this.zoom }; }
+      else drag = { x: e.clientX, y: e.clientY, az: this.az, el: this.el };
+    });
     cv.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size === 2) { this.zoom = Math.max(0.4, Math.min(4, (pinch.zoom * spread()) / (pinch.d || 1))); return; }
       if (!drag) return;
       this.az = drag.az - (e.clientX - drag.x) * 0.5;
       this.el = Math.max(-10, Math.min(90, drag.el + (e.clientY - drag.y) * 0.4));
     });
-    cv.addEventListener('pointerup', () => (drag = null));
+    const up = (e: PointerEvent) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null; };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom = Math.max(0.4, Math.min(4, this.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
     window.addEventListener('keydown', (e) => {
       if (this.root.hidden) return;
@@ -160,12 +168,14 @@ export class CharEditor {
     return !this.root.hidden;
   }
 
-  open(): void {
-    this.models = loadArtModels();
+  open(set = this.set): void {
+    if (set !== this.set || !this.id) this.id = '';
+    this.set = set;
+    this.models = loadArtModels(set);
     if (!this.id) this.pick('units', Object.keys(this.models.units)[0] ?? '');
     this.root.hidden = false;
     try {
-      this.gl ??= new THREE.WebGLRenderer({ canvas: this.q<HTMLCanvasElement>('chCanvas'), antialias: true, alpha: true, preserveDrawingBuffer: true });
+      this.gl ??= new THREE.WebGLRenderer({ canvas: this.q<HTMLCanvasElement>('chCanvas'), antialias: true, alpha: true });
     } catch {
       this.status = '這台電腦的瀏覽器沒辦法顯示 3D 畫面（可能關掉了硬體加速），所以看不到預覽。';
     }
@@ -221,7 +231,7 @@ export class CharEditor {
     const errs = check(this.def);
     if (!errs.length) {
       this.models[this.kind][this.id] = clone(this.def);
-      saveModel(this.kind, this.id, this.def);
+      saveModel(this.set, this.kind, this.id, this.def);
     }
     this.rebuild();
     this.renderList();
@@ -243,6 +253,9 @@ export class CharEditor {
     if (errs.length) { this.status = errs.join('；'); this.renderStatus(); return; }
     try {
       this.model = build(this.def, TEAM[this.team]!, this.look);
+      pose(this.model, this.def, 'idle', 0);
+      this.box = new THREE.Box3().setFromObject(this.model);
+      this.lastSmall = 0;
       this.scene.add(this.model);
       if (this.sel >= 0) {
         let target: THREE.Object3D | null = null;
@@ -256,8 +269,12 @@ export class CharEditor {
     this.renderStatus();
   }
 
+  /** The model's size at rest, measured once per rebuild (not every frame: phones felt it). */
+  private box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1));
+  private lastSmall = 0;
+
   private camera(w: number, h: number, az: number, el: number, zoom: number): THREE.OrthographicCamera {
-    const box = this.model ? new THREE.Box3().setFromObject(this.model) : new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1));
+    const box = this.box;
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const half = (Math.max(size.x, size.y, size.z) * 0.75) / zoom;
@@ -277,30 +294,35 @@ export class CharEditor {
     const cv = this.q<HTMLCanvasElement>('chCanvas');
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
-    const dpr = window.devicePixelRatio || 1;
+    // Phones report 3x pixels; 2x looks the same here and draws less than half as much.
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) gl.setSize(w * dpr, h * dpr, false);
-    const t = (performance.now() - this.t0) / 1000;
+    const now = performance.now();
+    const t = (now - this.t0) / 1000;
     const len = this.def.anims?.[this.clip]?.length ?? 1;
     const once = this.def.anims?.[this.clip]?.loop === false;
     pose(this.model, this.def, this.clip, once ? t % (len + 0.6) : t);
     this.helper?.update();
-    // Battlefield size first (copied out of a corner), then the big view over everything.
-    const small = this.q<HTMLCanvasElement>('chSmall');
-    const g = small.getContext('2d')!;
-    g.fillStyle = '#6d7a4c';
-    g.fillRect(0, 0, 96, 96);
-    if (this.helper) this.helper.visible = false;
-    const px = this.kind === 'units' ? 40 : 72;
-    gl.setViewport(0, 0, px, px);
-    gl.setScissor(0, 0, px, px);
-    gl.setScissorTest(true);
-    gl.setClearColor(0x000000, 0);
-    gl.clear();
-    gl.render(this.scene, this.camera(px, px, 0, 50, 1.1));
-    gl.setScissorTest(false);
-    if (this.helper) this.helper.visible = true;
-    g.imageSmoothingEnabled = this.look !== 'pixel';
-    g.drawImage(gl.domElement, 0, gl.domElement.height - px, px, px, (96 - px) / 2, (96 - px) / 2, px, px);
+    // Battlefield size, a few times a second: drawn in a corner, copied out, then the big view.
+    if (now - this.lastSmall > 250) {
+      this.lastSmall = now;
+      const small = this.q<HTMLCanvasElement>('chSmall');
+      const g = small.getContext('2d')!;
+      g.fillStyle = '#6d7a4c';
+      g.fillRect(0, 0, 96, 96);
+      if (this.helper) this.helper.visible = false;
+      const px = this.kind === 'units' ? 40 : 72;
+      gl.setViewport(0, 0, px, px);
+      gl.setScissor(0, 0, px, px);
+      gl.setScissorTest(true);
+      gl.setClearColor(0x000000, 0);
+      gl.clear();
+      gl.render(this.scene, this.camera(px, px, 0, 50, 1.1));
+      gl.setScissorTest(false);
+      if (this.helper) this.helper.visible = true;
+      g.imageSmoothingEnabled = this.look !== 'pixel';
+      g.drawImage(gl.domElement, 0, gl.domElement.height - px, px, px, (96 - px) / 2, (96 - px) / 2, px, px);
+    }
     gl.setViewport(0, 0, w * dpr, h * dpr);
     gl.setClearColor(0x2a3022, 1);
     gl.render(this.scene, this.camera(w, h, this.az, this.el, this.zoom));
@@ -326,7 +348,8 @@ export class CharEditor {
     }
     if (this.helper) this.helper.visible = true;
     const cv = this.q<HTMLCanvasElement>('chCanvas');
-    gl.setSize(cv.clientWidth * (window.devicePixelRatio || 1), cv.clientHeight * (window.devicePixelRatio || 1), false);
+    gl.setSize(cv.clientWidth * Math.min(2, window.devicePixelRatio || 1), cv.clientHeight * Math.min(2, window.devicePixelRatio || 1), false);
+    this.lastSmall = 0;
     return new Promise((ok) => out.toBlob((b) => ok(b), 'image/png'));
   }
 
@@ -335,10 +358,11 @@ export class CharEditor {
   private renderList(): void {
     const row = (k: Kind, id: string) => {
       const d = this.models[k][id]!;
-      const edited = JSON.stringify(d) !== JSON.stringify(DEFAULT_MODELS[k][id]);
+      const edited = JSON.stringify(d) !== JSON.stringify(defaultModels(this.set)[k][id]);
       return `<button data-pick="${k}:${id}" class="${k === this.kind && id === this.id ? 'on' : ''}">${esc(this.names(k, id))}<br><small class="dim">${esc(d.name ?? '')}${edited ? '・已修改' : ''}</small></button>`;
     };
-    this.q('chList').innerHTML = `<div class="ce-group">單位</div>${Object.keys(this.models.units).map((id) => row('units', id)).join('')}
+    this.q('chList').innerHTML = `<label class="ce-group">套組 <select id="chSet">${MODEL_SETS.map((m) => `<option value="${m.id}"${m.id === this.set ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <div class="ce-group">單位</div>${Object.keys(this.models.units).map((id) => row('units', id)).join('')}
       <div class="ce-group">建築</div>${Object.keys(this.models.buildings).map((id) => row('buildings', id)).join('')}
       <p class="dim ch-note">兵種和建築是現有遊戲內容；外觀只是測試用，世界觀還沒決定。</p>`;
     this.q('chTitle').textContent = `${this.names(this.kind, this.id)}：${this.def?.name ?? ''}`;
@@ -361,7 +385,7 @@ export class CharEditor {
     else if (this.tab === 'claude') body = this.claudeHtml();
     else body = `<p class="dim">整個模型的資料。可以直接修改，或貼上別人（或 AI）給的模型。</p>
       <textarea id="chJson" spellcheck="false">${esc(JSON.stringify(this.def, null, 1))}</textarea>
-      <p><button data-ch="json">套用</button> <button data-ch="copy">複製</button></p>`;
+      <p><button data-ch="json">套用</button> <button data-ch="copy">複製</button> <button data-ch="copyAi" title="格式說明加上這個模型，貼給任何 AI 請它幫忙改">複製給其他 AI</button></p>`;
     this.q('chSide').innerHTML = `<div class="ch-tabs">${tabs}</div><p id="chStatus" class="me-bad"></p>${body}`;
     this.renderStatus();
   }
@@ -436,8 +460,8 @@ export class CharEditor {
       case 'undo': this.doUndo(); return;
       case 'reset':
         if (!confirm(`把「${this.names(this.kind, this.id)}」的外觀換回預設？`)) return;
-        this.edit((m) => Object.assign(m, clone(DEFAULT_MODELS[this.kind][this.id]!)));
-        saveModel(this.kind, this.id, null);
+        this.edit((m) => Object.assign(m, clone(defaultModels(this.set)[this.kind][this.id]!)));
+        saveModel(this.set, this.kind, this.id, null);
         this.sel = -1;
         this.renderSide();
         return;
@@ -485,6 +509,11 @@ export class CharEditor {
         }
         return;
       }
+      case 'copyAi': {
+        const text = `${PROMPT_INTRO}\n\n${FORMAT}\n\nThis is the game's "${this.names(this.kind, this.id)}" (${this.kind === 'units' ? 'a unit' : 'a building'}). Current model:\n${JSON.stringify(this.def)}\n\n（在這裡寫你想怎麼改）\n\nReply with the complete new model as one JSON object.`;
+        void navigator.clipboard?.writeText(text).then(() => this.toast('已複製：貼給任何 AI，寫上想怎麼改，再把它回的資料貼回「完整資料」'), () => this.toast('沒辦法複製，請改用「複製」'));
+        return;
+      }
       case 'copy': void navigator.clipboard?.writeText(JSON.stringify(this.def, null, 1)).then(() => this.toast('已複製'), () => this.toast('沒辦法複製，請自己選取文字複製')); return;
       case 'noRef': this.ref = null; if (this.refUrl) URL.revokeObjectURL(this.refUrl); this.refUrl = ''; this.renderSide(); return;
       case 'ask': void this.askClaude(this.q<HTMLTextAreaElement>('chAsk').value.trim(), false); return;
@@ -495,6 +524,7 @@ export class CharEditor {
 
   private onChange(e: Event): void {
     const t = e.target as HTMLInputElement;
+    if (t.id === 'chSet') { this.open(t.value); return; }
     if (t.id === 'chRef' && t.files?.[0]) {
       this.ref = t.files[0];
       if (this.refUrl) URL.revokeObjectURL(this.refUrl);
@@ -558,7 +588,7 @@ export class CharEditor {
       if (shot) images.push(shot);
       if (this.ref) images.push(this.ref);
     }
-    const prompt = `You design low-detail 3D models for a top-down strategy game. They are drawn small (about 40 pixels tall) from a tilted camera, so silhouette, proportions, colour areas and one or two signature features matter; fine detail does not.
+    const prompt = `${PROMPT_INTRO}
 
 ${FORMAT}
 
