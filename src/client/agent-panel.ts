@@ -92,6 +92,8 @@ export class AgentPanel {
     this.root.hidden = false;
     const shape = JSON.stringify([title, closeLabel, sections.map((s) => [s.key, s.title, s.subtitle, s.canTell, s.canRecall, s.guideline !== undefined, !!s.commander])]);
     if (shape !== this.shape) {
+      // On a small screen the panel starts folded (status lines only): the battlefield comes first.
+      if (!this.shape && innerWidth < 900) this.root.classList.add('folded');
       this.shape = shape;
       this.logShown.clear();
       this.root.innerHTML = `<div class="head"><b>${esc(title)}</b><span class="grow"></span><button data-p="fold" title="只留狀態列，讓出畫面">${this.root.classList.contains('folded') ? '展開' : '收合'}</button>${closeLabel ? `<button data-p="close">${esc(closeLabel)}</button>` : ''}</div>${sections.map((s) => this.frame(s)).join('')}`;

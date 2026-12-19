@@ -71,6 +71,14 @@ describe('MCP bridge', () => {
     expect(t).toMatch(/```json proxy-war-report/);
   });
 
+  it('diagnose says when the game is paused waiting for this AI', async () => {
+    const { call } = await setup({ window: 2 });
+    await call('get_situation');
+    const t = await call('diagnose');
+    expect(t).toMatch(/ADVICE: The game is PAUSED WAITING FOR YOU/);
+    expect(t).toMatch(/遊戲暫停中，正在等 Claude 下令/);
+  });
+
   it('a commander using only MCP tools plays a full match to the end', async () => {
     const { call, srv } = await setup({});
     expect(await call('get_rules')).toMatch(/WIN: destroy the enemy hq/);

@@ -534,7 +534,7 @@ export class Renderer {
   private drawPoints(r: RenderInput, now: number): void {
     const { ctx, camera: cam } = this;
     const z = cam.zoom, obs = r.obs;
-    for (const p of obs.points) {
+    obs.points.forEach((p, i) => {
       const s = cam.toScreen(p.x, p.y);
       const col = playerColor(p.owner);
       ctx.save();
@@ -561,8 +561,20 @@ export class Renderer {
         ctx.arc(s.x, s.y, obs.content.capture.radius * z + Math.max(3, z * 0.16), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.progress);
         ctx.stroke();
       }
+      // The point's letter, as the AIs and the player's orders call it (A, B, …).
+      const fs = Math.max(12, Math.min(22, z * 0.9));
+      ctx.globalAlpha = 0.95;
+      ctx.font = `700 ${fs}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const ly = s.y - obs.content.capture.radius * z - fs * 0.75;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(15,18,12,0.85)';
+      ctx.strokeText(String.fromCharCode(65 + i), s.x, ly);
+      ctx.fillStyle = p.owner === null ? '#f4f1c9' : col;
+      ctx.fillText(String.fromCharCode(65 + i), s.x, ly);
       ctx.restore();
-    }
+    });
   }
 
   private drawBuilding(r: RenderInput, b: Observation['buildings'][number], now: number): void {

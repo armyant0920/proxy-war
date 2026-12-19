@@ -75,6 +75,13 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
 
 export const HELP_HTML = `
 <h3>操作說明</h3>
+<div class="first-steps"><b>第一次玩</b>（看說明時遊戲會暫停）
+<ol>
+<li>開局 30 秒內，在右下角選一位英雄。</li>
+<li>用滑鼠左鍵框住自己的部隊，右鍵點地面就會走過去；右鍵點敵人就會攻擊。</li>
+<li>地圖上有 A、B、C… 的圓圈是據點：把部隊帶進圈裡就會占領，再在圈裡蓋「採集點」（C）才有收入。</li>
+<li>錢夠了就在主堡或兵營生產更多部隊，最後摧毀對方的主堡就贏了。</li>
+</ol></div>
 <table>
 <tr><td>左鍵點選／拖曳框選</td><td>選取己方單位或建築（Shift 加選）</td></tr>
 <tr><td>雙擊單位</td><td>選取畫面中同類型單位</td></tr>

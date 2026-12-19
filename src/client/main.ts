@@ -107,7 +107,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>('game');
 const minimap = $<HTMLCanvasElement>('minimap');
 const topbar = $('topbar');
-topbar.innerHTML = '<span id="stats"></span><span class="grow"></span><span id="controls"></span>';
+topbar.innerHTML = '<span id="stats"></span><span id="sides"></span><span class="grow"></span><span id="controls"></span>';
+const sidesEl = $('sides');
 const statsEl = $('stats');
 const controlsEl = $('controls');
 const info = $('info');
@@ -362,10 +363,10 @@ class App {
       return;
     }
     const k = this.skirmish;
-    const maps = [{ value: 'random', name: '隨機產生（種子）' }];
+    const maps = [{ value: 'random', name: '隨機產生' }];
     if (this.customMap?.file) maps.push({ value: 'custom', name: `自訂：${this.customMap.file.name}` });
     EXAMPLES.forEach((m, i) => maps.push({ value: `ex:${i}`, name: `範例：${m.name}` }));
-    const contents = [{ value: 'default', name: '預設內容' }];
+    const contents = [{ value: 'default', name: '標準' }];
     if (this.customContent) contents.push({ value: 'custom', name: `自訂：${this.customContent.source.id === 'default' ? '已修改的預設內容' : this.customContent.name}` });
     mmPanel.innerHTML = skirmishHtml({
       side: k.side,
@@ -650,6 +651,7 @@ class App {
 
   /** Play through a host: the server that served this page, or a Room in this page (local LLM match). */
   goRemote(target: string | Connector, role: 'human' | 'spectator' = 'human', seat?: number): void {
+    this.lost = false;
     this.playback = null;
     this.local = null;
     this.remote = new RemoteLink(target, {
@@ -679,7 +681,7 @@ class App {
         overlay.classList.remove('show');
         this.toast(this.llm ? (this.remote!.spectator ? `開始觀戰：${this.llm.vs === 'llm' ? 'Claude 對 Claude' : '電腦對 Claude'}` : `對戰開始，你是${PLAYER_NAMES[this.pid]}`) : `已加入遊戲，你是${PLAYER_NAMES[this.pid]}`);
       },
-      onClose: () => { if (!this.llm && !this.coop) this.toast(this.online ? '和主機的連線中斷：按「離開房間」回到單機，或重新加入' : this.serverInfo?.kind === 'extension' ? '和遊戲的連線中斷了：Claude 桌面版可能關掉了。重新打開 Claude 桌面版，在對話裡說「我們來打一局 proxy-war」' : '和遊戲的連線中斷了，請重新整理頁面', 8000); },
+      onClose: () => { if (!this.llm && !this.coop) this.connectionLost(); },
     }, role, seat);
   }
 
@@ -701,7 +703,10 @@ class App {
       window: windowSec,
       windowTimeoutMs: 10 * 60 * 1000,
     });
-    const update = () => this.renderLlmPanel();
+    const update = () => {
+      this.renderLlmPanel();
+      this.pauseForAi();
+    };
     const commanders = [new Commander(cfg, memoryConnector(room, '本機對局'), 1, update, { doctrine: doctrine.red, every })];
     if (vs === 'llm') commanders.unshift(new Commander(blue ?? cfg, memoryConnector(room, '本機對局'), 0, update, { doctrine: doctrine.blue, every }));
     this.llm = { room, commanders, vs };
@@ -712,7 +717,25 @@ class App {
     this.renderLlmPanel();
   }
 
+  /** The game was paused because an AI stopped on a problem (resumes when it plays again). */
+  aiPaused = false;
+
+  /** An AI that stopped on a problem (usage limit, permission…) would leave its side idle: hold the game until it is back. */
+  pauseForAi(): void {
+    const l = this.llm;
+    if (!l) return;
+    const stuck = l.commanders.some((c) => c.status === 'error');
+    if (stuck && !l.room.paused) {
+      l.room.setPaused(true);
+      this.aiPaused = true;
+    } else if (!stuck && this.aiPaused) {
+      this.aiPaused = false;
+      l.room.setPaused(false);
+    }
+  }
+
   leaveLlmMatch(restart = true): void {
+    this.aiPaused = false;
     if (!this.llm) return;
     const { room, commanders } = this.llm;
     this.leaveCoop();
@@ -1091,7 +1114,7 @@ class App {
   replayWaiter: ((r: ReplayFile) => void) | null = null;
 
   toast(msg: string, ms = 2200): void {
-    this.problems.push(`${new Date().toLocaleTimeString()} ${msg}`);
+    this.problems.push(`${new Date().toLocaleTimeString('zh-TW', { hour12: false })} ${msg}`);
     if (this.problems.length > 30) this.problems.shift();
     const d = document.createElement('div');
     d.textContent = msg;
@@ -1662,9 +1685,22 @@ class App {
     this.paused = !this.paused;
   }
 
+  /** What 操作說明 paused (so closing it resumes only what it stopped). */
+  private helpPaused: 'local' | 'room' | null = null;
+
   toggleHelp(): void {
     if (this.helpShown) return this.closeDialog();
     this.helpShown = true;
+    // Reading the help should not cost the player game time (the hero pick has a timer).
+    if (!this.inMenu && !this.gameMenuOpen && !this.helpPaused) {
+      if (!this.remote && !this.paused && !this.playback) {
+        this.paused = true;
+        this.helpPaused = 'local';
+      } else if (this.llm && !this.llm.room.paused) {
+        this.llm.room.setPaused(true);
+        this.helpPaused = 'room';
+      }
+    }
     overlayCard.innerHTML = HELP_HTML + `<p><button data-action="closeHelp">${this.gameMenuOpen ? '返回選單' : '關閉'}（Esc）</button></p>`;
     overlay.classList.add('show');
   }
@@ -1672,6 +1708,9 @@ class App {
   /** Close a dialog: back to the in-game menu if it was opened from there, otherwise to the game (or title screen). */
   closeDialog(): void {
     this.helpShown = false;
+    if (this.helpPaused === 'local') this.paused = false;
+    else if (this.helpPaused === 'room' && this.llm && !this.aiPaused) this.llm.room.setPaused(false);
+    this.helpPaused = null;
     this.pendingDelegate = [];
     if (this.gameMenuOpen) this.renderGameMenu();
     else overlay.classList.remove('show');
@@ -1911,6 +1950,31 @@ class App {
     return `<span class="dim" title="${this.llm ? '頁面內的房間：和伺服器同一套規則與閘道' : '伺服器權威模式'}">${where}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
   }
 
+  /** The game this page showed is gone (its server stopped or the network dropped). */
+  lost = false;
+
+  /** Say so where it cannot be missed, with the way back; the old statuses stop (they would be stale). */
+  connectionLost(): void {
+    if (this.lost) return;
+    this.lost = true;
+    const ext = this.serverInfo?.kind === 'extension';
+    overlayCard.dataset.kind = 'lost';
+    overlayCard.innerHTML = ext
+      ? `<h3>這一局已經停止</h3>
+        <p>遊戲是由 Claude 桌面版裡的 proxy-war 擴充套件在執行的；它關掉或重新啟動時，這一局就結束了。</p>
+        <p>要再玩：打開 Claude 桌面版，在對話裡說「我們來打一局 proxy-war」。瀏覽器會打開新的遊戲頁面，這個分頁可以關掉。</p>
+        <p><button data-action="closeOverlay">知道了</button></p>`
+      : this.online
+        ? `<h3>和房間的連線中斷了</h3>
+          <p>可能是開房間的電腦關掉了，或網路斷線。</p>
+          <p><button data-action="toMenu">回主選單</button></p>`
+        : `<h3>這一局已經停止</h3>
+          <p>和遊戲的連線中斷了。重新整理這個頁面，或回主選單重新開始。</p>
+          <p><button data-action="toMenu">回主選單</button></p>`;
+    overlay.classList.add('show');
+    this.helpShown = true;
+  }
+
   /** Each side's controller and state, when an AI or another player is involved (null otherwise). */
   sideStatuses(): SideStatus[] | null {
     const l = this.llm;
@@ -1922,6 +1986,7 @@ class App {
       });
     }
     const r = this.remote;
+    if (this.lost) return null;
     if (r && r.seats.length && !this.coop)
       return r.seats.map((seat, i) => seatStatus(seat, { mine: i === this.pid && !r.spectator, sinceMs: r.seatsAt ? performance.now() - r.seatsAt : 0, windowMode: false, over: !!r.over }));
     return null;
@@ -1931,11 +1996,12 @@ class App {
   sidesHtml(): string {
     const st = this.sideStatuses();
     const banner = (st ?? [])
-      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}${x.level === 'bad' ? ' <button data-action="report">回報問題</button>' : ''}</div>` : ''))
+      .map((x, i) => (x.action ? `<div class="sb sb-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]} ${esc(x.who)}</b>：${esc(x.action)}${this.aiPaused && x.level === 'bad' && !/暫停/.test(x.action) ? '（遊戲先暫停了）' : ''}${x.retry ? ` <button data-action="aiRetry" data-v="${i}">再試一次</button>` : ''}${x.level === 'bad' ? ' <button data-action="report">回報問題</button>' : ''}</div>` : ''))
       .join('');
     if (sideBanner.innerHTML !== banner) sideBanner.innerHTML = banner;
     if (!st) return '';
-    const room = this.online ? `<span class="dim" title="房號，朋友在主選單「線上對戰」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b></span> ` : '';
+    // A room code matters only when friends join by it (not in the extension's own game).
+    const room = this.online && this.serverInfo?.kind !== 'extension' && this.online.code !== 'MAIN' ? `<span class="dim" title="房號，朋友在主選單「線上對戰」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b></span> ` : '';
     return `${room}${st.map((x, i) => `<span class="side side-${x.level}"><b style="color:${playerColor(i)}">${PLAYER_NAMES[i]}</b> ${esc(x.who)}${x.state ? `<span class="dim">・${esc(x.state)}</span>` : ''}</span>`).join('<span class="dim">vs</span>')}`;
   }
 
@@ -1981,6 +2047,7 @@ class App {
 
   // ---- HUD ----
   hudParts = { stats: '', controls: '', info: '', commands: '' };
+  private sidesShown = '';
 
   /**
    * Re-render a HUD block only when its structure changes. Progress-bar widths
@@ -2013,8 +2080,8 @@ class App {
     const controls = `
       ${this.pvp ? '' : `<button data-action="pause" class="${this.paused ? 'on' : ''}" title="P">${this.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       <span class="speeds">${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</span>`}
-      ${this.sidesHtml() || (this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : '')}
-      <button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="AI 的指令理由與判斷摘要">思考紀錄</button>
+
+      ${this.llm ? '' : `<button data-action="notes" class="${this.showNotes ? 'on' : ''}" title="電腦（或分隊）下令的理由與判斷">思考紀錄</button>`}
       ${this.llm && this.remote?.spectator ? `<button data-action="reveal" title="切換全圖／藍軍視野">${this.remote.reveal ? '只看藍軍視野' : '看全圖'}</button>` : ''}
       <button data-action="fullscreen" title="放大戰場">${isFullscreen() ? '結束全螢幕' : '全螢幕'}</button>
       <button data-action="gameMenu" class="menu-btn" title="F10，或沒有選取東西時按 Esc">選單</button>`;
@@ -2023,6 +2090,11 @@ class App {
       statsEl.innerHTML = stats;
     }
     this.patch(controlsEl, 'controls', controls);
+    const sides = this.sidesHtml() || (this.remote ? this.onlineLabel() : this.spectate ? '<span class="dim">觀戰中</span>' : '');
+    if (sides !== this.sidesShown) {
+      this.sidesShown = sides;
+      sidesEl.innerHTML = sides;
+    }
     this.patch(info, 'info', this.infoHtml());
     this.patch(commands, 'commands', this.commandsHtml());
     this.updateNotesPanel();
@@ -2080,11 +2152,13 @@ class App {
           .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
           .join('')}</div>`
       : '';
+    if (this.remote?.spectator)
+      return `${detHtml}<div class="dim">觀戰中：雙方都由 AI 指揮。點一個單位或建築可以看它的狀態；右邊的面板是雙方 AI 的想法，可以對任一方喊話。${this.remote.reveal ? '' : '頂部「看全圖」可以同時看雙方。'}</div>`;
     const how = this.touch
       ? '點一下選取；選了部隊後點地面移動、點敵人攻擊、點據點佔領。單指拖曳移動畫面，雙指縮放，按住再拖曳框選。'
       : '左鍵選取單位或建築。';
     return `${detHtml}<div class="dim">${how}佔領據點後在範圍內蓋採集點${this.touch ? '' : '（C）'}才有收入，再用防禦塔${this.touch ? '' : '（T）'}保護它；己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。${this.touch ? '「選單」裡有完整操作說明。' : '按 H 看完整操作說明。'}</div>
-      <div class="dim" style="margin-top:6px">目前操控：${PLAYER_NAMES[this.pid]}　地圖種子：${this.seed}</div>`;
+      <div class="dim" style="margin-top:6px">你是${PLAYER_NAMES[this.pid]}　地圖編號 ${this.seed}</div>`;
   }
 
   /** Hero pick, talent choice and skill buttons (shown whatever is selected). */
@@ -2117,7 +2191,7 @@ class App {
   }
 
   commandsHtml(): string {
-    if (this.remote?.spectator) return '<div class="dim" style="padding:8px">觀戰中：部隊由雙方的 AI 指揮。點單位可以看它的狀態。</div>';
+    if (this.remote?.spectator) return '';
     const o = this.obs;
     const b = this.selectedBuilding();
     const parts: string[] = [];

@@ -43,6 +43,14 @@ export class GameLink {
   groups = new Map<string, number[]>();
   /** What went wrong lately (connection, refusals), for the diagnose tool. */
   problems: string[] = [];
+  /** When the commander last called a tool (before the current call): a long gap means it stopped. */
+  lastCallAt = 0;
+  private callAt = 0;
+  /** Note a tool call (for diagnose). */
+  called(): void {
+    this.lastCallAt = this.callAt;
+    this.callAt = Date.now();
+  }
   /** Events not yet shown to the commander. `human` = a message from the player: wait_for_event returns at once. */
   events: { text: string; major: boolean; human?: boolean }[] = [];
 
@@ -304,6 +312,7 @@ export function createMcpServer(link: GameLink): McpServer {
   const guard =
     <A>(fn: (a: A) => Promise<string>) =>
     async (a: A) => {
+      link.called();
       try {
         return text(await fn(a));
       } catch (e) {
@@ -659,9 +668,23 @@ export function createMcpServer(link: GameLink): McpServer {
       } catch (e) {
         joined = `could not join: ${(e as Error).message}`;
       }
-      const d = { kind: 'proxy-war-bridge-diagnostics', build: BUILD, joined, ...link.diagnostics() };
+      const since = link.lastCallAt ? Math.round((Date.now() - link.lastCallAt) / 1000) : null;
+      const d = { kind: 'proxy-war-bridge-diagnostics', build: BUILD, joined, secondsSinceYourPreviousToolCall: since, ...link.diagnostics() };
+      // What is most likely going on, for Claude to explain and act on.
+      const [advice, zh] =
+        joined !== 'joined'
+          ? ['You are not in a game. Tell the player in plain words what the error says; if a port or the game page is the problem, ask them to close and reopen Claude Desktop, then try again.', `連不上遊戲：${joined}`]
+          : link.over
+            ? ['The game is over. Offer the player a new game (they can press 再來一場 in the game page, then call get_situation).', '這一局已經結束']
+            : !link.started
+              ? ['The game has not started: it waits for the player to open the game page (see get_situation for the address).', '遊戲還沒開始，在等玩家打開遊戲頁面']
+              : link.windowMode && link.windowOpen
+                ? ['The game is PAUSED WAITING FOR YOU. Look at the situation, give your orders, then call wait_for_event so it continues — and keep playing that loop until the game is over.', '遊戲暫停中，正在等 Claude 下令']
+                : since !== null && since > 60
+                  ? [`You had not called a tool for ${since} s while the game runs in real time: your units fight on their own but get no new orders. Resume the loop (get_situation → orders → wait_for_event) until the game is over.`, `Claude 有 ${since} 秒沒有下令`]
+                  : ['The connection and the game look fine. If the player sees a problem, ask what exactly they see; the game page has 回報問題 for a full report.', '連線與遊戲看起來正常'];
       const fence = '`'.repeat(3);
-      return `${JSON.stringify(d, null, 1)}\n\nreport (for the player to copy):\nproxy-war 問題回報（Claude 桌面版擴充套件 v${BUILD}）\n${joined === 'joined' ? '已連上遊戲' : `連不上遊戲：${joined}`}\n${fence}json proxy-war-report\n${JSON.stringify({ kind: 'proxy-war-report', where: 'Claude 桌面版擴充套件', bridge: d })}\n${fence}`;
+      return `ADVICE: ${advice}\n\n${JSON.stringify(d, null, 1)}\n\nreport (for the player to copy):\nproxy-war 問題回報（Claude 桌面版擴充套件 v${BUILD}）\n${zh}\n${fence}json proxy-war-report\n${JSON.stringify({ kind: 'proxy-war-report', where: 'Claude 桌面版擴充套件', bridge: d })}\n${fence}`;
     }),
   );
 

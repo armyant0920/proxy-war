@@ -66,18 +66,18 @@ export function isSampleError(e: unknown): e is SampleError {
 }
 
 /** Failures that trying again cannot fix (permission, account or app version). */
-export const NOT_RETRYABLE = new Set(['not_granted', 'sampling_disabled', 'tools_unavailable']);
+export const NOT_RETRYABLE = new Set(['sampling_disabled', 'tools_unavailable']);
 
 /** What to tell the player (and whether the match can go on) for a failed call. */
 export function sampleErrorText(e: SampleError): string {
   switch (e.code) {
     case 'not_granted':
-      return '你沒有允許這個遊戲使用 Claude。重新整理頁面，再開始一次，詢問視窗出現時按「允許」。';
+      return '你沒有允許這個遊戲使用 Claude。按「再試一次」，詢問視窗出現時按「允許」；如果沒有出現詢問視窗，關掉遊戲再重新打開一次。';
     case 'sampling_disabled':
       return '你的 Claude 帳號目前不能讓這個遊戲使用 Claude（可能是組織的設定）。可以改玩「開始遊戲」對電腦。';
     case 'rate_limited':
       return e.reason === 'usage_limit'
-        ? '已經用到 Claude 訂閱的用量上限。額度恢復後按「再試一次」。'
+        ? '已經用到 Claude 訂閱的用量上限，遊戲先暫停。什麼時候恢復可以在 Claude 的「設定 → 使用量」看到；恢復後按「再試一次」。'
         : 'Claude 一下子被呼叫太多次（可能還開著另一個使用 Claude 的頁面）。等一分鐘再按「再試一次」。';
     case 'session_expired':
       return '登入已過期：在另一個分頁重新登入 Claude，再回來按「再試一次」。';

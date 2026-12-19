@@ -1,7 +1,11 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #0d0f0b; color: #e6e6dc; font-family: system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; font-size: 13px; overflow: hidden; user-select: none; }
 #app { display: flex; flex-direction: column; height: 100vh; }
-#topbar { height: 38px; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
+#topbar { height: 38px; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow: hidden; }
+/* The buttons always stay on screen; the numbers and the sides strip give way (clipped) when space runs out. */
+#topbar #stats { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+#topbar #sides { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#topbar #controls { flex: 0 0 auto; }
 #topbar .stat b { color: #fff; font-variant-numeric: tabular-nums; }
 #topbar .grow { flex: 1; }
 #topbar .debug { color: #ff8c7a; font-weight: bold; }
@@ -24,12 +28,12 @@ a.btn:hover { background: #4a6b39; }
 #info .bar { display: inline-block; width: 120px; height: 7px; background: #000; vertical-align: middle; margin-left: 6px; }
 #info .bar i { display: block; height: 100%; background: #f0c040; }
 #info .queue span { display: inline-block; margin-right: 4px; padding: 1px 6px; border: 1px solid #555; border-radius: 3px; }
-#commands { width: 250px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
+#commands { width: 250px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; overflow-y: auto; max-height: 100%; }
 #commands button { text-align: left; line-height: 1.25; padding: 5px 7px; }
 #commands small { color: #aab09f; }
 .dim { color: #8f957f; }
 #toasts { position: absolute; z-index: 45; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-#toasts div { background: rgba(80, 20, 15, 0.9); border: 1px solid #ff6b57; padding: 5px 12px; border-radius: 4px; }
+#toasts div { background: rgba(23, 27, 20, 0.94); border: 1px solid #6b7a52; padding: 5px 12px; border-radius: 4px; }
 #overlay { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
 #overlay.show { display: flex; }
 #overlay .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 20px 26px; max-width: 640px; max-height: 80%; overflow: auto; }
@@ -330,3 +334,6 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #mm-update { margin-top: 8px; color: #ffcf6e; font-size: 13px; }
 
 #mmPanel a:not(.btn), #overlay a:not(.btn) { color: #9ccfff; }
+
+.first-steps { background: #20271a; border: 1px solid #4b5a3a; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; line-height: 1.6; }
+.first-steps ol { margin: 4px 0 0; padding-left: 20px; }

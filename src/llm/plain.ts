@@ -63,7 +63,8 @@ export function toolText(name: string, a: Record<string, unknown>): string {
 /** Why an order did not go through, from the tool's answer (e.g. "… → refused: NOT_ENOUGH_RESOURCES"). */
 export function refusalText(answer: string, reasonText: (r: string) => string): string {
   const m = /refused: ([A-Z_]+)/.exec(answer);
-  if (m) return reasonText(m[1]!);
+  // The reasons are written to the player ("你的…"); here they describe the AI's own side.
+  if (m) return reasonText(m[1]!).replace(/你的/g, '自己的').replace(/你/g, '它');
   if (/budget/i.test(answer)) return '這段時間的指令次數用完了，稍後會恢復';
   return '遊戲沒有接受這道指令';
 }
