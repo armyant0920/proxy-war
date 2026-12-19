@@ -1,6 +1,7 @@
 // Art test: turn models into sprites once (every direction × animation frame × team), so the
 // battlefield keeps drawing plain images and stays as fast as before.
 import { build, dispose, pose, THREE, type Look, type ModelDef } from './rig';
+import { customSets } from './sets';
 import m_rifleman from './models/mixed/rifleman.json';
 import m_assault from './models/mixed/assault.json';
 import m_heavy from './models/mixed/heavy.json';
@@ -10,6 +11,24 @@ import m_hq from './models/mixed/hq.json';
 import m_barracks from './models/mixed/barracks.json';
 import m_collector from './models/mixed/collector.json';
 import m_tower from './models/mixed/tower.json';
+import w_rifleman from './models/waste/rifleman.json';
+import w_assault from './models/waste/assault.json';
+import w_heavy from './models/waste/heavy.json';
+import w_commander from './models/waste/commander.json';
+import w_vanguard from './models/waste/vanguard.json';
+import w_hq from './models/waste/hq.json';
+import w_barracks from './models/waste/barracks.json';
+import w_collector from './models/waste/collector.json';
+import w_tower from './models/waste/tower.json';
+import b_rifleman from './models/bugs/rifleman.json';
+import b_assault from './models/bugs/assault.json';
+import b_heavy from './models/bugs/heavy.json';
+import b_commander from './models/bugs/commander.json';
+import b_vanguard from './models/bugs/vanguard.json';
+import b_hq from './models/bugs/hq.json';
+import b_barracks from './models/bugs/barracks.json';
+import b_collector from './models/bugs/collector.json';
+import b_tower from './models/bugs/tower.json';
 import g_rifleman from './models/grim/rifleman.json';
 import g_assault from './models/grim/assault.json';
 import g_heavy from './models/grim/heavy.json';
@@ -29,9 +48,13 @@ const set = (u: unknown[], b: unknown[]): ModelSet => ({
 /** Test model sets, keyed by the content's unit and building ids. The setting is not decided. */
 export const MODEL_SETS: { id: string; name: string; models: ModelSet }[] = [
   { id: 'grim', name: '未來戰爭（統一風格）', models: set([g_rifleman, g_assault, g_heavy, g_commander, g_vanguard], [g_hq, g_barracks, g_collector, g_tower]) },
+  { id: 'waste', name: '廢土拾荒（設定稿）', models: set([w_rifleman, w_assault, w_heavy, w_commander, w_vanguard], [w_hq, w_barracks, w_collector, w_tower]) },
+  { id: 'bugs', name: '外星蟲族（設定稿）', models: set([b_rifleman, b_assault, b_heavy, b_commander, b_vanguard], [b_hq, b_barracks, b_collector, b_tower]) },
   { id: 'mixed', name: '混搭（第一版）', models: set([m_rifleman, m_assault, m_heavy, m_commander, m_vanguard], [m_hq, m_barracks, m_collector, m_tower]) },
 ];
-export const defaultModels = (id: string): ModelSet => (MODEL_SETS.find((s) => s.id === id) ?? MODEL_SETS[0]!).models;
+/** A set's own models: a built-in set, or one the player made from a design brief (saved in this browser). */
+export const defaultModels = (id: string): ModelSet =>
+  (MODEL_SETS.find((s) => s.id === id) ?? customSets().find((s) => s.id === id) ?? MODEL_SETS[0]!).models as ModelSet;
 
 export const LOOKS: { id: Look | 'classic'; name: string }[] = [
   { id: 'classic', name: '原本的圖形' },

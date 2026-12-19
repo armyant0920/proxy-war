@@ -34,6 +34,7 @@ import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { aiMatchHtml, artTestHtml, desktopHtml, gameMenuHtml, loadSettings, mainMenuHtml, moreHtml, saveSettings, settingsHtml, skirmishHtml, type AiMatchKind, type ArtTestChoices, type Settings } from './menu';
 import type { CharEditor } from './char-editor';
 import type { Look } from '../art/rig';
+import { allSets } from '../art/sets';
 import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
@@ -80,11 +81,6 @@ import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** Art test styles (the ids ArtSkin takes, plus 'classic' for today's shapes). */
-/** Art test model sets (ids as in src/art/bake.ts MODEL_SETS; listed here so the menu needs no 3D code). */
-const ART_SETS = [
-  { id: 'grim', name: '未來戰爭（統一風格）', short: '未來戰爭' },
-  { id: 'mixed', name: '混搭（第一版）', short: '混搭' },
-];
 const ART_LOOKS = [
   { id: 'classic', name: '原本的圖形' },
   { id: 'toon', name: '卡通描邊' },
@@ -319,7 +315,7 @@ class App {
     bar.hidden = !this.artOn || this.inMenu;
     if (bar.hidden) return;
     const sel = (id: string, opts: [string, string][], v: string) => `<select id="${id}"${this.artProgress !== null ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
-    bar.innerHTML = `<b>測試</b> 套組 ${sel('atBarSet', ART_SETS.map((m) => [m.id, m.short]), this.artChoice.set)} 風格 ${sel('atBarLook', ART_LOOKS.map((l) => [l.id, l.name]), this.artChoice.look)}
+    bar.innerHTML = `<b>測試</b> 套組 ${sel('atBarSet', allSets().map((m) => [m.id, m.short]), this.artChoice.set)} 風格 ${sel('atBarLook', ART_LOOKS.map((l) => [l.id, l.name]), this.artChoice.look)}
       視角 ${sel('atBarView', [['top', '正上方'], ['tilt', '斜角']], this.artChoice.view)}
       ${this.artProgress !== null ? `<span>準備中 ${Math.round(this.artProgress * 100)}%</span>` : ''}
       <button data-action="mmCharEditor">角色編輯器</button> <button data-action="artEnd" title="回到原本的圖形和視角">結束測試</button>`;
@@ -480,7 +476,7 @@ class App {
     mmPanel.hidden = false;
     this.menuPanel = kind;
     if (kind === 'art') {
-      mmPanel.innerHTML = artTestHtml({ ...this.artChoice, looks: ART_LOOKS, sets: ART_SETS, progress: this.artProgress });
+      mmPanel.innerHTML = artTestHtml({ ...this.artChoice, looks: ART_LOOKS, sets: allSets(), progress: this.artProgress });
       return;
     }
     if (kind === 'desktop') {

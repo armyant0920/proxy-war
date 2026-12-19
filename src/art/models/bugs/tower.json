@@ -1,0 +1,425 @@
+{
+ "name": "骨刺防禦蟲",
+ "palette": {
+  "chitin": "#2a2530",
+  "chitinLight": "#4a4152",
+  "bone": "#d8cfbd",
+  "boneDark": "#a89f8c",
+  "flesh": "#5a3a4a",
+  "fleshDark": "#3d2734",
+  "acid": "#8affe0",
+  "ore": "#c7b8ff",
+  "ground": "#5b5249"
+ },
+ "bones": [
+  {
+   "id": "turret",
+   "at": [
+    0,
+    1.2,
+    0
+   ]
+  },
+  {
+   "id": "tube",
+   "parent": "turret",
+   "at": [
+    0,
+    0.1,
+    0.1
+   ]
+  },
+  {
+   "id": "muzzle",
+   "parent": "tube",
+   "at": [
+    0,
+    0,
+    0.72
+   ],
+   "scale": 0
+  }
+ ],
+ "parts": [
+  {
+   "shape": "sphere",
+   "size": [
+    1.95,
+    0.5,
+    1.95
+   ],
+   "color": "ground",
+   "cut": 0.5
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.48,
+    1.0,
+    0.8
+   ],
+   "at": [
+    0,
+    0.6,
+    0
+   ],
+   "color": "chitinLight",
+   "seg": 8
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.8
+   ],
+   "at": [
+    0.614,
+    0.4,
+    0.336
+   ],
+   "color": "bone",
+   "rot": [
+    9.614,
+    0,
+    -17.599
+   ],
+   "seg": 6
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.8
+   ],
+   "at": [
+    0.017,
+    0.4,
+    0.7
+   ],
+   "color": "bone",
+   "rot": [
+    20.048,
+    0,
+    -0.473
+   ],
+   "seg": 6
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.8
+   ],
+   "at": [
+    -0.598,
+    0.4,
+    0.364
+   ],
+   "color": "bone",
+   "rot": [
+    10.434,
+    0,
+    17.125
+   ],
+   "seg": 6
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.8
+   ],
+   "at": [
+    -0.614,
+    0.4,
+    -0.336
+   ],
+   "color": "bone",
+   "rot": [
+    -9.614,
+    0,
+    17.599
+   ],
+   "seg": 6
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.8
+   ],
+   "at": [
+    -0.017,
+    0.4,
+    -0.7
+   ],
+   "color": "bone",
+   "rot": [
+    -20.048,
+    0,
+    0.473
+   ],
+   "seg": 6
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.8
+   ],
+   "at": [
+    0.598,
+    0.4,
+    -0.364
+   ],
+   "color": "bone",
+   "rot": [
+    -10.434,
+    0,
+    -17.125
+   ],
+   "seg": 6
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.52,
+    0.1,
+    0.52
+   ],
+   "at": [
+    0,
+    1.1,
+    0
+   ],
+   "color": "team",
+   "seg": 10
+  },
+  {
+   "bone": "turret",
+   "shape": "sphere",
+   "size": [
+    0.6,
+    0.44,
+    0.6
+   ],
+   "at": [
+    0,
+    0.06,
+    -0.05
+   ],
+   "color": "team",
+   "seg": 12
+  },
+  {
+   "bone": "turret",
+   "shape": "sphere",
+   "size": [
+    0.62,
+    0.2,
+    0.62
+   ],
+   "at": [
+    0,
+    -0.04,
+    -0.05
+   ],
+   "color": "teamDark",
+   "seg": 12
+  },
+  {
+   "bone": "turret",
+   "shape": "sphere",
+   "size": [
+    0.12,
+    0.12,
+    0.12
+   ],
+   "at": [
+    0,
+    0.24,
+    0.1
+   ],
+   "color": "acid",
+   "glow": true,
+   "seg": 8
+  },
+  {
+   "bone": "tube",
+   "shape": "cyl",
+   "size": [
+    0.09,
+    0.62,
+    0.12
+   ],
+   "at": [
+    0,
+    0,
+    0.36
+   ],
+   "color": "bone",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 8
+  },
+  {
+   "bone": "tube",
+   "shape": "cone",
+   "size": [
+    0.03,
+    0.22
+   ],
+   "at": [
+    0.08,
+    0.0,
+    0.66
+   ],
+   "color": "boneDark",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 5
+  },
+  {
+   "bone": "tube",
+   "shape": "cone",
+   "size": [
+    0.03,
+    0.22
+   ],
+   "at": [
+    -0.04,
+    0.069,
+    0.66
+   ],
+   "color": "boneDark",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 5
+  },
+  {
+   "bone": "tube",
+   "shape": "cone",
+   "size": [
+    0.03,
+    0.22
+   ],
+   "at": [
+    -0.039,
+    -0.07,
+    0.66
+   ],
+   "color": "boneDark",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 5
+  },
+  {
+   "bone": "tube",
+   "shape": "torus",
+   "size": [
+    0.11,
+    0.03
+   ],
+   "at": [
+    0,
+    0,
+    0.6
+   ],
+   "color": "flesh",
+   "seg": 10
+  },
+  {
+   "bone": "muzzle",
+   "shape": "sphere",
+   "size": [
+    0.2,
+    0.2,
+    0.28
+   ],
+   "color": "acid",
+   "glow": true,
+   "seg": 8
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 5.0,
+   "tracks": {
+    "turret.rot.y": [
+     [
+      0,
+      -35
+     ],
+     [
+      2.5,
+      35
+     ],
+     [
+      5.0,
+      -35
+     ]
+    ]
+   }
+  },
+  "attack": {
+   "length": 0.6,
+   "loop": false,
+   "tracks": {
+    "tube.pos.z": [
+     [
+      0,
+      0
+     ],
+     [
+      0.05,
+      -0.14,
+      "out"
+     ],
+     [
+      0.45,
+      0
+     ]
+    ],
+    "muzzle.scale.all": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.02,
+      0,
+      "linear"
+     ],
+     [
+      0.04,
+      1.2,
+      "linear"
+     ],
+     [
+      0.11,
+      0.72,
+      "linear"
+     ],
+     [
+      0.15,
+      0,
+      "linear"
+     ]
+    ]
+   }
+  }
+ }
+}

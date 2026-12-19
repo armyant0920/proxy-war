@@ -34,6 +34,8 @@ const BRIEF: Record<string, string> = {
 - 同一副骨架（腰、身體、頭、上下臂、上下腿），同一套走路與呼吸動作；體型用寬度（bulk）與身高變化區分兵種。
 - 頭盔家族：步兵防毒面具（兩個圓鏡片＋呼吸器）、重甲的封閉頭盔（一條發光細縫）、軍官的大簷帽。
 - 開火時槍口有閃光（骨架 scale 從 0 長出來再縮回）。`,
+  waste: `「廢土拾荒」套組：照使用者提供的設定稿「同世界觀 A｜廢土拾荒軍團」逐段做出（和未來戰爭同一副骨架與動作，只換材質語言：鏽蝕鋼板、拼裝零件、布條、單邊隊伍色護肩與斜背帶）。`,
+  bugs: `「外星蟲族」套組：照設定稿「異世界 C｜外星蟲族」逐段做出。完全不同的身體：多足昆蟲骨架（兩段式腳、交替步態）、甲殼、骨刺、囊袋與膜；隊伍色在大片甲殼上，酸液青綠只用在發射口與核心。`,
   mixed: `「混搭」套組：第一版，各角色照不同參考圖做（紙紮、哥布林、低多邊形、只有文字），用來測試能做到什麼程度，風格沒有統一。`,
 };
 
@@ -61,8 +63,10 @@ for (const set of MODEL_SETS) {
     }
   }
 }
-lines.push('## 「未來戰爭」怎麼產生的', '');
-lines.push('這套是用一支 Python 程式組出來的（共用骨架、身體、頭盔與動作），想整套改風格時改這支程式最快：', '');
-lines.push('```python', readFileSync('prototypes/character-lab/gen_grim.py', 'utf8').trimEnd(), '```', '');
+lines.push('## 套組怎麼產生的', '');
+lines.push('「未來戰爭」「廢土拾荒」「外星蟲族」各用一支 Python 程式組出來（共用骨架、身體與動作的函式在 gen_grim.py），想整套改風格時改程式最快：', '');
+for (const f of ['gen_grim.py', 'gen_waste.py', 'gen_bugs.py']) {
+  lines.push(`### ${f}`, '', '```python', readFileSync(`prototypes/character-lab/${f}`, 'utf8').trimEnd(), '```', '');
+}
 writeFileSync('docs/art-pack.md', lines.join('\n'));
 console.log(`docs/art-pack.md: ${lines.length} lines`);

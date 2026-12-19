@@ -80,3 +80,43 @@ describe('角色編輯器', () => {
     await page.context().close();
   });
 });
+
+describe('角色編輯器：依設定稿做一套', () => {
+  it('reads a pasted brief with two sets, makes the chosen one and lists it in the art test', async () => {
+    const page = await openGame({ claude: { delay: 50 } });
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmCharEditor]');
+    await page.waitForSelector('#chareditor:not([hidden])');
+    await page.click('#chList [data-tab=spec]');
+    expect(JARGON.exec(await visibleText(page, '#chSide'))).toBeNull();
+    await page.fill('#chSpec', `## 共通
+- 人物 1.2–1.8 高
+# 世界 A
+#### 甲步槍兵（對應 \`rifleman\`）
+- 防毒面具
+# 世界 B｜蟲
+**palette：** 甲殼黑
+#### 噴射蟲（對應 \`rifleman\`）
+- 細長節肢
+#### 主母巢（對應 \`hq\`）
+- 3×3`);
+    await page.waitForSelector('#chSpecSet');
+    await page.selectOption('#chSpecSet', '1');
+    await page.waitForFunction(() => document.querySelector('#chSide')?.textContent?.includes('找到 2 段'));
+    expect(await page.inputValue('#chSpecName')).toBe('世界 B｜蟲');
+    await page.click('[data-ch=specGo]');
+    // When it finishes the editor opens the new set.
+    await page.waitForFunction(() => (document.querySelector('#chSet') as HTMLSelectElement | null)?.selectedOptions[0]?.textContent?.includes('自訂：世界 B｜蟲'), null, { timeout: 30_000 });
+    await page.click('[data-pick="units:rifleman"]');
+    await page.click('[data-tab=parts]');
+    // The fake Claude added a gem to the reference model: the set's rifleman is its own.
+    expect(await page.locator('[data-pick="units:rifleman"]').textContent()).toContain('步槍兵');
+    await page.click('[data-ch=close]');
+    await page.click('#mmPanel [data-action=mmArtTest]').catch(async () => {
+      await page.click('[data-action=mmMore]');
+      await page.click('#mmPanel [data-action=mmArtTest]');
+    });
+    expect(await visibleText(page, '#mmPanel')).toContain('自訂：世界 B｜蟲');
+    await page.context().close();
+  });
+});
