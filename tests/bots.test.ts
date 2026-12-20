@@ -23,7 +23,7 @@ describe('scripted bots', () => {
     const a = play();
     const b = play();
     expect([a.ticks, a.winner, a.hash]).toEqual([b.ticks, b.winner, b.hash]);
-  });
+  }, 30_000); // two whole matches: slow when the machine is busy (as issue #97)
 
   it('beats a passive opponent', () => {
     const r = runMatch([null, new ScriptedBot(STYLES.balanced)], { seed: 5, maxTicks: MAX });

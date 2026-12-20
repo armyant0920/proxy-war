@@ -20,6 +20,8 @@ import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
 import { rosterHtml, SquadCommand } from './squad-command';
+import { makeReplay, type LoggedCommand, type TalkEntry } from '../bots/replay';
+import { saveFile } from './save-file';
 import { orderText, type SquadBot } from '../bots/squad-orders';
 import { SQUAD_NAMES } from '../bots/squad-talk';
 
@@ -170,6 +172,7 @@ export class HeroLab {
         <button class="lab-only" data-hl="reset">重設靶子和障礙</button>
         <button class="lab-only" data-hl="level" title="測試用：直接升一級，看天賦">英雄升一級</button>
         <button class="sq-only" data-hl="restart">重新開始</button>
+        <button class="sq-only" data-hl="export" title="把這一局存成檔案，拖進和 Claude 的對話就能一起查發生了什麼">匯出這一局</button>
         <span class="grow"></span>
         <button data-hl="mute" title="遊戲音效（在「更多 → 音效編輯器」可以改）">聲音：開</button>
         <button data-hl="help" title="快捷鍵 H">操作說明</button>
@@ -228,6 +231,7 @@ export class HeroLab {
       setAction: (seat, action) => { const b = this.squadBot(seat); if (b) b.action = { ...action }; },
       aim: () => this.talkAim(),
       say: (seat, text) => this.mateSays(seat, text),
+      heard: (words, orders, error) => this.talkLog.push({ tick: this.state.tick, words, orders, ...(error ? { error } : {}) }),
       startMission: () => this.queue.push({ type: 'startMission' }),
       toast: (msg) => this.toast(msg),
     }, matchMedia('(pointer: coarse)').matches);
@@ -237,6 +241,19 @@ export class HeroLab {
   }
 
   private talk: SquadCommand;
+  /** This squad mission so far, for 匯出這一局: every command, and what the captain said. */
+  private matchLog: LoggedCommand[] = [];
+  private talkLog: TalkEntry[] = [];
+
+  /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
+  private async exportMatch(): Promise<void> {
+    if (this.scene !== 'squad' || !this.state.mission) return;
+    const r = makeReplay(this.state, this.matchLog, { mission: { level: HIVE_LEVEL, humans: [0] }, talk: this.talkLog, pid: 0 });
+    const secs = Math.floor(this.state.tick / TICK_RATE);
+    const name = `proxy-war 小隊闖關 ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
+    const msg = await saveFile(name, JSON.stringify(r));
+    this.toast(msg || '存好了：把這個檔案拖進和 Claude 的對話，說一下大概第幾秒哪裡怪');
+  }
 
   /** A teammate seat's agent (squad missions). */
   private squadBot(seat: number): SquadBot | undefined {
@@ -296,6 +313,8 @@ export class HeroLab {
   }
 
   private newField(): void {
+    this.matchLog = [];
+    this.talkLog = [];
     this.bubbles = [];
     this.spoke.clear();
     this.endShown = false;
@@ -458,7 +477,13 @@ export class HeroLab {
 
   private tick(now: number): void {
     const cmds = this.queue.splice(0).map((command) => ({ player: 0, command }));
-    const res = this.agents ? step(this.state, [...cmds, ...this.agents.commands()]).slice(0, cmds.length) : stepSandbox(this.state, cmds, this.settings);
+    let res;
+    if (this.agents) {
+      const all = [...cmds, ...this.agents.commands()];
+      // Every command of the step, for 匯出這一局 (the game is deterministic: these rebuild it exactly).
+      if (this.scene === 'squad') for (const c of all) this.matchLog.push([this.state.tick, c.player, c.command]);
+      res = step(this.state, all).slice(0, cmds.length);
+    } else res = stepSandbox(this.state, cmds, this.settings);
     res.forEach((r, i) => {
       if (cmds[i]!.command.type !== 'useSkill') return;
       // Counts for tests (and for problem reports): skills the game took and refused.
@@ -1125,7 +1150,7 @@ export class HeroLab {
     this.endShown = true;
     const el = this.root.querySelector('#hlEnd') as HTMLElement;
     const why = won ? '全員撤離，炸彈炸掉了蟲巢。' : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
-    el.innerHTML = `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p><button data-hl="restart">再玩一次</button> <button data-hl="close">返回</button></p>`;
+    el.innerHTML = `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p><button data-hl="restart">再玩一次</button> <button data-hl="export">匯出這一局</button> <button data-hl="close">返回</button></p>`;
     el.hidden = false;
   }
 
@@ -1652,6 +1677,7 @@ export class HeroLab {
     switch (k) {
       case 'close': this.close(); return;
       case 'restart': this.newField(); this.renderTop(); return;
+      case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
       case 'perfoff': {
