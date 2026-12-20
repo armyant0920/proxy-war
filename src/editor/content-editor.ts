@@ -2,6 +2,7 @@
 // running comparison with the default pack, live validation, whole-pack JSON
 // for pasting (people and AI), import/export, play, and an "impact test" that
 // plays bot matches with the default and the edited content side by side.
+import { saveFile } from '../client/save-file';
 import schemaJson from '../../content/content.schema.json';
 import { compileContent, DEFAULT_SOURCE, validateContent, type Content, type ContentError, type ContentSource } from '../content';
 import type { GameMap } from '../sim/types';
@@ -12,6 +13,7 @@ import {
 } from './content-model';
 import { runImpact, type ImpactRun } from './impact-runner';
 import type { MatchupSummary } from '../bots/impact';
+import { esc } from '../client/html';
 
 const ROOT = schemaJson as unknown as Schema;
 const STORE = 'pw-content-draft';
@@ -51,7 +53,7 @@ export class ContentEditor {
         <button data-ce="reset" title="丟掉所有改動，回到預設內容">回到預設</button>
         <button data-ce="impact" title="讓腳本 bot 用預設內容和目前內容各打幾場，比較勝率、時長與產量">影響測試…</button>
         <button data-ce="play" class="me-play">試玩這份內容</button>
-        <button data-ce="close">返回遊戲</button>
+        <button data-ce="close">返回</button>
       </div>
       <div class="me-body">
         <div class="ce-list" id="ceList"></div>
@@ -448,11 +450,7 @@ export class ContentEditor {
   }
   private download(): void {
     const out = JSON.stringify({ $schema: './content.schema.json', ...this.src }, null, 2) + '\n';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([out], { type: 'application/json' }));
-    a.download = `${String(this.src.id ?? 'content')}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    void saveFile(`${String(this.src.id ?? 'content')}.json`, out).then((m) => m && this.toast(m));
   }
 
   // ---------- impact test ----------
@@ -523,9 +521,6 @@ function impactTable(base: MatchupSummary[], edited: MatchupSummary[]): string {
 }
 
 // ---------- helpers ----------
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 const enc = (p: Path) => JSON.stringify(p);
 /** A path for an HTML attribute (JSON has quotes). */
 const attr = (p: Path) => esc(enc(p));

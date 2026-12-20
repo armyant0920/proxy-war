@@ -1,0 +1,421 @@
+{
+  "notes": "英雄測試區的內容，疊加在 default.json 上（見 docs/skills.md）。技能由效果積木組成，數字可以寫成 \"$鍵\" 引用技能的 p，天賦改 p 就會改到效果。",
+  "statuses": {
+    "stun": {
+      "name": "暈眩",
+      "text": "cannot move, attack or use skills",
+      "stun": true
+    },
+    "slow": {
+      "name": "緩速",
+      "text": "moves slower",
+      "speedMult": 0.55
+    },
+    "root": {
+      "name": "定身",
+      "text": "cannot move, can still shoot",
+      "root": true
+    },
+    "exposed": {
+      "name": "破防",
+      "text": "takes more damage",
+      "damageTakenMult": 1.25
+    },
+    "adrenaline": {
+      "name": "腎上腺素",
+      "text": "moves faster and hits harder",
+      "speedMult": 1.35,
+      "damageMult": 1.2
+    }
+  },
+  "props": {
+    "rocks": {
+      "name": "石堆",
+      "w": 1,
+      "h": 1,
+      "hp": 260
+    },
+    "cover": {
+      "name": "掩體",
+      "w": 2,
+      "h": 1,
+      "hp": 520
+    },
+    "crate": {
+      "name": "木箱",
+      "w": 1,
+      "h": 1,
+      "hp": 90
+    }
+  },
+  "units": {
+    "trooper": {
+      "name": "突擊隊長",
+      "hp": 620,
+      "damage": 20,
+      "range": 5.5,
+      "cooldown": 0.7,
+      "speed": 3.3,
+      "sight": 10,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true
+    },
+    "dummy": {
+      "name": "訓練假人",
+      "hp": 600,
+      "damage": 0,
+      "range": 0.6,
+      "cooldown": 1,
+      "speed": 0,
+      "sight": 4,
+      "radius": 0.4,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0
+    },
+    "trooper_follow": {
+      "name": "突擊隊長（跟隨視角）",
+      "hp": 620,
+      "damage": 20,
+      "range": 5.5,
+      "cooldown": 0.7,
+      "speed": 3.3,
+      "sight": 10,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true,
+      "cone": {
+        "angle": 110,
+        "range": 13,
+        "near": 2.5
+      }
+    }
+  },
+  "skills": {
+    "rifle": {
+      "name": "精準步槍",
+      "text": "a fast shot that stops at the first enemy, building or obstacle in its way; rock and cover block it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 13,
+      "cooldown": 1.5,
+      "unlock": 1,
+      "p": {
+        "damage": 80,
+        "speed": 32
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.15,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "shotgun": {
+      "name": "散彈槍",
+      "text": "a cone in front: hits everyone in it that is not behind rock or cover, shoves them back a little and slows them",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4.5,
+      "cooldown": 6,
+      "unlock": 1,
+      "p": {
+        "damage": 95,
+        "radius": 4.5,
+        "angle": 70,
+        "slow": 1.5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "blocked": true,
+          "structures": 0.5,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.9,
+              "time": 0.15
+            },
+            {
+              "do": "status",
+              "id": "slow",
+              "duration": "$slow"
+            }
+          ]
+        }
+      ]
+    },
+    "grenade": {
+      "name": "手榴彈",
+      "text": "thrown over walls to a point; goes off after a short fuse, hurting enemies around it and breaking obstacles",
+      "kind": "effects",
+      "target": "point",
+      "range": 9,
+      "cooldown": 9,
+      "unlock": 1,
+      "p": {
+        "damage": 130,
+        "radius": 2.3,
+        "fuse": 0.7
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 10,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$fuse",
+              "structures": 2,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "concussion": {
+      "name": "震盪衝擊",
+      "text": "after a short wind-up, a blast in front pushes enemies far back and stuns them",
+      "kind": "effects",
+      "target": "direction",
+      "range": 3.5,
+      "cooldown": 12,
+      "unlock": 1,
+      "windup": 0.2,
+      "p": {
+        "damage": 40,
+        "distance": 4,
+        "stun": 1.2,
+        "length": 3.5,
+        "width": 2.6
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "line",
+          "at": "caster",
+          "radius": "$length",
+          "width": "$width",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.3
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            }
+          ]
+        }
+      ]
+    },
+    "assault_rifle": {
+      "name": "突擊步槍",
+      "text": "rapid fire: each shot stops at the first thing in its way",
+      "kind": "effects",
+      "target": "direction",
+      "range": 12,
+      "cooldown": 0.15,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 14,
+        "speed": 36
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.12,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "pump_shotgun": {
+      "name": "霰彈槍",
+      "text": "a wide blast in front, slow to reload; cover blocks it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4.5,
+      "cooldown": 0.9,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 60,
+        "radius": 4.5,
+        "angle": 55
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "blocked": true,
+          "structures": 0.5,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.6,
+              "time": 0.12
+            }
+          ]
+        }
+      ]
+    },
+    "frag": {
+      "name": "手榴彈",
+      "text": "thrown over walls to a point; goes off after a short fuse, hurting enemies around it and breaking obstacles",
+      "kind": "effects",
+      "target": "point",
+      "range": 9,
+      "cooldown": 6,
+      "unlock": 1,
+      "p": {
+        "damage": 130,
+        "radius": 2.3,
+        "fuse": 0.7
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 10,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$fuse",
+              "structures": 2,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "weapon": true
+    }
+  },
+  "talents": {
+    "rifle_heavy": {
+      "name": "穿甲彈",
+      "text": "rifle hits harder",
+      "mods": [
+        {
+          "on": "rifle",
+          "key": "damage",
+          "add": 40
+        }
+      ]
+    },
+    "nade_wide": {
+      "name": "加大藥量",
+      "text": "grenade blast is wider",
+      "mods": [
+        {
+          "on": "grenade",
+          "key": "radius",
+          "add": 0.9
+        }
+      ]
+    },
+    "shot_wide": {
+      "name": "廣角噴口",
+      "text": "shotgun cone is wider",
+      "mods": [
+        {
+          "on": "shotgun",
+          "key": "angle",
+          "add": 30
+        }
+      ]
+    },
+    "conc_long": {
+      "name": "重擊",
+      "text": "concussion stuns longer",
+      "mods": [
+        {
+          "on": "concussion",
+          "key": "stun",
+          "add": 0.8
+        }
+      ]
+    }
+  },
+  "heroes": {
+    "trooper": {
+      "skills": [
+        "rifle",
+        "shotgun",
+        "grenade",
+        "concussion"
+      ],
+      "talents": {
+        "2": [
+          "rifle_heavy",
+          "nade_wide"
+        ],
+        "4": [
+          "shot_wide",
+          "conc_long"
+        ]
+      }
+    },
+    "trooper_follow": {
+      "skills": [
+        "assault_rifle",
+        "pump_shotgun",
+        "frag",
+        "concussion"
+      ],
+      "talents": {}
+    }
+  }
+}

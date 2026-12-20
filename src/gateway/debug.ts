@@ -22,7 +22,7 @@ export function debugRevealObservation(state: GameState, pid: PlayerId): DebugOb
   const known = new Set(o.units.map((u) => u.id));
   for (const u of state.units)
     if (u.hp > 0 && !known.has(u.id))
-      o.units.push({ id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: unitDef(state, u.type).hp, stance: u.stance, detachment: u.detachment });
+      o.units.push({ id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: unitDef(state, u.type).hp, fx: u.fx, fy: u.fy, stance: u.stance, detachment: u.detachment });
   o.buildings = o.buildings.filter((b) => b.visible);
   const kb = new Set(o.buildings.map((b) => b.id));
   for (const b of state.buildings)

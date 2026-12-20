@@ -2,7 +2,11 @@ import { unitDef, buildingDef, skillDef, heroDef, hasDef } from './defs';
 import { TICK_RATE, type HeroId, type SkillParams } from './config';
 import { createUnit, getUnit, spawnPointFor } from './entities';
 import { dist, distToRect } from './geometry';
+import { nearestFreeSpot } from './map';
 import type { Building, EntityId, GameState, HeroState, PlayerId, Unit } from './types';
+import { castEffects, resolveEffects, stunned } from './effects';
+import { allied, hostile } from './teams';
+import { missionSpawn } from './mission';
 
 // Heroes are ordinary units whose numbers come from their player's HeroState:
 // level growth, talents and skill buffs. Everything here reads plain data from
@@ -32,6 +36,8 @@ function talentMod(state: GameState, h: HeroState | null, on: string, key: strin
 export function skillNumbers(state: GameState, h: HeroState | null, skill: string): SkillParams & { cooldown: number; range: number } {
   const def = skillDef(state, skill);
   const base: Record<string, number> = { ...(def.p as Record<string, number>), cooldown: def.cooldown, range: def.range };
+  // Effects skills: the wind-up (seconds) is a number talents can change too.
+  if (def.kind === 'effects' && base.windup === undefined) base.windup = def.windup ?? 0;
   const keys = new Set(Object.keys(base));
   if (h) for (const t of h.talents) for (const m of state.content.talents[t]?.mods ?? []) if (m.on === skill) keys.add(m.key);
   const out: Record<string, number> = {};
@@ -69,9 +75,10 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
     speedMult *= b.p.speedMult ?? 1;
     taken *= b.p.damageTakenMult ?? 1;
   }
+  const power = u.power ?? 1;
   return {
-    maxHp: (def.hp * grow + hp.add) * hp.mul,
-    damage: def.damage * grow * damageMult,
+    maxHp: (def.hp * grow + hp.add) * hp.mul * power,
+    damage: def.damage * grow * damageMult * power,
     range: (def.range + range.add) * range.mul,
     cooldown: def.cooldown,
     speed: def.speed * speedMult,
@@ -81,7 +88,7 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
 }
 
 export function maxHp(state: GameState, u: Unit): number {
-  return unitDef(state, u.type).hero ? unitStats(state, u).maxHp : unitDef(state, u.type).hp;
+  return unitDef(state, u.type).hero ? unitStats(state, u).maxHp : unitDef(state, u.type).hp * (u.power ?? 1);
 }
 
 /**
@@ -114,8 +121,12 @@ export function pickHero(state: GameState, pid: PlayerId, id: HeroId): boolean {
 function spawnHero(state: GameState, pid: PlayerId): boolean {
   const h = state.players[pid]!.hero!;
   const hq = state.buildings.find((b) => b.owner === pid && b.type === state.content.hq && b.hp > 0);
-  if (!hq) return false;
-  const p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
+  let p: { x: number; y: number } | null;
+  if (hq) p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
+  else if (state.mission) p = missionSpawn(state, pid);
+  else if (state.sandbox) p = nearestFreeSpot(state, state.map.starts[pid]!.x, state.map.starts[pid]!.y);
+  else return false;
+  if (!p) return false;
   const u = createUnit(state, pid, h.id, p.x, p.y);
   h.unitId = u.id;
   h.respawnAt = null;
@@ -143,7 +154,7 @@ export function chooseTalent(state: GameState, pid: PlayerId, option: number): b
   return true;
 }
 
-export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS';
+export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS' | 'STUNNED' | 'BUSY';
 
 /** Cast skill `slot` of pid's hero. Target: a point for point skills, a unit id for unit skills. */
 export function useSkill(state: GameState, pid: PlayerId, slot: number, target: { x?: number; y?: number; unitId?: EntityId }): SkillError | null {
@@ -156,8 +167,27 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
   if (!u || u.hp <= 0) return 'HERO_DEAD';
   if (h.level < def.unlock) return 'SKILL_LOCKED';
   if (state.tick < h.readyAt[slot]!) return 'ON_COOLDOWN';
+  if (stunned(u)) return 'STUNNED';
+  if (state.tick < u.busyUntil || u.push) return 'BUSY';
   const n = skillNumbers(state, h, skill);
-  if (def.kind === 'buff') {
+  if (def.kind === 'effects') {
+    let px = u.x;
+    let py = u.y;
+    if (def.target !== 'self') {
+      if (typeof target.x !== 'number' || typeof target.y !== 'number' || !Number.isFinite(target.x) || !Number.isFinite(target.y)) return 'BAD_ARGS';
+      px = target.x;
+      py = target.y;
+      // A point too far is pulled in to the skill's reach (aiming should not fail on a pixel).
+      const d = dist(u.x, u.y, px, py);
+      if (def.target === 'point' && d > n.range && d > 0) {
+        px = u.x + ((px - u.x) / d) * n.range;
+        py = u.y + ((py - u.y) / d) * n.range;
+      }
+    }
+    const params = n as unknown as Record<string, number | undefined>;
+    castEffects(state, u, skill, resolveEffects(def.effects ?? [], params), Math.max(0, params.windup ?? 0), n.range, px, py);
+    u.dash = null;
+  } else if (def.kind === 'buff') {
     const radius = n.radius ?? 0;
     const until = state.tick + (n.duration ?? 0);
     for (const v of state.units) {
@@ -176,7 +206,7 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
     });
   } else if (def.kind === 'dash') {
     const t = target.unitId !== undefined ? getUnit(state, target.unitId) : undefined;
-    if (!t || t.hp <= 0 || t.owner === pid) return 'TARGET_INVALID';
+    if (!t || t.hp <= 0 || allied(state, t.owner, pid)) return 'TARGET_INVALID';
     if (dist(u.x, u.y, t.x, t.y) - unitDef(state, t.type).radius > n.range) return 'OUT_OF_RANGE';
     u.dash = { targetId: t.id, damage: n.damage ?? 0, speedMult: n.speedMult ?? 1, until: state.tick + state.content.heroRules.dashMax };
     u.path = null;
@@ -202,8 +232,8 @@ export function updateHeroes(state: GameState): void {
   if (due.length) {
     state.strikes = state.strikes.filter((s) => s.at > state.tick);
     for (const s of due) {
-      const hitU = state.units.filter((u) => u.hp > 0 && (s.friendlyFire || u.owner !== s.owner) && dist(u.x, u.y, s.x, s.y) <= s.radius + unitDef(state, u.type).radius);
-      const hitB = state.buildings.filter((b) => b.hp > 0 && b.owner !== s.owner && distToRect(s.x, s.y, b) <= s.radius);
+      const hitU = state.units.filter((u) => u.hp > 0 && (s.friendlyFire || hostile(state, u.owner, s.owner)) && dist(u.x, u.y, s.x, s.y) <= s.radius + unitDef(state, u.type).radius);
+      const hitB = state.buildings.filter((b) => b.hp > 0 && hostile(state, b.owner, s.owner) && distToRect(s.x, s.y, b) <= s.radius);
       for (const u of hitU) applyDamage(state, u, s.damage);
       for (const b of hitB) applyDamage(state, b, s.damage * s.buildingMult);
       state.events.push({ shooterId: s.id, targetId: 0, x1: s.x, y1: s.y, x2: s.x, y2: s.y, melee: false, blast: s.radius });
@@ -218,7 +248,7 @@ export function updateHeroes(state: GameState): void {
       if (b.p.regen) u.hp = Math.min(maxHp(state, u), u.hp + b.p.regen / TICK_RATE);
       if (b.p.burnDps && b.p.burnRadius)
         for (const e of state.units)
-          if (e.hp > 0 && e.owner !== u.owner && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + unitDef(state, e.type).radius)
+          if (e.hp > 0 && hostile(state, e.owner, u.owner) && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + unitDef(state, e.type).radius)
             applyDamage(state, e, b.p.burnDps / TICK_RATE, u);
     }
   }
@@ -287,5 +317,5 @@ export function heroDied(state: GameState, u: Unit): void {
   const h = heroOf(state, u);
   if (!h) return;
   h.unitId = null;
-  h.respawnAt = state.tick + state.content.heroRules.respawnBase + state.content.heroRules.respawnPerLevel * h.level;
+  h.respawnAt = state.mission ? state.tick + state.mission.respawn : state.tick + state.content.heroRules.respawnBase + state.content.heroRules.respawnPerLevel * h.level;
 }

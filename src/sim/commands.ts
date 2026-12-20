@@ -1,5 +1,5 @@
 import { unitDef, buildingDef, heroDef, hasDef } from './defs';
-import { DETACHMENT, MODES, STANCES, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
+import { DETACHMENT, MODES, STANCES, TACTICS, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
@@ -8,6 +8,8 @@ import { chooseTalent, pendingTalents, pickHero, useSkill } from './heroes';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
+import { allied } from './teams';
+import { startInteract } from './mission';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -18,7 +20,13 @@ export type CommandBody =
   | { type: 'attackMove'; unitIds: EntityId[]; x: number; y: number }
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
   | { type: 'stop'; unitIds: EntityId[] }
+  /** Direct control (ARPG style): walk this way until told otherwise; (0, 0) stands still. Shoots what is in range, never chases. */
+  | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
+  /** Squad mission: your hero goes to a mission spot and works it (see Mission). Moving or new orders stop it. */
+  | { type: 'interact'; objectiveId: EntityId }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
+  /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
+  | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
   | { type: 'produce'; buildingId: EntityId; unitType: UnitType }
   | { type: 'cancelProduce'; buildingId: EntityId }
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
@@ -71,8 +79,13 @@ export type RejectReason =
   | 'HERO_DEAD'
   | 'SKILL_LOCKED'
   | 'ON_COOLDOWN'
+  | 'STUNNED'
+  | 'BUSY'
   | 'NO_TALENT_PENDING'
-  | 'FORTIFIED';
+  | 'FORTIFIED'
+  /** interact: no mission, no such mission spot, or it is not the time for it. */
+  | 'NO_MISSION'
+  | 'NOT_NOW';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
 
@@ -156,11 +169,35 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       });
       return { ok: true };
     }
+    case 'steer': {
+      if (!isNum(cmd.dx) || !isNum(cmd.dy)) return reject('BAD_ARGS');
+      if ((cmd.ax !== undefined && !isNum(cmd.ax)) || (cmd.ay !== undefined && !isNum(cmd.ay))) return reject('BAD_ARGS');
+      if (cmd.autoFire !== undefined && typeof cmd.autoFire !== 'boolean') return reject('BAD_ARGS');
+      const al = cmd.ax !== undefined && cmd.ay !== undefined ? Math.sqrt(cmd.ax * cmd.ax + cmd.ay * cmd.ay) : 0;
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      // Any length in, a unit vector (or nothing) out.
+      const len = Math.sqrt(cmd.dx * cmd.dx + cmd.dy * cmd.dy);
+      const dx = len > 1e-6 ? cmd.dx / len : 0;
+      const dy = len > 1e-6 ? cmd.dy / len : 0;
+      for (const u of units) {
+        if (u.order.type !== 'steer') {
+          u.targetId = null;
+          resetMotion(u);
+        }
+        u.order = { type: 'steer', dx, dy, ...(al > 1e-6 ? { ax: cmd.ax! / al, ay: cmd.ay! / al } : {}), ...(cmd.autoFire === false ? { autoFire: false } : {}) };
+        if (al > 1e-6) {
+          u.fx = cmd.ax! / al;
+          u.fy = cmd.ay! / al;
+        }
+      }
+      return { ok: true };
+    }
     case 'attack': {
       const units = ownUnits(state, pid, cmd.unitIds);
       if (!units.length) return reject('NO_UNITS');
       const target = isNum(cmd.targetId) ? getEntity(state, cmd.targetId) : undefined;
-      if (!target || target.owner === pid) return reject('TARGET_INVALID');
+      if (!target || allied(state, target.owner, pid)) return reject('TARGET_INVALID');
       const visible = 'tx' in target ? buildingVisibleTo(state, target, pid) : unitVisibleTo(state, target, pid);
       if (!visible) return reject('TARGET_INVALID');
       for (const u of units) {
@@ -182,6 +219,34 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       units.forEach((u, i) => {
         const s = spots[i]!;
         u.order = { type: 'capture', pointId: cp.id, x: s.x, y: s.y };
+        u.targetId = null;
+        resetMotion(u);
+      });
+      return { ok: true };
+    }
+    case 'guard': {
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      let x: number;
+      let y: number;
+      let radius = TACTICS.guardRadius;
+      let spread = Infinity;
+      if (cmd.pointId !== undefined) {
+        const cp = state.points.find((p) => p.id === cmd.pointId);
+        if (!cp) return reject('TARGET_INVALID');
+        x = cp.x;
+        y = cp.y;
+        radius = Math.max(radius, state.content.capture.radius + 2);
+        spread = state.content.capture.radius - 0.6;
+      } else {
+        if (!isNum(cmd.x) || !isNum(cmd.y)) return reject('BAD_ARGS');
+        x = clampX(state, cmd.x);
+        y = clampY(state, cmd.y);
+      }
+      const spots = formation(state, pid, units, x, y, spread);
+      units.forEach((u, i) => {
+        const s = spots[i]!;
+        u.order = { type: 'guard', x: s.x, y: s.y, radius };
         u.targetId = null;
         resetMotion(u);
       });
@@ -237,6 +302,10 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (player.hero) return reject('ALREADY_PICKED');
       if (!hasDef(state.content.heroes, cmd.hero)) return reject('BAD_HERO');
       return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
+    }
+    case 'interact': {
+      const err = startInteract(state, pid, cmd.objectiveId);
+      return err ? reject(err) : { ok: true };
     }
     case 'useSkill': {
       if (!Number.isInteger(cmd.slot)) return reject('BAD_ARGS');

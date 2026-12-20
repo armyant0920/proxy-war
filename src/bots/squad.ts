@@ -1,0 +1,117 @@
+// The squad's scripted plan for a mission (M7): who works which mission spot and who covers
+// whom. Stands in for AI teammates' judgement until Claude does it (stage 6), and plays whole
+// missions in tests. Works only from an observation, like any agent, and gives one seat's
+// commands; the game's instincts do the moment-to-moment fighting.
+import type { Command, Observation, ObsObjective, ObsUnit } from '../sim/index';
+import type { Controller } from './controller';
+
+/** Tiles: enemies this close to a mission spot are dealt with before working it. */
+const CLEAR = 8;
+
+const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+
+/** Each squad seat's hero (alive), in seat order. */
+function heroes(obs: Observation): Map<number, ObsUnit> {
+  const out = new Map<number, ObsUnit>();
+  for (const u of obs.units) if (obs.mission?.squad.includes(u.owner) && obs.content.units[u.type]?.hero && u.hp > 0) out.set(u.owner, u);
+  return out;
+}
+
+/**
+ * The job for each seat right now: work a mission spot, guard someone's spot, or head out.
+ * Same answer for every seat that asks (each seat's agent can run this on its own view).
+ * `humans`: seats played by people — never given a job, but counted as covering where they are.
+ */
+type Job = { work?: ObsObjective; guard?: { x: number; y: number }; go?: { x: number; y: number }; follow?: boolean };
+
+export function squadPlan(obs: Observation, humans: number[] = []): Map<number, Job> {
+  const plan = new Map<number, Job>();
+  const m = obs.mission;
+  if (!m) return plan;
+  const hs = heroes(obs);
+  const free = [...hs.keys()].filter((p) => !humans.includes(p));
+  const active = m.objectives.filter((o) => o.active);
+  if (m.phase === 'extract') {
+    const exit = active.find((o) => o.kind === 'extract') ?? m.objectives.find((o) => o.kind === 'extract')!;
+    for (const p of free) plan.set(p, { go: { x: exit.x, y: exit.y } });
+    return plan;
+  }
+  const jobs = active.filter((o) => o.kind !== 'extract');
+  // Workers: for each job, the nearest free hero (a person already standing on it counts).
+  const workers = new Map<number, number>();
+  for (const o of jobs) {
+    const human = humans.find((p) => hs.get(p) && d2(hs.get(p)!, o) <= o.radius * o.radius);
+    if (human !== undefined) { workers.set(o.id, human); continue; }
+    let best = -1, bd = Infinity;
+    for (const p of free) {
+      if ([...workers.values()].includes(p)) continue;
+      const d = d2(hs.get(p)!, o);
+      if (d < bd - 1e-9) { best = p; bd = d; }
+    }
+    if (best >= 0) { workers.set(o.id, best); plan.set(best, { work: o }); }
+  }
+  // The rest cover the workers, spread over the jobs — but a person not on a job is not left
+  // alone: the spare teammate nearest to them sticks with them (its instincts keep it close).
+  const busy = new Set(workers.values());
+  let helpers = free.filter((p) => !busy.has(p));
+  const lead = humans.map((p) => hs.get(p)).find((u) => u && ![...workers.values()].includes(u.owner));
+  if (lead && helpers.length) {
+    let best = helpers[0]!;
+    for (const p of helpers) if (d2(hs.get(p)!, lead) < d2(hs.get(best)!, lead) - 1e-9) best = p;
+    plan.set(best, { follow: true });
+    helpers = helpers.filter((p) => p !== best);
+  }
+  helpers.forEach((p, i) => {
+    const o = jobs[i % Math.max(1, jobs.length)];
+    if (!o) return;
+    // A little off the spot, on the side it comes from (not on top of the worker).
+    const h = hs.get(p)!;
+    const l = Math.sqrt(d2(h, o)) || 1;
+    const k = Math.min(2, l) / l;
+    plan.set(p, { guard: { x: o.x + (h.x - o.x) * k, y: o.y + (h.y - o.y) * k } });
+  });
+  return plan;
+}
+
+/** The commands seat `seat` should give its hero now (nothing if it is already on the job). */
+export function squadCommands(obs: Observation, seat: number, humans: number[] = []): Command[] {
+  const job = squadPlan(obs, humans).get(seat);
+  const me = heroes(obs).get(seat);
+  if (!job || !me) return [];
+  const o = me.order;
+  if (job.work) {
+    // Enemies in sight near the spot: clear them first (getting hit stops the work anyway).
+    const w = job.work;
+    const danger = obs.units.some((u) => u.hp > 0 && !obs.allies.includes(u.owner) && d2(u, w) <= CLEAR * CLEAR);
+    if (danger) {
+      if (o?.type === 'guard' && !o.auto && d2(o, w) < 4) return [];
+      return [{ type: 'guard', unitIds: [me.id], x: w.x, y: w.y }];
+    }
+    if (o?.type === 'interact' && o.objectiveId === w.id) return [];
+    return [{ type: 'interact', objectiveId: w.id }];
+  }
+  if (job.guard) {
+    if (o?.type === 'guard' && !o.auto && d2(o, job.guard) < 4) return [];
+    return [{ type: 'guard', unitIds: [me.id], x: job.guard.x, y: job.guard.y }];
+  }
+  if (job.follow) {
+    // Back to its instincts (they keep it with the leader).
+    if (!o || o.type === 'idle' || (o.type === 'guard' && o.auto)) return [];
+    return [{ type: 'stop', unitIds: [me.id] }];
+  }
+  if (job.go) {
+    if (o?.type === 'move' && d2(o, job.go) < 1) return [];
+    if (d2(me, job.go) < 1) return [];
+    return [{ type: 'move', unitIds: [me.id], x: job.go.x, y: job.go.y }];
+  }
+  return [];
+}
+
+/** A teammate's agent running the scripted plan (through the gateway, like any agent). */
+export class SquadBot implements Controller {
+  readonly name = 'squad';
+  constructor(private humans: number[] = []) {}
+  decide(obs: Observation): Command[] {
+    return squadCommands(obs, obs.playerId, this.humans);
+  }
+}

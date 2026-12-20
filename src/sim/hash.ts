@@ -27,6 +27,7 @@ export function hashState(state: GameState): string {
     num(p.id);
     num(p.resources);
     num(p.alive ? 1 : 0);
+    if (p.team !== p.id) num(1000 + p.team); // (only squads: head-to-head hashes stay as they were)
     const h = p.hero;
     if (h) {
       str(h.id);
@@ -60,6 +61,30 @@ export function hashState(state: GameState): string {
       num(u.dash.targetId);
       num(u.dash.until);
     }
+    if (u.push) {
+      num(u.push.vx);
+      num(u.push.vy);
+      num(u.push.left);
+    }
+    num(u.busyUntil);
+    num(u.fx);
+    num(u.fy);
+  }
+  for (const m of state.missiles) {
+    num(m.id);
+    num(m.x);
+    num(m.y);
+    num(m.left);
+  }
+  for (const p of state.pending) {
+    num(p.id);
+    num(p.at);
+    num(p.x);
+    num(p.y);
+  }
+  for (const p of state.props) {
+    num(p.id);
+    num(p.hp);
   }
   for (const s of state.strikes) {
     num(s.id);

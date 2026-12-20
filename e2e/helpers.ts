@@ -1,0 +1,118 @@
+// Shared setup for the walkthroughs: a Chromium page on the built single-file game,
+// optionally inside a fake Claude viewer (window.claude) whose `sample` plays scripted turns
+// or fails the way the real one does, so every path is testable without a Claude account.
+import { chromium, type Browser, type Page } from 'playwright';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+export const GAME = pathToFileURL(resolve('dist-single/index.html')).href;
+
+let browser: Browser | null = null;
+export async function launch(): Promise<Browser> {
+  // Software WebGL, so the art test's models render on machines (and CI) without a GPU.
+  browser ??= await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  return browser;
+}
+export async function closeBrowser(): Promise<void> {
+  await browser?.close();
+  browser = null;
+}
+
+export interface FakeClaude {
+  /** How the fake Claude answers each turn: 'play' gives orders, or fail with a sample() error code. */
+  mode?: 'play' | { code: string; reason?: string; afterTurns?: number };
+  /** Milliseconds each turn takes. */
+  delay?: number;
+  /** Dictation: what the player "says" each time they hold the voice key (no dictation without it). */
+  say?: string;
+}
+
+/** A page on the game; with `claude`, inside a fake Claude viewer. */
+export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean } = {}): Promise<Page> {
+  const b = await launch();
+  const ctx = await b.newContext({ viewport: opts.viewport ?? { width: 1280, height: 800 }, hasTouch: !!opts.touch, isMobile: !!opts.touch });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.error('[page error]', e.message));
+  if (opts.claude) await page.addInitScript({ content: `(${FAKE_CLAUDE})(${JSON.stringify(opts.claude)});` });
+  await page.goto(GAME);
+  await page.waitForSelector('#mainmenu:not([hidden])');
+  return page;
+}
+
+/** Runs in the page (plain JS, so no bundler helpers leak in): a stand-in for the artifact runtime's `window.claude`. */
+const FAKE_CLAUDE = `(cfg) => {
+  let turns = 0;
+  const saved = [];
+  window.__saved = saved;
+  window.__fake = cfg;
+  const sample = async (_input, o) => {
+    const my = ++turns;
+    await new Promise((r) => setTimeout(r, window.__fake.delay ?? 200));
+    const m = window.__fake.mode ?? 'play';
+    if (m !== 'play' && my > (m.afterTurns ?? 0)) throw { code: m.code, message: m.code, reason: m.reason };
+    // The character editor asks for a whole model back: return the current one plus a gem on top.
+    const cur = typeof _input === 'string' ? /(?:Current model|Reference model[^\\n]*):\\n(.*)\\n/.exec(_input) : null;
+    if (cur) {
+      const model = JSON.parse(cur[1]);
+      model.parts.push({ shape: 'gem', size: [0.2, 0.3, 0.2], at: [0, 2.2, 0], color: 'team' });
+      return { text: 'Here: ' + JSON.stringify({ say: '頭上加了一顆寶石', model }), truncated: false };
+    }
+    // The sound editor asks for a whole recipe back: the current one, an octave lower.
+    const snd = typeof _input === 'string' ? /Current recipe:\\n(.*)\\n/.exec(_input) : null;
+    if (snd) {
+      const sound = JSON.parse(snd[1]);
+      for (const l of sound.layers) { if (l.freq) l.freq = Math.max(20, l.freq / 2); if (l.freqEnd) l.freqEnd = Math.max(20, l.freqEnd / 2); }
+      return { text: JSON.stringify({ say: '降低了一個八度，比較沉', sound }), truncated: false };
+    }
+    const tool = (n) => (o.tools || []).find((t) => t.name === n);
+    const sig = o.signal || new AbortController().signal;
+    try { await tool('report')?.execute({ summary: 'turn ' + my + ': pushing forward' }, { signal: sig }); } catch {}
+    try { await tool('attack_move')?.execute({ units: ['all'], x: 40, y: 30 }, { signal: sig }); } catch {}
+    return { text: '第 ' + my + ' 輪：全軍往中央推進。', truncated: false };
+  };
+  sample.limits = async () => ({ maxPromptBytes: 2000000, tools: { maxCount: 20 } });
+  const downloads = { save: async (f) => { saved.push({ filename: f.filename, data: typeof f.data === 'string' ? f.data : '[blob ' + f.data.size + ']' }); return { saved: true }; } };
+  const hs = { p: [], f: [], s: [] };
+  let on = false;
+  const dictation = cfg.say === undefined ? null : {
+    start: async () => { on = true; hs.s.forEach((h) => h({ state: 'listening' })); setTimeout(() => on && hs.p.forEach((h) => h({ text: cfg.say.slice(0, 3) })), 60); },
+    stop: async () => {
+      if (!on) return;
+      on = false;
+      hs.f.forEach((h) => h({ text: cfg.say }));
+      hs.p.forEach((h) => h({ text: '' }));
+      hs.s.forEach((h) => h({ state: 'idle', reason: 'stopped' }));
+    },
+    onPartial: (h) => { hs.p.push(h); return () => {}; },
+    onFinal: (h) => { hs.f.push(h); return () => {}; },
+    onState: (h) => { hs.s.push(h); return () => {}; },
+  };
+  window.claude = { use: async (name) => (name === 'sample' ? sample : name === 'downloads' ? downloads : name === 'dictation' ? dictation : null) };
+}`;
+
+/** Click a button by its visible text inside a container. */
+export async function clickText(page: Page, scope: string, text: string): Promise<void> {
+  await page.locator(scope).getByRole('button', { name: text }).first().click();
+}
+
+/** Words an everyday player should never see on screen (developer terms). */
+export const JARGON = /LLM|\bAPI\b|token|endpoint|端點|\bMCP\b|npm|ws:\/\/|localhost|JSON|\bseat\b|\bagent\b|AI 代理|\btick\b|\bbot\b|伺服器|腳本|artifact|stdout|undefined|null|NaN|\[object/i;
+
+/**
+ * Wait for a toast with this text and say whether it is really seen: nothing (a full-screen
+ * area or editor) is drawn over its middle. Toasts let clicks through, so the check lets them
+ * catch the hit test for a moment.
+ */
+export async function toastOnTop(page: Page, text: string): Promise<boolean> {
+  await page.waitForFunction((t) => [...document.querySelectorAll('#toasts div')].some((d) => d.textContent?.includes(t)), text);
+  return page.evaluate((t) => {
+    const box = document.querySelector('#toasts') as HTMLElement;
+    const d = [...box.querySelectorAll('div')].find((e) => e.textContent?.includes(t))!;
+    const was = box.style.pointerEvents;
+    box.style.pointerEvents = 'auto';
+    const r = d.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    box.style.pointerEvents = was;
+    return !!hit && box.contains(hit);
+  }, text);
+}

@@ -41,6 +41,16 @@ export class GameLink {
   over: { winner: number | null } | null = null;
   lastObs: Obs | null = null;
   groups = new Map<string, number[]>();
+  /** What went wrong lately (connection, refusals), for the diagnose tool. */
+  problems: string[] = [];
+  /** When the commander last called a tool (before the current call): a long gap means it stopped. */
+  lastCallAt = 0;
+  private callAt = 0;
+  /** Note a tool call (for diagnose). */
+  called(): void {
+    this.lastCallAt = this.callAt;
+    this.callAt = Date.now();
+  }
   /** Events not yet shown to the commander. `human` = a message from the player: wait_for_event returns at once. */
   events: { text: string; major: boolean; human?: boolean }[] = [];
 
@@ -60,23 +70,48 @@ export class GameLink {
     this.events.push({ text, major: true, human: true });
   }
 
+  /** The state of this connection and the game, for when the player says something is wrong. */
+  diagnostics(): Record<string, unknown> {
+    return {
+      server: this.connector.label ?? 'the game',
+      connected: !!this.ch,
+      seat: this.seat,
+      role: this.role,
+      started: this.started,
+      over: this.over,
+      decisionWindows: this.windowMode,
+      windowOpen: this.windowOpen,
+      tick: this.tick,
+      problems: this.problems.slice(-10),
+    };
+  }
+
   /** Connect (once) and wait for the seat to be assigned. */
   ensure(): Promise<void> {
     if (this.ready) return this.ready;
     const where = this.connector.label ?? 'the game';
-    this.ready = new Promise<void>((ok, fail) => {
+    this.ready = new Promise<void>((ok, fail0) => {
+      const fail = (e: Error) => {
+        this.problems.push(`${new Date().toISOString()} ${e.message}`);
+        if (this.problems.length > 20) this.problems.shift();
+        fail0(e);
+      };
       const ch = this.connector({
         error: (e) => {
           this.ready = null;
-          fail(new Error(`cannot reach the game server at ${where} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
+          // A connector that already explains what to do (the local-game mode) is passed through as is.
+          fail((e as { explained?: boolean }).explained ? e : new Error(`cannot reach the game server at ${where} (${e.message}). Start it with: npm run server -- --p0 human --p1 agent`));
         },
         close: () => {
           this.ready = null;
           this.ch = null;
+          // Closed before we got a seat: give up now instead of leaving the tool call waiting.
+          fail(new Error(`the game server at ${where} closed the connection before giving us a seat`));
         },
         open: () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment }),
         message: (m) => {
           if (m.t === 'welcome') ok();
+          if (m.t === 'error' && m.reason === 'NO_ROOM') fail(new Error(`${m.detail ?? 'no such room'} — the room may have been closed; restart the game server`));
           if (m.t === 'error' && m.reason === 'NO_SEAT') fail(new Error(`the server has no free agent seat (${m.detail ?? ''})`));
           if (m.t === 'error' && (m.reason === 'NO_DETACHMENT' || m.reason === 'DETACHMENT_TAKEN' || m.reason === 'AGENT_LIMIT')) {
             ch.close();
@@ -239,17 +274,19 @@ export class GameLink {
 }
 
 const SUB_INSTRUCTIONS = `You command ONE DETACHMENT of a side in proxy-war, a real-time strategy game. Your lead gave you a mission (see get_situation) and a share of the side's order budget.
-Loop: call get_rules once, then get_situation; order your units (move, attack_move, attack, capture, stop, set_stance); then call wait_for_event and repeat until the game is over.
+Loop: call get_rules once, then get_situation; order your units (move, attack_move, attack, capture, guard, stop, set_stance); then call wait_for_event and repeat until the game is over.
 You can only command units of your detachment. Refer to them by id, group label from the last situation (e.g. "G1"), or "all".
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time. Write them in the language the user talks to you in.`;
 
 export const INSTRUCTIONS = `You are the commander of one side in proxy-war, a real-time strategy game.
-Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, produce, build, set_rally, stop; hero: pick_hero, use_skill, choose_talent); then call wait_for_event and repeat until the game is over.
+Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, guard, produce, build, set_rally, stop; hero: pick_hero, use_skill, choose_talent); then call wait_for_event and repeat until the game is over.
 Refer to units by id, by group label from the last situation (e.g. "G1"), or "all". Capture points are letters (A, B, …); a captured point pays only after you build a collector in its zone.
 Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
+Units fight well on their own: they focus the weakest enemy in range, wounded ones fall back to an owned point to heal and return, guards hold their post. Your job is the battle plan — where to expand, what to guard, when and where to attack, what to build — not moving single units around.
 Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
 You may split your army into detachments (create_detachment) with a mission and a share of your order budget; separate sub-agents can then command them in parallel.
-The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
+The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).
+If the player says something is wrong or the game does not respond, call diagnose and explain the result in plain words.`;
 
 const whySchema = z
   .string()
@@ -275,6 +312,7 @@ export function createMcpServer(link: GameLink): McpServer {
   const guard =
     <A>(fn: (a: A) => Promise<string>) =>
     async (a: A) => {
+      link.called();
       try {
         return text(await fn(a));
       } catch (e) {
@@ -390,6 +428,24 @@ export function createMcpServer(link: GameLink): McpServer {
     (a) => {
       const ids = resolveUnits(a.units as (number | string)[]);
       return { command: { type: 'capture', unitIds: ids, pointId: resolvePoint(a.point as string) }, what: `${ids.length} units capturing ${String(a.point).toUpperCase()}` };
+    },
+  );
+  orderTool(
+    'guard',
+    'Post units to hold a place — a capture point (letter) or x,y — and leave them there: they fight enemies that come near the post, chase no further and walk back; wounded ones fall back to heal and then return. Use it to defend points, your base or a choke point without watching them. Costs one order.',
+    {
+      units: unitsSchema,
+      point: z.string().optional().describe('Point letter to guard, e.g. "B" (or give x and y)'),
+      x: z.number().optional(),
+      y: z.number().optional(),
+    },
+    (a) => {
+      const ids = resolveUnits(a.units as (number | string)[]);
+      if (typeof a.point === 'string' && a.point.trim()) {
+        return { command: { type: 'guard', unitIds: ids, pointId: resolvePoint(a.point) }, what: `${ids.length} units guarding ${a.point.trim().toUpperCase()}` };
+      }
+      if (typeof a.x !== 'number' || typeof a.y !== 'number') throw new Error('give a point letter, or x and y');
+      return { command: { type: 'guard', unitIds: ids, x: a.x, y: a.y }, what: `${ids.length} units guarding (${Math.round(a.x)},${Math.round(a.y)})` };
     },
   );
   orderTool('stop', 'Stop units where they are: they hold that spot and defend themselves. They do NOT move — to pull back or regroup somewhere, use move. Costs one order.', { units: unitsSchema }, (a) => {
@@ -553,8 +609,8 @@ export function createMcpServer(link: GameLink): McpServer {
       'use_skill',
       {
         description:
-          'Cast one of your hero\'s skills: skill 1 or 2 (see get_situation for which is READY). Self skills need no target; point skills need x,y (within range; a strike lands after a delay and may hit your own units); unit skills need target_id (an enemy unit). Costs one order.',
-        inputSchema: { skill: z.number().int().min(1).max(2), x: z.number().optional(), y: z.number().optional(), target_id: z.number().int().optional(), why: whySchema },
+          'Cast one of your hero\'s skills by its number in get_situation\'s skill list (1 = first; heroes can have more than two; see which are READY). Self skills need no target; point skills need x,y within range (a strike lands after a delay and may hit your own units); direction skills need x,y as the spot to aim at (the shot goes that way from your hero); unit skills need target_id (an enemy unit). Costs one order.',
+        inputSchema: { skill: z.number().int().min(1).describe('Skill number as listed in get_situation (1, 2, 3...)'), x: z.number().optional(), y: z.number().optional(), target_id: z.number().int().optional(), why: whySchema },
       },
       guard(async (a: { skill: number; x?: number; y?: number; target_id?: number; why?: string }) => {
         const r = await link.command(withWhy({ type: 'useSkill', slot: a.skill - 1, x: a.x, y: a.y, targetId: a.target_id }, a.why));
@@ -600,15 +656,54 @@ export function createMcpServer(link: GameLink): McpServer {
   );
 
   server.registerTool(
+    'diagnose',
+    {
+      description:
+        'When the player says the game is stuck, not responding or something looks wrong (or a tool keeps failing), call this: it reports the connection, the game state, the version and recent problems. Explain the result to the player in plain words with what to do next; if they want to report it, give them the "report" text to copy. Free.',
+    },
+    guard(async () => {
+      let joined = 'joined';
+      try {
+        await Promise.race([link.ensure(), new Promise((_, no) => setTimeout(() => no(new Error('no answer from the game server within 5 s')), 5000))]);
+      } catch (e) {
+        joined = `could not join: ${(e as Error).message}`;
+      }
+      const since = link.lastCallAt ? Math.round((Date.now() - link.lastCallAt) / 1000) : null;
+      const d = { kind: 'proxy-war-bridge-diagnostics', build: BUILD, joined, secondsSinceYourPreviousToolCall: since, ...link.diagnostics() };
+      // What is most likely going on, for Claude to explain and act on.
+      const [advice, zh] =
+        joined !== 'joined'
+          ? ['You are not in a game. Tell the player in plain words what the error says; if a port or the game page is the problem, ask them to close and reopen Claude Desktop, then try again.', `連不上遊戲：${joined}`]
+          : link.over
+            ? ['The game is over. Offer the player a new game (they can press 再來一場 in the game page, then call get_situation).', '這一局已經結束']
+            : !link.started
+              ? ['The game has not started: it waits for the player to open the game page (see get_situation for the address).', '遊戲還沒開始，在等玩家打開遊戲頁面']
+              : link.windowMode && link.windowOpen
+                ? ['The game is PAUSED WAITING FOR YOU. Look at the situation, give your orders, then call wait_for_event so it continues — and keep playing that loop until the game is over.', '遊戲暫停中，正在等 Claude 下令']
+                : since !== null && since > 60
+                  ? [`You had not called a tool for ${since} s while the game runs in real time: your units fight on their own but get no new orders. Resume the loop (get_situation → orders → wait_for_event) until the game is over.`, `Claude 有 ${since} 秒沒有下令`]
+                  : ['The connection and the game look fine. If the player sees a problem, ask what exactly they see; the game page has 回報問題 for a full report.', '連線與遊戲看起來正常'];
+      const fence = '`'.repeat(3);
+      return `ADVICE: ${advice}\n\n${JSON.stringify(d, null, 1)}\n\nreport (for the player to copy):\nproxy-war 問題回報（Claude 桌面版擴充套件 v${BUILD}）\n${zh}\n${fence}json proxy-war-report\n${JSON.stringify({ kind: 'proxy-war-report', where: 'Claude 桌面版擴充套件', bridge: d })}\n${fence}`;
+    }),
+  );
+
+  server.registerTool(
     'wait_for_event',
     {
       description:
-        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, a message from your human, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
+        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, an enemy strike or blast incoming, a message from your human, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
       inputSchema: { max_seconds: z.number().min(1).max(30).optional().describe('Game seconds to wait at most (default 10, max 30)') },
     },
     guard(async (a: { max_seconds?: number }) => {
       await link.ensure();
       if (link.over) return situation();
+      if (!link.started) {
+        // Nothing moves before the player opens the game: wait a little in real time, then say so.
+        const until = Date.now() + Math.min(30, a.max_seconds ?? 10) * 1000;
+        while (!link.started && !link.over && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+        if (!link.started) return `The game has not started yet: it waits for the player to open the game page (see below). Tell the player in plain words, then call wait_for_event again.\n${await situation()}`;
+      }
       if (link.windowMode) {
         const w = link.waitWindow();
         link.endTurn();

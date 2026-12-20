@@ -4,3 +4,6 @@ dist-single/
 *.log
 .DS_Store
 dist-mcp/
+dist-host/
+.cache/
+dist-mcpb/

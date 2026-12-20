@@ -1,0 +1,302 @@
+{
+ "name": "採集點（2×2 格）",
+ "palette": {
+  "stone": "#a8a194",
+  "stoneDark": "#857e72",
+  "wood": "#7a5232",
+  "crystal": "#ffd25a",
+  "rope": "#c9b07a"
+ },
+ "bones": [
+  {
+   "id": "wheel",
+   "at": [
+    0,
+    1.15,
+    -0.25
+   ]
+  },
+  {
+   "id": "core",
+   "at": [
+    0,
+    0.78,
+    0.2
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "shape": "cyl",
+   "size": [
+    0.92,
+    0.18,
+    0.96
+   ],
+   "at": [
+    0,
+    0.09,
+    0
+   ],
+   "color": "stoneDark",
+   "seg": 12
+  },
+  {
+   "shape": "torus",
+   "size": [
+    0.55,
+    0.12
+   ],
+   "at": [
+    0,
+    0.3,
+    0.2
+   ],
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "color": "stone",
+   "seg": 12
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.5,
+    0.1,
+    0.5
+   ],
+   "at": [
+    0,
+    0.25,
+    0.2
+   ],
+   "color": "#3a3226",
+   "seg": 12
+  },
+  {
+   "bone": "core",
+   "shape": "gem",
+   "size": [
+    0.36,
+    0.66,
+    0.36
+   ],
+   "color": "crystal",
+   "glow": true
+  },
+  {
+   "bone": "core",
+   "shape": "gem",
+   "size": [
+    0.16,
+    0.3,
+    0.16
+   ],
+   "at": [
+    0.2,
+    -0.12,
+    0.05
+   ],
+   "rot": [
+    0,
+    0,
+    -25
+   ],
+   "color": "crystal",
+   "glow": true
+  },
+  {
+   "bone": "core",
+   "shape": "gem",
+   "size": [
+    0.14,
+    0.26,
+    0.14
+   ],
+   "at": [
+    -0.18,
+    -0.14,
+    -0.06
+   ],
+   "rot": [
+    0,
+    0,
+    25
+   ],
+   "color": "crystal",
+   "glow": true
+  },
+  {
+   "shape": "box",
+   "size": [
+    0.08,
+    1.2,
+    0.08
+   ],
+   "at": [
+    0.62,
+    0.6,
+    -0.25
+   ],
+   "rot": [
+    0,
+    0,
+    -6
+   ],
+   "color": "wood",
+   "mirror": true
+  },
+  {
+   "shape": "box",
+   "size": [
+    1.4,
+    0.08,
+    0.08
+   ],
+   "at": [
+    0,
+    1.15,
+    -0.25
+   ],
+   "color": "wood"
+  },
+  {
+   "bone": "wheel",
+   "shape": "torus",
+   "size": [
+    0.34,
+    0.04
+   ],
+   "color": "wood",
+   "seg": 12
+  },
+  {
+   "bone": "wheel",
+   "shape": "box",
+   "size": [
+    0.66,
+    0.05,
+    0.05
+   ],
+   "color": "wood"
+  },
+  {
+   "bone": "wheel",
+   "shape": "box",
+   "size": [
+    0.05,
+    0.66,
+    0.05
+   ],
+   "color": "wood"
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.012,
+    0.5,
+    0.012
+   ],
+   "at": [
+    0.3,
+    0.85,
+    -0.2
+   ],
+   "color": "rope",
+   "seg": 4
+  },
+  {
+   "shape": "box",
+   "size": [
+    0.2,
+    0.16,
+    0.16
+   ],
+   "at": [
+    0.3,
+    0.55,
+    -0.2
+   ],
+   "color": "wood"
+  },
+  {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.36,
+    0.04
+   ],
+   "at": [
+    0.55,
+    0.42,
+    0.78
+   ],
+   "rot": [
+    0,
+    -30,
+    0
+   ],
+   "color": "team"
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.025,
+    0.7,
+    0.025
+   ],
+   "at": [
+    0.82,
+    0.35,
+    0.68
+   ],
+   "color": "wood",
+   "seg": 6
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 2,
+   "tracks": {
+    "wheel.rot.z": [
+     [
+      0,
+      0
+     ],
+     [
+      2,
+      -360,
+      "linear"
+     ]
+    ],
+    "core.pos.y": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0.06
+     ],
+     [
+      2,
+      0
+     ]
+    ],
+    "core.rot.y": [
+     [
+      0,
+      0
+     ],
+     [
+      2,
+      180,
+      "linear"
+     ]
+    ]
+   }
+  }
+ }
+}

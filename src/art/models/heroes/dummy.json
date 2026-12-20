@@ -1,0 +1,503 @@
+{
+ "name": "訓練假人",
+ "palette": {
+  "steel": "#5f646b",
+  "steelDark": "#34383d",
+  "gunmetal": "#474b51",
+  "brass": "#b8913f",
+  "coat": "#5c5f4b",
+  "coatDark": "#424536",
+  "leather": "#5b4130",
+  "parchment": "#d8ccaa",
+  "lens": "#c4f4ff",
+  "flash": "#ffe9a6",
+  "vent": "#ffb04a",
+  "skin": "#d8b39a",
+  "concrete": "#8e8a80",
+  "concreteDark": "#6a675f",
+  "ore": "#9ef0d0",
+  "visor": "#9ff3ff",
+  "cloth": "#4f5341",
+  "clothDark": "#3a3d30",
+  "strap": "#3f2e22",
+  "pouch": "#5a5c46",
+  "shock": "#bfe9ff",
+  "nade": "#3f4a2e",
+  "straw": "#c9b26a",
+  "wood": "#7b5a39",
+  "sack": "#b8a47c",
+  "paint": "#e9e2cf"
+ },
+ "bones": [
+  {
+   "id": "post",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "body",
+   "parent": "post",
+   "at": [
+    0,
+    0.7,
+    0
+   ]
+  },
+  {
+   "id": "head",
+   "parent": "body",
+   "at": [
+    0,
+    0.48,
+    0
+   ]
+  },
+  {
+   "id": "armR",
+   "parent": "body",
+   "at": [
+    -0.22,
+    0.34,
+    0
+   ]
+  },
+  {
+   "id": "armL",
+   "parent": "body",
+   "at": [
+    0.22,
+    0.34,
+    0
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "bone": "post",
+   "shape": "box",
+   "size": [
+    0.5,
+    0.06,
+    0.5
+   ],
+   "at": [
+    0,
+    0.03,
+    0
+   ],
+   "color": "wood",
+   "round": 0.02
+  },
+  {
+   "bone": "post",
+   "shape": "box",
+   "size": [
+    0.08,
+    0.06,
+    0.6
+   ],
+   "at": [
+    0,
+    0.06,
+    0
+   ],
+   "color": "wood",
+   "rot": [
+    0,
+    45,
+    0
+   ]
+  },
+  {
+   "bone": "post",
+   "shape": "cyl",
+   "size": [
+    0.05,
+    0.8,
+    0.05
+   ],
+   "at": [
+    0,
+    0.4,
+    0
+   ],
+   "color": "wood",
+   "seg": 8
+  },
+  {
+   "bone": "body",
+   "shape": "capsule",
+   "size": [
+    0.2,
+    0.3
+   ],
+   "at": [
+    0,
+    0.18,
+    0
+   ],
+   "color": "sack"
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    0.2,
+    0.025
+   ],
+   "at": [
+    0,
+    0.02,
+    0
+   ],
+   "color": "strap",
+   "rot": [
+    90,
+    0,
+    0
+   ]
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    0.2,
+    0.025
+   ],
+   "at": [
+    0,
+    0.34,
+    0
+   ],
+   "color": "strap",
+   "rot": [
+    90,
+    0,
+    0
+   ]
+  },
+  {
+   "bone": "body",
+   "shape": "cyl",
+   "size": [
+    0.15,
+    0.02,
+    0.15
+   ],
+   "at": [
+    0,
+    0.2,
+    0.2
+   ],
+   "color": "paint",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 16
+  },
+  {
+   "bone": "body",
+   "shape": "cyl",
+   "size": [
+    0.1,
+    0.022,
+    0.1
+   ],
+   "at": [
+    0,
+    0.2,
+    0.2
+   ],
+   "color": "team",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 16
+  },
+  {
+   "bone": "body",
+   "shape": "cyl",
+   "size": [
+    0.04,
+    0.024,
+    0.04
+   ],
+   "at": [
+    0,
+    0.2,
+    0.2
+   ],
+   "color": "paint",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 12
+  },
+  {
+   "bone": "armR",
+   "shape": "cyl",
+   "size": [
+    0.035,
+    0.36,
+    0.035
+   ],
+   "at": [
+    -0.12,
+    0,
+    0
+   ],
+   "color": "wood",
+   "rot": [
+    0,
+    0,
+    90
+   ],
+   "seg": 6,
+   "mirror": "armL"
+  },
+  {
+   "bone": "armR",
+   "shape": "cone",
+   "size": [
+    0.06,
+    0.14
+   ],
+   "at": [
+    -0.3,
+    0,
+    0
+   ],
+   "color": "straw",
+   "rot": [
+    0,
+    0,
+    90
+   ],
+   "seg": 6,
+   "mirror": "armL"
+  },
+  {
+   "bone": "head",
+   "shape": "sphere",
+   "size": [
+    0.2,
+    0.2,
+    0.2
+   ],
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "color": "sack"
+  },
+  {
+   "bone": "head",
+   "shape": "sphere",
+   "size": [
+    0.24,
+    0.2,
+    0.25
+   ],
+   "at": [
+    0,
+    0.06,
+    0
+   ],
+   "color": "steelDark",
+   "cut": 0.55
+  },
+  {
+   "bone": "head",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.16
+   ],
+   "at": [
+    0.06,
+    0.12,
+    -0.04
+   ],
+   "color": "straw",
+   "rot": [
+    0,
+    0,
+    -30
+   ],
+   "seg": 5
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 3.0,
+   "tracks": {
+    "body.rot.z": [
+     [
+      0,
+      -1.5
+     ],
+     [
+      1.5,
+      1.5
+     ],
+     [
+      3.0,
+      -1.5
+     ]
+    ]
+   }
+  },
+  "walk": {
+   "length": 3.0,
+   "tracks": {
+    "body.rot.z": [
+     [
+      0,
+      -1.5
+     ],
+     [
+      1.5,
+      1.5
+     ],
+     [
+      3.0,
+      -1.5
+     ]
+    ]
+   }
+  },
+  "attack": {
+   "length": 0.5,
+   "loop": false,
+   "tracks": {}
+  },
+  "hit": {
+   "length": 0.6,
+   "loop": false,
+   "tracks": {
+    "body.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.06,
+      -22,
+      "out"
+     ],
+     [
+      0.2,
+      10
+     ],
+     [
+      0.34,
+      -5
+     ],
+     [
+      0.6,
+      0
+     ]
+    ],
+    "head.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.08,
+      -16,
+      "out"
+     ],
+     [
+      0.3,
+      6
+     ],
+     [
+      0.6,
+      0
+     ]
+    ]
+   }
+  },
+  "stun": {
+   "length": 1.0,
+   "tracks": {
+    "body.rot.z": [
+     [
+      0,
+      -8
+     ],
+     [
+      0.5,
+      8
+     ],
+     [
+      1.0,
+      -8
+     ]
+    ],
+    "head.rot.z": [
+     [
+      0,
+      10
+     ],
+     [
+      0.5,
+      -10
+     ],
+     [
+      1.0,
+      10
+     ]
+    ]
+   }
+  },
+  "death": {
+   "length": 0.9,
+   "loop": false,
+   "tracks": {
+    "post.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.7,
+      -88,
+      "in"
+     ],
+     [
+      0.9,
+      -84
+     ]
+    ],
+    "head.pos.y": [
+     [
+      0,
+      0
+     ],
+     [
+      0.3,
+      0.2,
+      "out"
+     ],
+     [
+      0.7,
+      -0.3,
+      "in"
+     ]
+    ]
+   }
+  }
+ }
+}

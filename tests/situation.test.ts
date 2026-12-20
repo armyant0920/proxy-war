@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { asciiMap, briefing, cluster, diffEvents, rulesText } from '../src/mcp/situation';
 import { observe, step } from '../src/sim/index';
 import { addUnit, cmd, run, testGame } from './helpers';
+import { compileContent } from '../src/content/compile';
+import { LAB_SOURCE } from '../src/content/lab';
 
 describe('situation briefing', () => {
   it('groups own units with ids, lists points, buildings, and hides what fog hides', () => {
@@ -100,5 +102,45 @@ describe('static texts', () => {
   it('rules text includes live numbers', () => {
     expect(rulesText()).toMatch(/rifleman: hp 100/);
     expect(rulesText()).toMatch(/orders per second/);
+  });
+});
+
+describe('skill effects in the briefing (patrol #64)', () => {
+  it('lists shots in flight, effects about to happen, statuses and obstacles', () => {
+    const s = testGame();
+    const mine = addUnit(s, 0, 'rifleman', 10, 5);
+    const foe = addUnit(s, 1, 'rifleman', 12, 5);
+    step(s);
+    const prev = observe(s, 0);
+    const obs = observe(s, 0);
+    obs.units.find((u) => u.id === mine.id)!.buffs = ['status:stun'];
+    obs.units.find((u) => u.id === foe.id)!.buffs = ['status:slow'];
+    obs.missiles = [{ id: 90, owner: 1, skill: 'rifle', x: 11.5, y: 5, dx: -1, dy: 0 }];
+    obs.pending = [
+      { id: 91, kind: 'lob', owner: 1, skill: 'grenade', x: 10, y: 5, dx: 1, dy: 0, inTicks: 14, totalTicks: 20, fromX: 12, fromY: 5, shape: { shape: 'circle', radius: 2.3 } },
+      { id: 92, kind: 'cast', owner: 0, skill: 'concussion', x: 10, y: 5, dx: 1, dy: 0, inTicks: 4, totalTicks: 6 },
+    ];
+    obs.props = [{ id: 93, type: 'rocks', tx: 4, ty: 4, w: 1, h: 1, hp: 200, maxHp: 260 }];
+    const { text } = briefing(obs);
+    expect(text).toMatch(/IN FLIGHT: ENEMY rifle shot at \(11\.5,5\) heading \(-1,0\)/);
+    expect(text).toMatch(/INCOMING: ENEMY grenade thrown, lands at \(10,5\) in 0\.7s \(circle radius 2\.3\)/);
+    expect(text).toMatch(/INCOMING: our concussion being wound up/);
+    expect(text).toMatch(/affected by stun×1/);
+    expect(text).toContain(`${foe.id}(100hp slow)`);
+    expect(text).toMatch(/Obstacles \(1;.*\n  rocks#93 at \(4,4\) size 1x1 hp 200\/260/);
+    expect(asciiMap(obs).split('\n').find((l) => l.startsWith('  4 '))).toMatch(/^ {2}4 .{4}%/);
+    // A new enemy blast is a major event, so wait_for_event wakes up for it.
+    const ev = diffEvents(prev, obs);
+    expect(ev).toContainEqual({ text: expect.stringMatching(/ENEMY grenade thrown/), major: true });
+    expect(ev.some((e) => /concussion/.test(e.text))).toBe(false);
+  });
+
+  it('effects skills keep seconds in their numbers: rules text does not divide them again', () => {
+    const src = JSON.parse(JSON.stringify(LAB_SOURCE));
+    src.skills.grenade.p.duration = 2;
+    const text = rulesText(compileContent(src));
+    expect(text).toMatch(/skill 3 grenade \(point.*duration 2s/);
+    // Built-in kinds are compiled to ticks and still shown in seconds.
+    expect(rulesText()).not.toMatch(/duration 0\.\d+s/);
   });
 });

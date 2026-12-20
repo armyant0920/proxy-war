@@ -1,0 +1,43 @@
+name: Host executables
+
+# Package the lobby server (with the browser client built in) as a single
+# executable on each OS, start it, and check the lobby answers. Also build the
+# Claude Desktop extension (proxy-war.mcpb) and run its bridge the way Claude
+# Desktop does. The files are kept as workflow artifacts (Actions → this run → Artifacts).
+# Runs only when started by hand (Actions → Host executables → Run workflow): it uses Windows and
+# macOS machines, which on a private repository use up paid Actions minutes 2× and 10× as fast.
+on:
+  workflow_dispatch:
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package:host -- --native
+      - name: Smoke test
+        shell: bash
+        run: node scripts/smoke-host.mjs dist-host/proxy-war-host-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxy-war-host-${{ runner.os }}
+          path: dist-host/proxy-war-host-*
+          retention-days: 30
+      - run: npm run package:mcpb -- --no-client
+      - name: Smoke test (Claude Desktop extension bridge)
+        run: node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs --play
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: proxy-war-claude-desktop-extension
+          path: dist-mcpb/proxy-war.mcpb
+          retention-days: 30

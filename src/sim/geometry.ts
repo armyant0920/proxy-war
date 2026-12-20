@@ -50,7 +50,7 @@ export function lineWalkable(state: GameState, ax: number, ay: number, bx: numbe
 }
 
 /** Slab test: does segment a→b intersect the closed box [minX,maxX]×[minY,maxY]? */
-function segmentHitsBox(
+export function segmentHitsBox(
   ax: number, ay: number, bx: number, by: number,
   minX: number, minY: number, maxX: number, maxY: number,
 ): boolean {
@@ -83,4 +83,28 @@ function segmentHitsBox(
 
 export function buildingSight(state: { content: Content }, b: Building): number {
   return buildingDef(state, b.type).sight;
+}
+
+const PI = 3.141592653589793;
+
+/** cos of an angle in degrees, from a polynomial (Math.cos is not the same on every machine). */
+export function cosDeg(deg: number): number {
+  let a = deg % 360;
+  if (a < 0) a += 360;
+  if (a > 180) a = 360 - a;
+  let sign = 1;
+  if (a > 90) {
+    a = 180 - a;
+    sign = -1;
+  }
+  const x = (a * PI) / 180;
+  const x2 = x * x;
+  // Taylor series to x^14: error below 1e-11 on [0, pi/2].
+  let term = 1;
+  let sum = 1;
+  for (let k = 1; k <= 7; k++) {
+    term = (-term * x2) / ((2 * k - 1) * (2 * k));
+    sum += term;
+  }
+  return sign * sum;
 }

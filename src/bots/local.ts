@@ -3,9 +3,10 @@ import type { GameState, QueuedCommand } from '../sim/index';
 import { DetachmentBot, LeadBot } from './command';
 import { DECISION_INTERVAL, type Controller } from './controller';
 import { ScriptedBot, STYLES } from './scripted';
+import { SquadBot } from './squad';
 
 /** Who plays a side when the game runs locally (offline client, headless tests). */
-export type LocalSide = 'human' | 'balanced' | 'rush' | 'lead' | null;
+export type LocalSide = 'human' | 'balanced' | 'rush' | 'lead' | 'squad' | null;
 
 /**
  * Local bots that speak through an in-process Gateway — the same budgets and
@@ -29,6 +30,10 @@ export class LocalAgents {
         this.agents.push({ ctrl: pid, pid, bot: new LeadBot(), role: 'lead' });
         this.pending.push({ pid, name: 'north', bot: new DetachmentBot('north') });
         this.pending.push({ pid, name: 'south', bot: new DetachmentBot('south') });
+      } else if (side === 'squad') {
+        // A squad mission teammate: the scripted plan (who works which mission spot), knowing which seats people play.
+        const humans = sides.map((s, i) => (s === 'human' ? i : -1)).filter((i) => i >= 0);
+        this.agents.push({ ctrl: pid, pid, bot: new SquadBot(humans), role: 'lead' });
       } else {
         this.agents.push({ ctrl: pid, pid, bot: new ScriptedBot(STYLES[side]), role: 'lead' });
       }

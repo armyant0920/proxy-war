@@ -37,11 +37,60 @@ describe('MCP bridge', () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
-        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'choose_talent', 'create_detachment', 'disband_detachment', 'get_map', 'get_rules', 'pick_hero', 'use_skill',
-        'get_situation', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
+        'assign_units', 'attack', 'attack_move', 'build', 'capture', 'choose_talent', 'create_detachment', 'diagnose', 'disband_detachment', 'get_map', 'get_rules', 'pick_hero', 'use_skill',
+        'get_situation', 'guard', 'move', 'produce', 'report', 'set_rally', 'set_stance', 'stop', 'update_detachment', 'wait_for_event',
       ].sort(),
     );
     expect(client.getInstructions()).toMatch(/wait_for_event/);
+    // Heroes can have more than two skills: the tool must not cap the slot at 2 (patrol #64).
+    const useSkill = (await client.listTools()).tools.find((t) => t.name === 'use_skill')!;
+    const skill = (useSkill.inputSchema.properties as Record<string, { maximum?: number; minimum?: number }>).skill!;
+    expect(skill.maximum ?? Infinity).toBeGreaterThan(4);
+    expect(skill.minimum).toBe(1);
+    expect(useSkill.description).toMatch(/direction skills/);
+  });
+
+  it('reports a missing room instead of hanging until the client times out', async () => {
+    // Regression: a NO_ROOM reply used to leave the tool call waiting forever.
+    const srv = await startServer({ port: 0, tickMs: 5, seats: [{ kind: 'agent' }, { kind: 'agent' }] });
+    cleanup = () => srv.close();
+    const link = new GameLink(`ws://localhost:${srv.port}/ws?room=ZZZZ`, 0, 'test');
+    const outcome = await Promise.race([
+      link.ensure().then(() => 'joined', (e: Error) => e.message),
+      new Promise((r) => setTimeout(() => r('hung'), 3000)),
+    ]);
+    expect(outcome).toMatch(/no room ZZZZ/);
+  });
+
+  it('diagnose tells what is wrong in a form the player can pass on', async () => {
+    const srv = await startServer({ port: 0, tickMs: 5, seats: [{ kind: 'agent' }, { kind: 'agent' }] });
+    cleanup = () => srv.close();
+    const link = new GameLink(`ws://localhost:${srv.port}/ws?room=GONE`, 0, 'claude');
+    const mcp = createMcpServer(link);
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test', version: '1' });
+    await Promise.all([mcp.connect(a), client.connect(b)]);
+    const r = await client.callTool({ name: 'diagnose', arguments: {} });
+    const t = (r.content as { text: string }[])[0]!.text;
+    expect(t).toMatch(/could not join: no room GONE/);
+    expect(t).toMatch(/問題回報/);
+    expect(t).toMatch(/```json proxy-war-report/);
+  });
+
+  it('diagnose says when the game is paused waiting for this AI', async () => {
+    const { call } = await setup({ window: 2 });
+    await call('get_situation');
+    const t = await call('diagnose');
+    expect(t).toMatch(/ADVICE: The game is PAUSED WAITING FOR YOU/);
+    expect(t).toMatch(/遊戲暫停中，正在等 Claude 下令/);
+  });
+
+  it('before the player opens the game, wait_for_event comes back and says so (no endless wait)', async () => {
+    const { call } = await setup({ seats: [{ kind: 'human' }, { kind: 'agent' }] });
+    const t0 = Date.now();
+    const t = await call('wait_for_event', { max_seconds: 2 });
+    expect(Date.now() - t0).toBeLessThan(6000);
+    expect(t).toMatch(/has not started yet/);
   });
 
   it('a commander using only MCP tools plays a full match to the end', async () => {

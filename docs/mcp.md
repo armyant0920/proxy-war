@@ -6,57 +6,70 @@ MCP 橋接程式讓任何支援 MCP 的客戶端（Claude 桌面版、支援 MCP
 Claude 桌面版 ──stdio(MCP)──► proxy-war-mcp.mjs ──WebSocket──► 遊戲伺服器 ◄── 瀏覽器（你，或另一個代理）
 ```
 
-## 一次性準備
+## 一般玩家：Claude 桌面版擴充套件（用你的 Claude 訂閱）
+
+不用裝 Node、不用 git、不用開伺服器、不用改設定檔。遊戲主選單「在 Claude 對話裡指揮」有同樣的步驟和下載按鈕：
+
+1. 下載 `proxy-war.mcpb`（遊戲裡的按鈕連到 GitHub release 的 `releases/latest/download/proxy-war.mcpb`，由 `.github/workflows/release.yml` 在 push 到 main 時發布）。
+2. Claude 桌面版 → 設定 → 桌面應用程式 →「擴充功能」旁的「管理」，把檔案拖進去安裝（舊版設定介面是「設定 → 擴充功能」）。
+3. 開一個新對話，說「我們來打一局 proxy-war」。
+
+Claude 第一次用工具時，擴充套件會：
+
+- 在這台電腦開一局（只有這台電腦連得到），你是藍軍、Claude 是紅軍，並在瀏覽器打開 `http://localhost:8787`。8787 被占用時自動改用 8788～8796。
+- 如果這台電腦開著 proxy-war 主機程式，而且有房間在等 AI，就加入那個房間；沒有的話照樣自己開一局。
+
+遊戲頁面頂部列顯示每一方的狀態；Claude 太久沒動作時，畫面會提示「到 Claude 對話裡說『繼續』」。玩家問 Claude「怎麼沒反應」時，Claude 會呼叫 `diagnose` 工具，取得連線與對局狀態、最近的問題，以及一段可以複製的問題回報。
+
+遊戲只在 Claude 桌面版開著時存在；關掉桌面版，這一局就結束，頁面會說明要怎麼重新開始。
+
+設定裡可以調「等 Claude 想（秒）」（預設 0：遊戲一直進行，部隊靠內建戰術作戰，Claude 定期調整戰略；填秒數則每隔這麼多秒停下來等 Claude）、埠號、自動打開遊戲頁面。
+
+### 不支援：桌面版兩個對話各指揮一方
+
+桌面版裡一個擴充套件是一個程式，所有對話共用，分不出哪個對話是哪一方。要看 AI 對 AI，用遊戲頁面的「看 AI 對打」（在 claude.ai 打開遊戲，用訂閱）。開發者仍可用下一節的手動設定開兩個伺服器項目，但這不是給一般玩家的路。
+
+## 開發者：自己建置、連到指定伺服器
+
+（以下需要終端機與手改設定檔，不是給一般玩家的流程。）
+
+Windows 的 Claude 桌面版（Microsoft Store／MSIX 版）實際讀的設定檔不一定在 `%APPDATA%\Claude\`：2026-12 在使用者電腦上查到的是 `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc\claude_desktop_config.json`，記錄檔在 `%LOCALAPPDATA%\Claude\Logs\`。找不到時用「設定 → 桌面應用程式 → 擴充功能旁的管理 → 本機 MCP 伺服器 → 編輯設定檔」，或搜尋最近修改的 `main.log` 所在資料夾。
 
 ```bash
 git clone https://github.com/armyant0920/proxy-war.git
 cd proxy-war
-git checkout m3-mcp
 npm install
-npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules）
+npm run build:mcp        # 產生 dist-mcp/proxy-war-mcp.mjs（單一檔案，不依賴 node_modules，內含遊戲頁面）
 ```
 
-## 設定 Claude 桌面版
-
-設定 → 開發者 → 編輯設定（`claude_desktop_config.json`），加入：
+Claude 桌面版：設定 → 桌面應用程式 → 擴充功能旁的「管理」→ 本機 MCP 伺服器 →「編輯設定檔」（舊版介面：設定 → 開發者 → 編輯設定），在 `claude_desktop_config.json` 加入：
 
 ```json
 {
   "mcpServers": {
     "proxy-war": {
       "command": "node",
-      "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1"]
+      "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs"]
     }
   }
 }
 ```
 
-- 路徑換成你的實際路徑（Windows 用 `\\`）。macOS／Linux 例如 `/Users/you/proxy-war/dist-mcp/proxy-war-mcp.mjs`。
-- 需要 Node 20 以上，且 `node` 在 PATH 中；不行的話把 `command` 換成 node 的完整路徑。
-- 存檔後完全重新啟動 Claude 桌面版，工具列表應出現 `proxy-war` 的 12 個工具。
-- 橋接程式在第一次呼叫工具時才連線，所以 Claude 啟動時伺服器沒開也沒關係。
+- 不帶參數就和擴充套件一樣（自己開一局，或加入本機主機的房間）；`--port`、`--window`、`--no-open` 調整。
+- 加上 `"--url", "ws://localhost:8787/ws", "--seat", "1"` 則連到指定的伺服器（例如 `npm run server -- --p0 human --p1 agent` 的主房間），不會自己開局。
+- 需要 Node 18 以上，且 `node` 在 PATH 中；不行的話把 `command` 換成 node 的完整路徑。存檔後完全重新啟動 Claude 桌面版。
 
-## 開一局
-
-**你（瀏覽器）vs Claude：**
+**你（瀏覽器）vs Claude，用命令列伺服器：**
 
 ```bash
 npm run server -- --p0 human --p1 agent
 ```
-
-瀏覽器開 `http://localhost:8787`，會停在「等待玩家加入」。在 Claude 桌面版對話裡說，例如：
-
-> 你是 proxy-war 的紅軍指揮官。先看規則和戰況，然後開始作戰，一直打到分出勝負。
-
-Claude 一開始呼叫工具，遊戲就開始。
 
 **Claude vs 內建 bot（看 Claude 自己打）：**
 
 ```bash
 npm run server -- --p0 bot:balanced --p1 agent --window 5
 ```
-
-瀏覽器沒有人類座位可接，可以改用 `--p0 human --p1 agent` 自己當對手，或之後的觀戰模式。
 
 ## 即時制 vs 決策窗口
 
@@ -68,14 +81,14 @@ npm run server -- --p0 bot:balanced --p1 agent --window 5
 | 工具 | 用途 | 預算 |
 |---|---|---|
 | `get_rules` | 規則、單位數值、預算說明 | 免費 |
-| `get_map` | ASCII 地圖（岩石、迷霧、建築、據點字母、座標尺） | 1 次觀察 |
-| `get_situation` | 戰況：資源、預算、據點、我方分組（含 id）、建築與佇列、可見敵軍、上次之後的事件 | 1 次觀察 |
+| `get_map` | ASCII 地圖（岩石、迷霧、建築、據點字母、障礙物 `%`、座標尺） | 1 次觀察 |
+| `get_situation` | 戰況：資源、預算、據點、我方分組（含 id）、建築與佇列、可見敵軍、單位身上的狀態（暈眩、緩速…）、即將發生的技能效果與飛行中的子彈、障礙物、上次之後的事件 | 1 次觀察 |
 | `move` / `attack_move` / `attack` / `capture` / `stop` | 下令；單位可用 id、分組代號（`G1`）或 `"all"` | 1 個指令 |
 | `produce` | 生產（可一次排多個，每個 1 個指令） | 每個 1 個指令 |
 | `build` | 蓋採集點、防禦塔、兵營（內容包裡可建造的建築）；給據點字母就自動在範圍內找位置，或給左上角座標；只有主代理能用 | 1 個指令 |
-| `pick_hero` / `use_skill` / `choose_talent` | 選英雄、放技能（自身、地點或敵方單位）、選天賦；只有主代理能用 | 1 個指令 |
+| `pick_hero` / `use_skill` / `choose_talent` | 選英雄、放技能（`skill` 是戰況技能清單裡的編號，從 1 起，英雄有幾個就能用幾個；自身、地點、方向或敵方單位）、選天賦；只有主代理能用 | 1 個指令 |
 | `set_rally` | 設集結點 | 1 個指令 |
-| `wait_for_event` | 讓時間前進，直到有重要事件（被攻擊、陣亡、發現敵人、據點易手、結束）或逾時；窗口模式下＝結束回合 | 等待時約每秒 1 次觀察 |
+| `wait_for_event` | 讓時間前進，直到有重要事件（被攻擊、陣亡、發現敵人、據點易手、敵方砲擊或技能即將落下、結束）或逾時；窗口模式下＝結束回合 | 等待時約每秒 1 次觀察 |
 
 所有下令工具都有可選的 `why`（一句理由），另有 `report`（判斷摘要，不扣預算）。這些會出現在網頁的「思考紀錄」，只有你這一方看得到。Claude 會用你和它對話的語言寫。
 
@@ -90,8 +103,8 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 ```json
 {
   "mcpServers": {
-    "proxy-war-lead":  { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--seat", "1"] },
-    "proxy-war-north": { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--seat", "1", "--detachment", "north"] }
+    "proxy-war-lead":  { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1"] },
+    "proxy-war-north": { "command": "node", "args": ["C:\\path\\to\\proxy-war\\dist-mcp\\proxy-war-mcp.mjs", "--url", "ws://localhost:8787/ws", "--seat", "1", "--detachment", "north"] }
   }
 }
 ```
@@ -102,11 +115,20 @@ Claude 桌面版的同一個 MCP 程序會被所有對話共用，所以每個�
 
 ## 在瀏覽器裡讓 LLM 下場（v0.15）
 
-不裝 Node、不開伺服器也能讓 LLM 當紅軍：遊戲上方「LLM 對戰…」。
+不裝 Node、不開伺服器也能讓 LLM 當紅軍：主選單「LLM 對戰」。
+
+**在 Claude 裡開遊戲時（claude.ai 網頁、桌面版、手機 app 的 artifact）**，供應商可以選「Claude（你的 Claude 訂閱）」：
+
+- 不用 API key，用量算在你的 Claude 訂閱（和聊天共用額度）。第一次會詢問是否允許這個遊戲使用 Claude。
+- 模型選快速、均衡或最強（由 Claude 決定實際用哪個模型；方案沒有的等級會自動換成相近的）。
+- 每次調整戰略是一次呼叫：Claude 拿到規則和當下戰況，用遊戲工具下令（一輪可同時下好幾個），寫一兩句這輪的計畫就結束回合，遊戲替它等到下一次。一次呼叫裡下令的每一輪都會用到額度，所以間隔別設太短。即時模式下，均衡等級一輪通常要幾十秒，這段時間遊戲照跑。
+- 被拒絕或用到上限時，這個 LLM 會停下並在面板說明原因，不會自己重試。
+- 只能在 Claude 裡用；下載的單檔 HTML 裡這個選項是灰的。
 
 - 頁面裡直接跑一個和伺服器相同的對局（`Room`），LLM 透過**同一套 MCP 工具**（記憶體內的 MCP 用戶端）下令，所以預算、決策窗口、思考紀錄都和 Claude 桌面版一樣。
 - 支援 Anthropic API，以及 OpenAI 相容的端點（Ollama、LM Studio、vLLM、OpenAI…）。請求從瀏覽器直接送出，API key 只存在這台電腦（勾選才記住）。
-- 紅軍一律是 LLM；藍軍可以是你、腳本 bot，或另一個 LLM（同一個端點，可換模型；你觀戰）。決策窗口預設每 15 秒遊戲時間暫停一次。
+- 紅軍一律是 LLM；藍軍可以是你、腳本 bot，或另一個 LLM（同一個端點，可換模型；你觀戰）。
+- **節奏**（v0.25.0）：預設不暫停（即時），AI 大約每 20 秒遊戲時間調整一次戰略，中間單位靠內建戰術自己打；有重要事件（被攻擊、據點易手、你喊話）會提早叫它。勾「暫停遊戲等它下完令」就變成決策窗口：每到時間遊戲停住等 AI。
 - 每個決策窗口會重開一段短對話（帶上最新戰況與 LLM 自己最近 3 則回報），上下文不會越來越長；一輪最多 16 個工具呼叫，超過就替它結束回合。不給分隊工具，一個 LLM 指揮整個陣營。
 - 右上角面板顯示 LLM 每一輪的計畫、工具呼叫、錯誤與 token 用量。
 - **戰略**：開局前可以給紅軍、藍軍（藍軍是 LLM 時）各寫一段打法，放進系統提示，要求它照著打、偏離時在回報說明。存在這個瀏覽器，下次還在。

@@ -1,4 +1,5 @@
 import type { BuildingType, Content, HeroId, SkillParams, Stance, UnitType } from './config';
+import type { Effect } from '../content/types';
 
 export type PlayerId = number;
 export type EntityId = number;
@@ -27,7 +28,15 @@ export type Order =
   | { type: 'attackMove'; x: number; y: number }
   | { type: 'attack'; targetId: EntityId }
   /** Go to a spot inside the point's circle and capture it; fights back if enemies come close. */
-  | { type: 'capture'; pointId: EntityId; x: number; y: number };
+  | { type: 'capture'; pointId: EntityId; x: number; y: number }
+  /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
+  | { type: 'guard'; x: number; y: number; radius: number; auto?: boolean }
+  /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
+  | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
+  /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
+  | { type: 'retreat'; x: number; y: number; resume: Order | null }
+  /** A squad mission: go to a mission spot and work it (flip a switch, plant the bomb). No shooting meanwhile. */
+  | { type: 'interact'; objectiveId: EntityId; x: number; y: number; reach: number };
 
 export interface Unit {
   id: EntityId;
@@ -36,6 +45,14 @@ export interface Unit {
   x: number;
   y: number;
   hp: number;
+  /** Creatures: stronger each time a hunter comes back (hp and damage times this). */
+  power?: number;
+  /** A lurker lying buried: does nothing, seen only up close. */
+  burrowed?: boolean;
+  /** Creatures: what the behaviour is doing (swarm: gather or rush). */
+  mode?: 'gather' | 'rush';
+  /** Creatures: tick its ability is ready again. */
+  abilityAt?: number;
   order: Order;
   /** Current engagement target (from attack order or auto-acquire). */
   targetId: EntityId | null;
@@ -60,6 +77,74 @@ export interface Unit {
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */
   dash: { targetId: EntityId; damage: number; speedMult: number; until: number } | null;
+  /** Moved by force (knockback) or by its own skill (an effects dash): per-tick step, ticks left, what follows. */
+  push: { vx: number; vy: number; left: number; then: PendingEffects | null } | null;
+  /** Winding up a skill: stands still and does nothing else until this tick. */
+  busyUntil: number;
+  /** The way it faces (unit vector): where it last walked, aimed or shot. Matters for units that see in a cone. */
+  fx: number;
+  fy: number;
+}
+
+/** Effects waiting to happen: a thrown grenade in the air, a fuse, a wind-up, a dash's ending. */
+export interface PendingEffects {
+  id: EntityId;
+  /** What it is, for the picture: a lob in the air, an area about to go off, a skill being wound up. */
+  kind: 'lob' | 'area' | 'cast' | 'then';
+  owner: PlayerId;
+  casterId: EntityId;
+  skill: string;
+  at: number;
+  /** Where it happens, and the aim (unit vector). */
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  /** The skill's target point. */
+  px: number;
+  py: number;
+  /** The skill's reach when it was cast. */
+  range: number;
+  /** A lob's start (for its flight). */
+  fromX?: number;
+  fromY?: number;
+  born: number;
+  /** For an area: its shape, to show the warning. */
+  shape?: { shape: 'circle' | 'cone' | 'line'; radius: number; angle?: number; width?: number };
+  effects: Effect[];
+}
+
+/** A shot in flight (effects "projectile"). */
+export interface Missile {
+  id: EntityId;
+  owner: PlayerId;
+  casterId: EntityId;
+  skill: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  /** Tiles per tick, tiles still to fly, hit radius. */
+  step: number;
+  left: number;
+  width: number;
+  pierce: boolean;
+  /** Units already hit (pierce). */
+  hit: EntityId[];
+  onHit: Effect[];
+  onEnd: Effect[];
+}
+
+/** A destructible obstacle on the map: blocks movement and shots until destroyed. */
+export interface Prop {
+  id: EntityId;
+  type: string;
+  tx: number;
+  ty: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
 }
 
 export interface Buff {
@@ -144,6 +229,8 @@ export interface Player {
   resources: number;
   alive: boolean;
   hero: HeroState | null;
+  /** The side this player is on (head-to-head: its own id; a squad shares one). */
+  team: number;
 }
 
 /** What a player last saw of an enemy building (shown under fog). */
@@ -167,6 +254,88 @@ export interface ShotEvent {
   melee: boolean;
   /** A strike landing: blast radius at (x1, y1). */
   blast?: number;
+  /**
+   * Effects skills, for the picture: "cast" (a hero starts a skill; x2,y2 = aim point),
+   * "area" (a shape goes off at x1,y1 toward x2,y2), "impact" (a shot hits at x2,y2).
+   */
+  fx?: 'cast' | 'area' | 'impact';
+  skill?: string;
+  shape?: 'circle' | 'cone' | 'line';
+  r?: number;
+  /** Cone: full angle in degrees. Line: width. */
+  angle?: number;
+  width?: number;
+}
+
+/** One thing to do on a squad mission. */
+export interface MissionObjective {
+  id: EntityId;
+  /** switch: held together with the other switches to open the doors; bomb: plant it; extract: everyone gets here. */
+  kind: 'switch' | 'bomb' | 'extract';
+  x: number;
+  y: number;
+  /** How close a hero must stand. */
+  radius: number;
+  /** Ticks of work needed (switch, bomb). */
+  hold: number;
+  /** Ticks of work done. */
+  progress: number;
+  /** The hero working it now (0: nobody), and its hp then (taking damage stops the work). */
+  by: EntityId;
+  byHp: number;
+  done: boolean;
+}
+
+export interface Mission {
+  /** door: open the doors (switches); bomb: plant it; extract: get out before it goes off. */
+  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  objectives: MissionObjective[];
+  /** The squad's seats (one hero each) and the creatures' seat. */
+  squad: PlayerId[];
+  creatures: PlayerId;
+  hero: string;
+  /** Ticks a fallen hero waits before coming back next to a teammate. */
+  respawn: number;
+  /** Ticks from planting to the blast. */
+  bombTimer: number;
+  /** Tick the bomb goes off (once planted). */
+  bombAt: number | null;
+  /** Props that open when the switches are done. */
+  doors: string;
+  /** Seats played by a person: their heroes get no instincts (they move them). The first one leads. */
+  humans: PlayerId[];
+  /** Where creatures come from (nests), the waves' settings in ticks, and the next wave. */
+  nests: Vec[];
+  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number } | null;
+  nextWave: number;
+  /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
+  boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
+}
+
+/**
+ * A hand-made squad mission level (levels/*.json), one character per tile:
+ * `#` rock, `.` floor, `1`–`4` the heroes' starts, `S` a switch, `D` a door tile, `B` the bomb
+ * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `n` a nest, and any
+ * character listed in `creatures` a creature of that type.
+ */
+export interface Level {
+  name: string;
+  /** The squad's hero (all four the same for now). */
+  hero: string;
+  /** Creatures placed on the map: layout character → unit type (e.g. "m": a swarm creature). */
+  creatures: Record<string, string>;
+  /** Fresh creatures over time from the nests (`n`), out of the squad's sight. */
+  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number };
+  /** A hunter that comes for the squad, and comes back stronger each time it falls. */
+  boss?: { type: string; after: number; back: number; grow: number };
+  /** Seconds. */
+  respawn: number;
+  switchHold: number;
+  bombHold: number;
+  bombTimer: number;
+  /** Tiles: how close to stand to a switch, the bomb site, the way out. */
+  reach: { switch: number; bomb: number; extract: number };
+  layout: string[];
 }
 
 export interface GameState {
@@ -187,8 +356,17 @@ export interface GameState {
   detachments: Detachment[]; // sorted by id
   /** Strikes on their way down (sorted by id). */
   strikes: Strike[];
+  /** Effects skills: shots in flight and effects waiting to happen (sorted by id). */
+  missiles: Missile[];
+  pending: PendingEffects[];
+  /** Destructible obstacles (sorted by id); their tiles are in `occupancy` too. */
+  props: Prop[];
   /** Heroes are on in this game (auto-picked at HERO_RULES.autoPickAt). */
   heroes: boolean;
+  /** A test area (sandbox.ts): nobody wins or loses, heroes come back at their start. */
+  sandbox?: boolean;
+  /** A squad mission (mission.ts): its objectives, and how it is won or lost. */
+  mission?: Mission;
   /** Per player: 0 unexplored, 1 explored, 2 visible now. */
   vision: Uint8Array[];
   memory: Map<EntityId, BuildingMemory>[];

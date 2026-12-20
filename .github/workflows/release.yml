@@ -1,0 +1,40 @@
+name: Release
+
+# What players download: every push to main publishes the Claude Desktop extension
+# (proxy-war.mcpb) and the offline game page as a GitHub release named after the version.
+# The game links to releases/latest/download/proxy-war.mcpb, so players always get the newest.
+# The repository must be public for people without access to it to download.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run package:mcpb
+      - name: Smoke test (the extension plays a match to the end)
+        run: node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs --play
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          cp dist-single/index.html dist-mcpb/proxy-war.html
+          notes="在 Claude 桌面版用：下載 proxy-war.mcpb，打開 Claude 桌面版 → 設定 → 桌面應用程式 → 擴充功能旁的「管理」，把檔案拖進去安裝，然後在新對話說「我們來打一局 proxy-war」。proxy-war.html 是可以離線打開的遊戲頁面。"
+          if gh release view "$v" >/dev/null 2>&1; then
+            gh release upload "$v" dist-mcpb/proxy-war.mcpb dist-mcpb/proxy-war.html --clobber
+          else
+            gh release create "$v" dist-mcpb/proxy-war.mcpb dist-mcpb/proxy-war.html --target "$GITHUB_SHA" --title "proxy-war $v" --notes "$notes"
+          fi

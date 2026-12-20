@@ -1,12 +1,15 @@
 // Talk to an LLM straight from the browser (or Node): the Anthropic Messages
 // API, or any OpenAI-compatible chat endpoint (Ollama, LM Studio, vLLM,
 // OpenAI, …). Tool calling only; no streaming. The key stays on this machine.
+// 'claude' is Claude on the player's claude.ai subscription, inside a Claude
+// artifact; it has its own turn loop (src/llm/claude-app.ts), not chat().
 
-export type Provider = 'anthropic' | 'openai';
+export type Provider = 'claude' | 'anthropic' | 'openai';
 export interface LlmConfig {
   provider: Provider;
-  /** Anthropic: https://api.anthropic.com · OpenAI-compatible: e.g. http://localhost:11434/v1 */
+  /** Anthropic: https://api.anthropic.com · OpenAI-compatible: e.g. http://localhost:11434/v1 · claude: unused */
   baseUrl: string;
+  /** A model id; for 'claude' the tier: quick | default | complex. */
   model: string;
   apiKey: string;
   /** Output budget per reply. Thinking models spend much of it before the tool calls. */
@@ -51,6 +54,7 @@ export interface Reply {
 }
 
 export const DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
+  claude: { baseUrl: '', model: 'default' },
   anthropic: { baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-5' },
   openai: { baseUrl: 'http://localhost:11434/v1', model: '' },
 };
@@ -64,7 +68,11 @@ export class LlmError extends Error {
 /** Error texts that mean "no such model" (OpenAI, LiteLLM, vLLM, Ollama, Anthropic). */
 const MODEL_ERROR = /model.{0,40}(not.{0,10}(found|exist|support)|invalid|unknown|does not)|invalid model|unknown model|no such model/i;
 
+/** Out of API credit / quota (Anthropic "credit balance is too low", OpenAI "insufficient_quota"). */
+const BILLING_ERROR = /credit balance|insufficient_quota|exceeded your current quota|billing/i;
+
 function statusHint(status: number, msg: string): string | undefined {
+  if (BILLING_ERROR.test(msg)) return '這個 API 帳戶沒有餘額。API 和 Claude、ChatGPT 的訂閱（Pro、Max、Plus）是分開計費的，訂閱的額度不能拿來用 API key。';
   if (MODEL_ERROR.test(msg)) return '模型名稱不對：要填端點認得的模型 id（例如設定檔裡的 id，不是顯示名稱）。可以在設定視窗按「取得清單」選一個。';
   if (status === 401 || status === 403) return '請檢查 API key。';
   if (status === 404) return '請檢查網址（OpenAI 相容端點通常以 /v1 結尾）與模型名稱。';
@@ -81,6 +89,7 @@ function thinkingParams(t: LlmConfig['thinking']): Record<string, unknown> {
 
 /** Model ids the endpoint offers (GET /models). */
 export async function listModels(cfg: Pick<LlmConfig, 'provider' | 'baseUrl' | 'apiKey'>, signal?: AbortSignal): Promise<string[]> {
+  if (cfg.provider === 'claude') return ['quick', 'default', 'complex'];
   const base = cfg.baseUrl.replace(/\/$/, '');
   const [url, headers]: [string, Record<string, string>] =
     cfg.provider === 'anthropic'
@@ -171,6 +180,7 @@ export function toolCallsInText(s: string): { text: string; calls: ToolCall[] } 
 }
 
 export async function chat(cfg: LlmConfig, system: string, msgs: Msg[], tools: ToolSpec[], signal?: AbortSignal): Promise<Reply> {
+  if (cfg.provider === 'claude') throw new LlmError('Claude (subscription) runs its own turns: use the commander, not chat().');
   return cfg.provider === 'anthropic' ? anthropic(cfg, system, msgs, tools, signal) : openai(cfg, system, msgs, tools, signal);
 }
 

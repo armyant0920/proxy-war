@@ -95,6 +95,12 @@ describe('LLM providers', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":{"message":"bad key"}}', { status: 401 })));
     await expect(chat({ provider: 'anthropic', baseUrl: 'https://a', model: 'm', apiKey: 'k' }, 's', [], [])).rejects.toMatchObject({ message: expect.stringContaining('bad key'), hint: expect.stringContaining('API key') });
   });
+
+  it('says an out-of-credit API account is billed apart from a subscription (not "tools unsupported")', async () => {
+    const body = '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 400 })));
+    await expect(chat({ provider: 'anthropic', baseUrl: 'https://a', model: 'm', apiKey: 'k' }, 's', [], [])).rejects.toMatchObject({ hint: expect.stringContaining('沒有餘額') });
+  });
 });
 
 describe('browser LLM commander (in-page room)', () => {
@@ -124,7 +130,7 @@ describe('browser LLM commander (in-page room)', () => {
     // Orders went through the gateway into the game: red units were told to capture.
     const applied = room.exportReplay().commands.filter(([, p, c]) => p === 1 && c.type === 'capture');
     expect(applied.length).toBeGreaterThanOrEqual(3);
-    expect(cmd.log.some((e) => e.kind === 'tool' && e.text.startsWith('capture'))).toBe(true);
+    expect(cmd.log.some((e) => e.kind === 'tool' && !!e.raw?.startsWith('capture') && e.text.includes('去占領'))).toBe(true);
     // The chosen language is asked for in the system prompt; each turn starts with a marked line in the log.
     expect(calls0[0]!.body.messages[0].content).toMatch(/reports in 繁體中文/);
     expect(cmd.log.filter((e) => e.kind === 'turn').map((e) => e.text).slice(0, 2)).toEqual([expect.stringMatching(/^第 1 輪・0:00$/), expect.stringMatching(/^第 2 輪・0:05$/)]);
@@ -156,10 +162,10 @@ describe('model names', () => {
     const orig = globalThis.fetch;
     globalThis.fetch = (async (url: string) => {
       if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'qwen3.6-35b-a3b' }, { id: 'qwen3.5-122b' }] }));
-      return new Response(JSON.stringify({ error: { message: 'Invalid model name passed in model=chpt-qwen3.5-122b. Call `/v1/models` to view available models for your key.' } }), { status: 400 });
+      return new Response(JSON.stringify({ error: { message: 'Invalid model name passed in model=my-local-model. Call `/v1/models` to view available models for your key.' } }), { status: 400 });
     }) as typeof fetch;
     try {
-      const cfg = { provider: 'openai' as const, baseUrl: 'http://x/v1/', model: 'chpt-qwen3.5-122b', apiKey: 'k', retries: 0 };
+      const cfg = { provider: 'openai' as const, baseUrl: 'http://x/v1/', model: 'my-local-model', apiKey: 'k', retries: 0 };
       expect(await listModels(cfg)).toEqual(['qwen3.5-122b', 'qwen3.6-35b-a3b']);
       const err = await chat(cfg, 's', [{ role: 'user', text: 'hi' }], []).catch((e) => e);
       expect(err).toBeInstanceOf(LlmError);

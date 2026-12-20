@@ -5,6 +5,7 @@ import { applyDamage, maxHp } from './heroes';
 import { unitVisibleTo } from './fog';
 import { buildingCenter, distToRect } from './geometry';
 import type { Building, GameState, Unit } from './types';
+import { allied } from './teams';
 
 /** Edge-to-edge distance from a building to a unit (same measure units use). */
 function reach(b: Building, u: Unit): number {
@@ -49,7 +50,7 @@ function tower(state: GameState, b: Building, atk: { damage: number; range: numb
     let best: Unit | undefined;
     let bestD = Infinity;
     for (const u of state.units) {
-      if (u.hp <= 0 || u.owner === b.owner) continue;
+      if (u.hp <= 0 || allied(state, u.owner, b.owner)) continue;
       const d = reach(b, u);
       if (d > atk.range || d >= bestD || !unitVisibleTo(state, u, b.owner)) continue;
       best = u;

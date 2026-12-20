@@ -1,0 +1,26 @@
+{
+  "name": "主堡（3×3 格，1 單位＝1 格）",
+  "palette": { "stone": "#b9b2a4", "stoneDark": "#8d8679", "wall": "#e8dcc4", "wood": "#7a5232", "door": "#3b2a1e", "gold": "#f2c14e" },
+  "bones": [ { "id": "flag", "at": [0, 2.55, 0] } ],
+  "parts": [
+    { "shape": "box", "size": [2.9, 0.22, 2.9], "at": [0, 0.11, 0], "color": "stoneDark", "round": 0.05 },
+    { "shape": "box", "size": [2.6, 0.16, 2.6], "at": [0, 0.28, 0], "color": "stone", "round": 0.04 },
+    { "shape": "box", "size": [1.7, 1.15, 1.7], "at": [0, 0.92, 0], "color": "wall", "round": 0.04 },
+    { "shape": "box", "size": [1.8, 0.12, 1.8], "at": [0, 1.52, 0], "color": "stoneDark", "round": 0.03 },
+    { "shape": "cone", "size": [1.45, 0.95], "at": [0, 2.05, 0], "rot": [0, 45, 0], "color": "team", "seg": 4 },
+    { "shape": "box", "size": [0.5, 0.7, 0.08], "at": [0, 0.7, 0.86], "color": "door", "round": 0.05 },
+    { "shape": "box", "size": [0.62, 0.12, 0.1], "at": [0, 1.08, 0.87], "color": "wood" },
+    { "shape": "box", "size": [0.5, 0.4, 0.06], "at": [0, 1.3, 0.87], "color": "teamDark" },
+    { "shape": "gem", "size": [0.18, 0.24, 0.05], "at": [0, 1.3, 0.91], "color": "gold" },
+    { "shape": "cyl", "size": [0.3, 1.35, 0.34], "at": [1.05, 0.98, 1.05], "color": "stone", "seg": 10, "mirror": true },
+    { "shape": "cyl", "size": [0.3, 1.35, 0.34], "at": [1.05, 0.98, -1.05], "color": "stone", "seg": 10, "mirror": true },
+    { "shape": "cone", "size": [0.4, 0.55], "at": [1.05, 1.93, 1.05], "color": "team", "seg": 10, "mirror": true },
+    { "shape": "cone", "size": [0.4, 0.55], "at": [1.05, 1.93, -1.05], "color": "team", "seg": 10, "mirror": true },
+    { "shape": "box", "size": [0.08, 0.18, 0.04], "at": [1.05, 1.1, 1.38], "color": "door", "mirror": true },
+    { "shape": "cyl", "size": [0.025, 0.7, 0.025], "at": [0, 2.55, 0], "color": "wood", "seg": 6 },
+    { "bone": "flag", "shape": "extrude", "points": [[0, 0], [0.55, -0.06], [0.5, -0.18], [0.58, -0.32], [0, -0.3]], "depth": 0.02, "at": [0.02, 0.32, 0], "color": "team" }
+  ],
+  "anims": {
+    "idle": { "length": 2, "tracks": { "flag.rot.y": [[0, -12], [1, 12], [2, -12]] } }
+  }
+}

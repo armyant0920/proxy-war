@@ -1,9 +1,9 @@
 name: CI
 
+# Runs only when started by hand (Actions → CI → Run workflow): on a private repository every
+# run uses the account's paid Actions minutes. The checks run locally instead (npm run check, npm run e2e).
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   check:
@@ -18,3 +18,17 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # Everyday-player walkthroughs in a real (headless) browser: every mode from the main menu,
+  # every failure with its on-screen explanation.
+  walkthrough:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e

@@ -12,6 +12,8 @@ import {
   type UnitDef,
 } from '../sim/index';
 import { Camera, playerColor, SELECT_COLOR } from './view';
+import type { ArtSkin } from '../art/bake';
+import { SkillFx } from './skill-fx';
 
 // Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
 // game state, only observations. A unit's body is drawn exactly at its
@@ -19,7 +21,11 @@ import { Camera, playerColor, SELECT_COLOR } from './view';
 // you see touching really is touching.
 
 export interface Effect {
-  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal';
+  kind: 'shot' | 'melee' | 'moveMark' | 'attackMark' | 'blast' | 'shock' | 'boom' | 'wreck' | 'debris' | 'smoke' | 'heal' | 'pulse' | 'label' | 'spark' | 'streak' | 'collapse';
+  /** wreck / collapse (art test): the unit or building type, to find its model. */
+  type?: string;
+  /** label: the text (a skill's name). */
+  text?: string;
   r?: number;
   x1: number;
   y1: number;
@@ -92,10 +98,12 @@ function shade(hex: string, k: number): string {
   if (k < 0) { r *= 1 + k; g *= 1 + k; b *= 1 + k; } else { r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k; }
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
-const teamCache = new Map<number | null, { main: string; dark: string; light: string }>();
+const teamCache = new Map<string, { main: string; dark: string; light: string }>();
 function team(pid: number | null) {
-  let t = teamCache.get(pid);
-  if (!t) { const m = playerColor(pid); t = { main: m, dark: shade(m, -0.45), light: shade(m, 0.55) }; teamCache.set(pid, t); }
+  // Keyed by colour: a squad mission colours seats differently from a match.
+  const m = playerColor(pid);
+  let t = teamCache.get(m);
+  if (!t) { t = { main: m, dark: shade(m, -0.45), light: shade(m, 0.55) }; teamCache.set(m, t); }
   return t;
 }
 
@@ -153,6 +161,25 @@ export class Renderer {
   private decals: { x: number; y: number; r: number }[] = [];
   /** Average render time (ms), for the debug panel and the performance check. */
   frameMs = 0;
+  /** Art test: units and buildings drawn from baked model sprites instead of shapes. */
+  skin: ArtSkin | null = null;
+  /** Effects skills: obstacles, shots, grenades, warnings, flashes, statuses. */
+  readonly fx = new SkillFx();
+  /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
+  bodies: ((u: ObsUnit) => boolean) | null = null;
+  /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
+  fogExplored = 120;
+  /**
+   * A unit that sees in a cone, drawn smoothly from where it stands this frame. The tile fog
+   * only changes 20 times a second, a tile at a time; while walking that edge jumps. With this
+   * set, the cone's outline comes from here (a little inside the tiles it really sees) and the
+   * tile fog shows only inside it (rocks still hide what is behind them). Purely visual.
+   */
+  sightCone: { x: number; y: number; fx: number; fy: number; angle: number; range: number; near: number } | null = null;
+  /** Turns the whole field before drawing (the hero test area's follow view rotates it with the hero). */
+  viewXform: ((ctx: CanvasRenderingContext2D) => void) | null = null;
+  /** Drawn over the ground and units, under effects and marks (the live 3D bodies). */
+  midLayer: ((ctx: CanvasRenderingContext2D, r: RenderInput) => void) | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly camera: Camera) {
     this.ctx = canvas.getContext('2d')!;
@@ -178,13 +205,22 @@ export class Renderer {
   /** Clear everything tied to the previous game (new game, replay start). */
   reset(): void {
     this.effects = [];
-    this.face.clear(); this.fired.clear(); this.hit.clear(); this.healedAt.clear();
+    this.face.clear(); this.fired.clear(); this.hit.clear(); this.healedAt.clear(); this.dashLabelAt.clear();
     this.decals = [];
+    this.fx.reset();
   }
 
   /** Call once per new observation: shots, hits, deaths seen this tick. */
   addShots(events: ShotEvent[], obs: Observation, now: number, prev: Observation | null = null): void {
     for (const e of events) {
+      if (this.fx.add(e, obs, now, this.effects.length)) {
+        if (e.fx === 'area' && e.shape === 'circle') {
+          for (let i = 0; i < 10; i++) this.debris(e.x1, e.y1, now, 2, i);
+          this.decals.push({ x: e.x1, y: e.y1, r: (e.r ?? 1) * 0.8 });
+        }
+        if (e.fx === 'cast') this.fired.set(e.shooterId, { at: now, x: e.x2, y: e.y2 });
+        continue;
+      }
       if (e.blast) {
         this.effects.push({ kind: 'blast', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 700, r: e.blast });
         this.effects.push({ kind: 'shock', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 450, r: e.blast * 1.8 });
@@ -198,7 +234,9 @@ export class Renderer {
       this.hit.set(e.targetId, now);
     }
     if (prev) {
+      this.fx.diffProps(prev, obs, now);
       this.deaths(prev, obs, now);
+      this.skillCues(prev, obs, now);
       // Healing is not an event; show it where a unit's hp went up.
       const before = new Map(prev.units.map((u) => [u.id, u.hp]));
       for (const u of obs.units) {
@@ -209,6 +247,69 @@ export class Renderer {
       }
     }
     if (this.decals.length > 60) this.decals.splice(0, this.decals.length - 60);
+  }
+
+  /**
+   * Skills leave no events of their own; read them off the observation like healing:
+   * a buff that appeared (an aura pulses out from the hero to its real radius, a self
+   * buff shows on the unit, the skill's name floats up) and a hero suddenly moving far
+   * faster than it can (a dash: a streak and the name).
+   */
+  private skillCues(prev: Observation, obs: Observation, now: number): void {
+    const before = new Map(prev.units.map((u) => [u.id, u]));
+    const skills = obs.content.skills;
+    const pulsed = new Set<string>();
+    for (const u of obs.units) {
+      const had = new Set(before.get(u.id)?.buffs ?? []);
+      for (const s of u.buffs ?? []) {
+        if (had.has(s) || !Object.hasOwn(skills, s)) continue;
+        const def = skills[s]!;
+        this.effects.push({ kind: 'spark', x1: u.x, y1: u.y, x2: 0, y2: 0, owner: u.owner, born: now + ((u.id * 53) % 5) * 40, life: 800 });
+        const key = `${u.owner}:${s}`;
+        if (pulsed.has(key)) continue;
+        pulsed.add(key);
+        const radius = def.p.radius ?? 0;
+        // The caster: the side's hero that has this skill (the unit itself for a self buff).
+        const caster = radius > 0 ? obs.units.find((h) => h.owner === u.owner && obs.content.heroes[h.type]?.skills.includes(s)) ?? u : u;
+        this.effects.push({ kind: 'pulse', x1: caster.x, y1: caster.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 900, r: radius > 0 ? radius : 1.4 });
+        this.effects.push({ kind: 'label', x1: caster.x, y1: caster.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 1500, text: def.name });
+      }
+      // A dash: much faster than the unit's own speed this tick.
+      const p = before.get(u.id);
+      const heroSkills = obs.content.heroes[u.type]?.skills;
+      if (p && heroSkills) {
+        const step = Math.hypot(u.x - p.x, u.y - p.y);
+        const normal = unitDef(obs, u.type).speed / TICK_RATE;
+        if (step > normal * 2 && step < 3) {
+          this.effects.push({ kind: 'streak', x1: p.x, y1: p.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: 420 });
+          if (now - (this.dashLabelAt.get(u.id) ?? -1e9) > 1500) {
+            this.dashLabelAt.set(u.id, now);
+            const dash = heroSkills.find((k) => skills[k]?.kind === 'dash');
+            if (dash) this.effects.push({ kind: 'label', x1: u.x, y1: u.y, x2: 0, y2: 0, owner: u.owner, born: now, life: 1300, text: skills[dash]!.name });
+          }
+        }
+      }
+    }
+  }
+  private dashLabelAt = new Map<number, number>();
+
+  /** Queue on one of our buildings: how many, and the current unit's progress. */
+  private drawQueue(b: Observation['buildings'][number]): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    const s = cam.toScreen(b.tx + b.w, b.ty);
+    const R = Math.max(8, z * 0.38);
+    const x = s.x - R * 0.6, y = s.y + R * 0.6;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15,18,12,0.85)';
+    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(2, R * 0.22);
+    ctx.beginPath(); ctx.arc(x, y, R - ctx.lineWidth / 2, -Math.PI / 2, -Math.PI / 2 + (b.produceProgress ?? 0) * Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#fff6dc';
+    ctx.font = `700 ${Math.round(R * 1.1)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(b.queue!.length), x, y + 1);
+    ctx.restore();
   }
 
   private debris(x: number, y: number, now: number, power: number, i: number): void {
@@ -225,7 +326,8 @@ export class Renderer {
     for (const u of prev.units) {
       if (live.has(u.id) || !inView(u.x, u.y)) continue;
       const def = unitDef(obs, u.type);
-      this.effects.push({ kind: 'wreck', x1: u.x, y1: u.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: 1600, r: def.radius, look: lookOf(def), angle: this.face.get(u.id) ?? 0 });
+      // With the art test's models the body plays its death and lies there a while before fading.
+      this.effects.push({ kind: 'wreck', type: u.type, x1: u.x, y1: u.y, x2: u.x, y2: u.y, owner: u.owner, born: now, life: this.skin ? 3200 : 1600, r: def.radius, look: lookOf(def), angle: this.face.get(u.id) ?? 0 });
       for (let i = 0; i < 5; i++) this.debris(u.x, u.y, now, 0.9, i);
       this.face.delete(u.id); this.fired.delete(u.id); this.hit.delete(u.id);
     }
@@ -235,6 +337,7 @@ export class Renderer {
       const cx = b.tx + b.w / 2, cy = b.ty + b.h / 2;
       if (!inView(cx, cy)) continue;
       this.effects.push({ kind: 'boom', x1: cx, y1: cy, x2: cx, y2: cy, owner: b.owner, born: now, life: 1100, r: Math.max(b.w, b.h) * 0.8 });
+      if (this.skin) this.effects.push({ kind: 'collapse', type: b.type, x1: cx, y1: cy, x2: b.w, y2: b.h, owner: b.owner, born: now, life: 1800 });
       for (let i = 0; i < 16; i++) this.debris(cx, cy, now, 2.6, i);
       for (let i = 0; i < 5; i++) this.effects.push({ kind: 'smoke', x1: cx + (i - 2) * 0.4, y1: cy + ((i * 7) % 3 - 1) * 0.4, x2: 0, y2: 0, owner: 0, born: now + i * 60, life: 2200, r: 0.5 + (i % 3) * 0.2 });
       this.decals.push({ x: cx, y: cy, r: Math.max(b.w, b.h) * 0.7 });
@@ -332,10 +435,16 @@ export class Renderer {
     return c;
   }
 
+  private fogKey: { vision: Uint8Array | null; reveal: boolean; explored: number } = { vision: null, reveal: false, explored: -1 };
   private updateFog(obs: Observation, revealAll: boolean): void {
     // Fog is drawn at 2 px per tile and softened, so its edge follows the
     // sight circles instead of a tile staircase. Purely visual: anything
     // outside vision is not in the observation in the first place.
+    // Vision changes once a game step (20 times a second), not every frame: rebuild only then
+    // (rebuilding every frame made garbage that the browser had to stop and clear now and then).
+    const k = this.fogKey;
+    if (k.vision === obs.vision && k.reveal === revealAll && k.explored === this.fogExplored) return;
+    this.fogKey = { vision: obs.vision, reveal: revealAll, explored: this.fogExplored };
     const { width, height } = obs.map;
     const W2 = width * 2, H2 = height * 2;
     if (this.fogCanvas.width !== W2) this.fogCanvas.width = W2;
@@ -343,7 +452,7 @@ export class Renderer {
     let a = new Float32Array(W2 * H2);
     for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
       const v = obs.vision[(y >> 1) * width + (x >> 1)];
-      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : 120;
+      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : this.fogExplored;
     }
     if (!revealAll) {
       const b = new Float32Array(W2 * H2);
@@ -366,6 +475,47 @@ export class Renderer {
     g.putImageData(img, 0, 0);
   }
 
+  /**
+   * The outline of what a cone-sighted unit sees (the cone plus the circle round it), drawn
+   * `INSET` tiles inside the tiles the game reveals so the tile fog never shows at its edge.
+   * In the fog's drawing space (world tiles × z from the map's corner at ox, oy).
+   */
+  private conePath(c: NonNullable<Renderer['sightCone']>, ox: number, oy: number, z: number, INSET: number): Path2D | null {
+    const l = Math.hypot(c.fx, c.fy);
+    if (l < 1e-6) return null;
+    const th = Math.atan2(c.fy, c.fx);
+    const a = Math.min(Math.PI * 0.95, (c.angle / 2) * (Math.PI / 180));
+    const R = c.range - INSET, n = c.near - INSET;
+    if (R <= 0.5 || Math.sin(a) < 0.05) return null;
+    const s = INSET / Math.sin(a); // the cone's tip, moved forward so its sides sit INSET inside
+    const cx = ox + c.x * z, cy = oy + c.y * z;
+    const P = (r: number, ang: number) => [cx + Math.cos(ang) * r * z, cy + Math.sin(ang) * r * z] as const;
+    // Where a side (from the moved tip, at angle th ± a) reaches distance r from the unit.
+    const along = (side: number, r: number) => {
+      const t = -s * Math.cos(a) + Math.sqrt(Math.max(0, s * s * Math.cos(a) * Math.cos(a) - s * s + r * r));
+      const ang = th + side * a;
+      const px = s * Math.cos(th) + t * Math.cos(ang), py = s * Math.sin(th) + t * Math.sin(ang);
+      return { x: cx + px * z, y: cy + py * z, ang: Math.atan2(py, px) };
+    };
+    const p = new Path2D();
+    const e1 = along(-1, R), e2 = along(1, R);
+    if (n > INSET + 0.05) {
+      const q1 = along(-1, n), q2 = along(1, n);
+      p.moveTo(q1.x, q1.y);
+      p.lineTo(e1.x, e1.y);
+      p.arc(cx, cy, R * z, e1.ang, e2.ang, false);
+      p.lineTo(q2.x, q2.y);
+      p.arc(cx, cy, n * z, q2.ang, q1.ang, false);
+    } else {
+      const [tx, ty] = P(s, th);
+      p.moveTo(tx, ty);
+      p.lineTo(e1.x, e1.y);
+      p.arc(cx, cy, R * z, e1.ang, e2.ang, false);
+    }
+    p.closePath();
+    return p;
+  }
+
   render(r: RenderInput): void {
     const t0 = performance.now();
     const { ctx, camera: cam } = this;
@@ -373,14 +523,27 @@ export class Renderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, cam.viewW, cam.viewH);
+    if (this.viewXform) this.viewXform(ctx);
     const z = cam.zoom;
     const obs = r.obs;
     const now = r.now;
 
+    // Art test, tilted camera: everything lying on the ground is drawn squashed (k = sin of
+    // the camera's elevation); units and buildings stand up as sprites. k = 1 is the normal view.
+    const k = cam.tilt;
+    const ground = (fn: () => void) => {
+      if (k === 1) return fn();
+      ctx.save();
+      ctx.scale(1, k);
+      cam.tilt = 1;
+      try { fn(); } finally { cam.tilt = k; ctx.restore(); }
+    };
+    const skin = this.skin;
     const terr = this.ensureTerrain(obs);
     ctx.imageSmoothingEnabled = true;
     const o = cam.toScreen(0, 0);
-    ctx.drawImage(terr, o.x, o.y, obs.map.width * z, obs.map.height * z);
+    ground(() => {
+    ctx.drawImage(terr, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
 
     // scorch marks
     for (const d of this.decals) {
@@ -391,6 +554,7 @@ export class Renderer {
     }
 
     this.drawPoints(r, now);
+    this.fx.drawGround(ctx, cam, obs, now);
 
     if (r.ghost) {
       ctx.save();
@@ -404,7 +568,7 @@ export class Renderer {
       ctx.restore();
     }
 
-    for (const b of obs.buildings) this.drawBuilding(r, b, now);
+    });
 
     // Units (interpolated), back to front.
     const prevPos = new Map<number, ObsUnit>();
@@ -413,7 +577,28 @@ export class Renderer {
       const p = prevPos.get(u.id);
       return { u, p, x: p ? p.x + (u.x - p.x) * r.alpha : u.x, y: p ? p.y + (u.y - p.y) * r.alpha : u.y };
     }).sort((a, b) => a.y - b.y || a.u.id - b.u.id);
-    for (const it of placed) this.drawUnit(r, it.u, it.p, it.x, it.y, now);
+    if (skin) {
+      ground(() => {
+        for (const b of obs.buildings) this.artBuildingGround(r, b);
+        for (const it of placed) this.artUnitGround(r, it.u, it.x, it.y, now);
+      });
+      // Standing things, back to front: buildings by their front edge, units by their feet.
+      const items: { y: number; id: number; draw: () => void }[] = [];
+      for (const b of obs.buildings) items.push({ y: b.ty + b.h - 0.3, id: b.id, draw: () => this.artBuilding(r, b, now) });
+      for (const it of placed) items.push({ y: it.y, id: it.u.id, draw: () => this.artUnit(r, it.u, it.p, it.x, it.y, now) });
+      items.sort((a, b) => a.y - b.y || a.id - b.id);
+      // The fallen lie under the living.
+      for (const e of this.effects) if (e.kind === 'wreck' || e.kind === 'collapse') this.artDeath(e, now);
+      for (const it of items) it.draw();
+      for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
+    } else {
+      ground(() => {
+        for (const b of obs.buildings) this.drawBuilding(r, b, now);
+        for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
+        for (const it of placed) this.drawUnit(r, it.u, it.p, it.x, it.y, now);
+      });
+    }
+    ground(() => {
 
     // Strikes on their way down.
     for (const st of obs.strikes ?? []) {
@@ -434,11 +619,39 @@ export class Renderer {
       ctx.restore();
     }
 
+    if (this.midLayer) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.midLayer(ctx, r);
+      ctx.restore();
+    }
     this.drawEffects(r, now);
+    this.fx.drawOver(ctx, cam, obs, r.prev, r.alpha, now);
 
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.fogCanvas, o.x, o.y, obs.map.width * z, obs.map.height * z);
+    const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z, 0.75) : null;
+    if (!cone) ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+    else {
+      ctx.save();
+      ctx.clip(cone);
+      ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+      ctx.restore();
+      // A soft edge: three layers of dark, each a little further out, add up to the fog's darkness.
+      const a = 1 - Math.cbrt(1 - this.fogExplored / 255);
+      ctx.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${a})`;
+      for (const inset of [0.75, 0.5, 0.25]) {
+        const edge = inset === 0.75 ? cone : this.conePath(this.sightCone!, o.x, o.y / k, z, inset);
+        if (!edge) continue;
+        const out = new Path2D();
+        out.rect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+        out.addPath(edge);
+        ctx.save();
+        ctx.clip(out, 'evenodd');
+        ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+        ctx.restore();
+      }
+    }
 
     // Build ghost (over fog so it is always readable).
     if (r.ghost) {
@@ -450,6 +663,8 @@ export class Renderer {
       ctx.fillRect(s.x, s.y, def.w * z, def.h * z);
       ctx.strokeRect(s.x, s.y, def.w * z, def.h * z);
     }
+
+    });
 
     if (r.box) {
       const x = Math.min(r.box.x0, r.box.x1);
@@ -467,7 +682,7 @@ export class Renderer {
   private drawPoints(r: RenderInput, now: number): void {
     const { ctx, camera: cam } = this;
     const z = cam.zoom, obs = r.obs;
-    for (const p of obs.points) {
+    obs.points.forEach((p, i) => {
       const s = cam.toScreen(p.x, p.y);
       const col = playerColor(p.owner);
       ctx.save();
@@ -494,8 +709,20 @@ export class Renderer {
         ctx.arc(s.x, s.y, obs.content.capture.radius * z + Math.max(3, z * 0.16), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.progress);
         ctx.stroke();
       }
+      // The point's letter, as the AIs and the player's orders call it (A, B, …).
+      const fs = Math.max(12, Math.min(22, z * 0.9));
+      ctx.globalAlpha = 0.95;
+      ctx.font = `700 ${fs}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const ly = s.y - obs.content.capture.radius * z - fs * 0.75;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(15,18,12,0.85)';
+      ctx.strokeText(String.fromCharCode(65 + i), s.x, ly);
+      ctx.fillStyle = p.owner === null ? '#f4f1c9' : col;
+      ctx.fillText(String.fromCharCode(65 + i), s.x, ly);
       ctx.restore();
-    }
+    });
   }
 
   private drawBuilding(r: RenderInput, b: Observation['buildings'][number], now: number): void {
@@ -612,6 +839,182 @@ export class Renderer {
     }
   }
 
+  // ---------- art test: baked sprites ----------
+
+  /** What lies under a unit: shadow, selection ring, buff glows (drawn on the squashed ground). */
+  private artUnitGround(r: RenderInput, u: ObsUnit, x: number, y: number, now: number): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    const def = unitDef(r.obs, u.type);
+    const s = cam.toScreen(x, y);
+    const rad = def.radius * z;
+    ctx.fillStyle = 'rgba(30,22,10,0.32)';
+    ctx.beginPath(); ctx.ellipse(s.x + z * 0.06, s.y + z * 0.06, rad * 1.15, rad * 1.15, 0, 0, Math.PI * 2); ctx.fill();
+    if (r.selection.has(u.id)) {
+      ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad + 5, 0, Math.PI * 2); ctx.stroke();
+    }
+    if ((u.buffs ?? []).some((b) => Object.hasOwn(r.obs.content.skills, b))) {
+      const pulse = 0.5 + 0.5 * Math.sin(now / 110 + u.id);
+      ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.5 + 0.4 * pulse; ctx.lineWidth = Math.max(1.5, z * 0.09);
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.8, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (def.hero) {
+      ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(1.5, z * 0.07);
+      const a0 = now / 700;
+      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.5, a0, a0 + Math.PI * 1.5); ctx.stroke();
+    }
+  }
+
+  private artUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {
+    const { ctx, camera: cam } = this;
+    const skin = this.skin!;
+    const z = cam.zoom;
+    const def = unitDef(r.obs, u.type);
+    const s = cam.toScreen(x, y);
+    const moving = !!p && Math.hypot(u.x - p.x, u.y - p.y) > 1e-3;
+    const f = this.fired.get(u.id);
+    const aiming = f && now - f.at < 1200;
+    const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
+    const face = this.turn(u.id, want, 0.3);
+    const atk = skin.clipLength(u.type, 'attack', u.owner);
+    const [clip, t] = f && now - f.at < atk * 1000 ? ['attack', (now - f.at) / 1000] : moving ? ['walk', now / 1000 + u.id * 0.37] : ['idle', now / 1000 + u.id * 0.53];
+    const sp = skin.unit(u.type, u.owner, clip, t, face);
+    if (!sp) return this.ground1(() => this.drawUnit(r, u, p, x, y, now));
+    const hitAt = this.hit.get(u.id);
+    this.blit(sp.s, s.x, s.y, z * sp.tiles, hitAt !== undefined && now - hitAt < 80);
+    const top = s.y - (sp.height * Math.cos(Math.asin(Math.min(1, cam.tilt))) + def.radius * cam.tilt) * z;
+    const rad = def.radius * z;
+    if (u.hp < u.maxHp || r.selection.has(u.id)) bar(ctx, s.x - rad - 3, top - 8, rad * 2 + 6, 3, u.hp / u.maxHp, hpColor(u.hp / u.maxHp));
+    if (u.heroLevel) {
+      const bx = s.x + rad * 1.3, by = top - 4, br = Math.max(6, z * 0.26);
+      ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.gold; ctx.font = `bold ${Math.round(br * 1.3)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(u.heroLevel), bx, by + 0.5);
+    }
+    const det = u.detachment ? r.detLabels.get(u.detachment) : undefined;
+    if (det && z >= 12) {
+      ctx.font = `bold ${Math.max(9, 0.42 * z)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 3; ctx.strokeStyle = C.ink; ctx.strokeText(det, s.x, top - 10);
+      ctx.fillStyle = '#f4f1c9'; ctx.fillText(det, s.x, top - 10);
+    }
+  }
+
+  private artBuildingGround(r: RenderInput, b: Observation['buildings'][number]): void {
+    const { ctx, camera: cam } = this;
+    const z = cam.zoom;
+    const s = cam.toScreen(b.tx, b.ty);
+    ctx.fillStyle = 'rgba(30,22,10,0.28)';
+    ctx.fillRect(s.x + z * 0.1, s.y + z * 0.15, b.w * z, b.h * z);
+    const sel = r.selection.has(b.id);
+    if (sel) { ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2; ctx.strokeRect(s.x - 2, s.y - 2, b.w * z + 4, b.h * z + 4); }
+    const def: BuildingDef = buildingDef(r.obs, b.type);
+    const reachR = def.attack?.range ?? def.heal?.radius;
+    if (reachR !== undefined && sel && b.visible) {
+      ctx.save();
+      ctx.strokeStyle = def.attack ? 'rgba(200,60,40,0.7)' : 'rgba(30,140,70,0.7)';
+      ctx.setLineDash([5, 5]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(s.x + (b.w * z) / 2, s.y + (b.h * z) / 2, (reachR + b.w / 2) * z, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (sel && b.rally) {
+      const rp = cam.toScreen(b.rally.x, b.rally.y);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(40,120,30,0.8)'; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(s.x + (b.w * z) / 2, s.y + (b.h * z) / 2); ctx.lineTo(rp.x, rp.y); ctx.stroke();
+      ctx.restore();
+      flag(ctx, rp.x, rp.y, SELECT_COLOR);
+    }
+  }
+
+  private artBuilding(r: RenderInput, b: Observation['buildings'][number], now: number): void {
+    const { ctx, camera: cam } = this;
+    const skin = this.skin!;
+    const z = cam.zoom;
+    const f = this.fired.get(b.id);
+    const atk = skin.clipLength(b.type, 'attack', b.owner);
+    const [clip, t] = f && atk && now - f.at < atk * 1000 ? ['attack', (now - f.at) / 1000] : ['idle', now / 1000 + b.id * 0.41];
+    const sp = skin.building(b.type, b.owner, clip, t);
+    if (!sp) return this.ground1(() => this.drawBuilding(r, b, now));
+    const c = cam.toScreen(b.tx + b.w / 2, b.ty + b.h / 2);
+    const hitAt = this.hit.get(b.id);
+    ctx.save();
+    ctx.globalAlpha = !b.visible ? 0.55 : b.complete === false ? 0.35 + 0.6 * (b.buildProgress ?? 0) : 1;
+    this.blit(sp.s, c.x, c.y, z * sp.tiles, hitAt !== undefined && now - hitAt < 70);
+    ctx.restore();
+    const s = cam.toScreen(b.tx, b.ty);
+    const w = b.w * z;
+    const top = c.y - (sp.height * Math.cos(Math.asin(Math.min(1, cam.tilt))) + (b.h / 2) * cam.tilt) * z;
+    const sel = r.selection.has(b.id);
+    if (b.visible && b.hp !== undefined) {
+      if (b.hp < b.maxHp || sel) bar(ctx, s.x + 2, top - 8, w - 4, 4, b.hp / b.maxHp, team(b.owner).main);
+      const bottom = c.y + (b.h / 2) * cam.tilt * z + 3;
+      if (b.complete === false && b.buildProgress !== undefined) bar(ctx, s.x + 2, bottom, w - 4, 4, b.buildProgress, '#e8e8e8');
+      else if (b.queue && b.queue.length && b.produceProgress !== undefined) bar(ctx, s.x + 2, bottom, w - 4, 4, b.produceProgress, C.gold);
+    }
+  }
+
+  /**
+   * A unit's death clip (it ends lying down, then fades), or a building sinking into the
+   * ground behind its explosion.
+   */
+  private artDeath(e: Effect, now: number): void {
+    const skin = this.skin!;
+    const { ctx, camera: cam } = this;
+    const age = now - e.born;
+    if (age < 0 || age > e.life || !e.type) return;
+    const fade = Math.min(1, Math.max(0, (e.life - age) / (e.life * 0.35)));
+    const s = cam.toScreen(e.x1, e.y1);
+    if (e.kind === 'wreck') {
+      const sp = skin.unit(e.type, e.owner, 'death', age / 1000, e.angle ?? 0);
+      if (!sp) return;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      this.blit(sp.s, s.x, s.y, cam.zoom * sp.tiles, false);
+      ctx.restore();
+      return;
+    }
+    const sp = skin.building(e.type, e.owner, 'idle', 0);
+    if (!sp) return;
+    const z = cam.zoom;
+    const k = Math.min(1, age / (e.life * 0.75));
+    const drop = k * k * sp.height * z * Math.cos(Math.asin(Math.min(1, cam.tilt)) || 0);
+    const shake = (1 - k) * Math.sin(age / 18) * z * 0.05;
+    // Clip at the footprint's front edge so it sinks into the ground instead of sliding down.
+    const front = s.y + ((e.y2 ?? 2) / 2) * cam.tilt * z;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(s.x - 1e4, front - 2e4, 2e4, 2e4);
+    ctx.clip();
+    ctx.globalAlpha = Math.min(1, fade * 1.5) * 0.95;
+    ctx.filter = 'brightness(0.55) saturate(0.6)';
+    this.blit(sp.s, s.x + shake, s.y + drop, z * sp.tiles, false);
+    ctx.filter = 'none';
+    ctx.restore();
+  }
+
+  /** Draw a sprite with its ground point at (x, y); pxPerUnit is screen pixels per model unit. */
+  private blit(sp: { img: HTMLCanvasElement; ax: number; ay: number; ppu: number }, x: number, y: number, pxPerUnit: number, flash: boolean): void {
+    const ctx = this.ctx;
+    const f = pxPerUnit / sp.ppu;
+    ctx.imageSmoothingEnabled = this.skin?.look !== 'pixel';
+    if (flash) ctx.filter = 'brightness(1.8)';
+    ctx.drawImage(sp.img, x - sp.ax * f, y - sp.ay * f, sp.img.width * f, sp.img.height * f);
+    if (flash) ctx.filter = 'none';
+    ctx.imageSmoothingEnabled = true;
+  }
+
+  /** Run a shape-drawing fallback on the squashed ground (a type with no model yet). */
+  private ground1(fn: () => void): void {
+    const k = this.camera.tilt;
+    if (k === 1) return fn();
+    const ctx = this.ctx;
+    ctx.save(); ctx.scale(1, k); this.camera.tilt = 1;
+    try { fn(); } finally { this.camera.tilt = k; ctx.restore(); }
+  }
+
   /** Smoothly turn the stored facing of `id` towards `want`. */
   private turn(id: number, want: number, rate: number): number {
     let a = this.face.get(id);
@@ -622,6 +1025,79 @@ export class Renderer {
     a += d * rate;
     this.face.set(id, a);
     return a;
+  }
+
+  /**
+   * Squad mission creatures: bugs, told apart by shape (until their models are made). A lurker
+   * still buried shows as a mound of disturbed ground.
+   */
+  private drawCreature(u: ObsUnit, kind: string, s: { x: number; y: number }, rad: number, face: number, moving: boolean, now: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    if (u.burrowed) {
+      const wob = Math.sin(now / 300 + u.id) * 0.06;
+      ctx.fillStyle = 'rgba(92,70,44,0.85)';
+      ctx.beginPath(); ctx.ellipse(s.x, s.y, rad * (1.3 + wob), rad * (0.9 - wob), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(40,28,16,0.9)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.6 + u.id;
+        ctx.moveTo(s.x + Math.cos(a) * rad * 0.2, s.y + Math.sin(a) * rad * 0.15);
+        ctx.lineTo(s.x + Math.cos(a) * rad * 1.1, s.y + Math.sin(a) * rad * 0.75);
+      }
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    const big = kind === 'hunter' ? 1.7 : 1;
+    const R = rad * big;
+    ctx.translate(s.x, s.y);
+    ctx.fillStyle = 'rgba(30,15,10,0.3)';
+    ctx.beginPath(); ctx.ellipse(R * 0.1, R * 0.15, R * 1.15, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(face);
+    // Legs (scuttling while it moves).
+    const step = moving ? Math.sin(now / 60 + u.id) * 0.35 : 0;
+    ctx.strokeStyle = '#2a1410'; ctx.lineWidth = Math.max(1.2, R * 0.12); ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) for (const side of [-1, 1]) {
+      const bx = i * R * 0.45, by = side * R * 0.35;
+      const k = (i + side) % 2 === 0 ? step : -step;
+      ctx.moveTo(bx, by); ctx.lineTo(bx + R * (0.25 + k), by + side * R * 0.75);
+    }
+    ctx.stroke();
+    const body = kind === 'spitter' ? '#7d8a2c' : kind === 'lurker' ? '#6b4a2e' : kind === 'hunter' ? '#3a1616' : '#8c2a20';
+    const shellHi = kind === 'spitter' ? '#c9d65a' : kind === 'lurker' ? '#a77a4c' : kind === 'hunter' ? '#b0302a' : '#d0503c';
+    ctx.fillStyle = body; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.08);
+    if (kind === 'spitter') {
+      // A swollen acid sac behind a small head.
+      ctx.beginPath(); ctx.ellipse(-R * 0.25, 0, R * 0.75, R * 0.65, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      for (const [dx, dy] of [[-0.4, -0.2], [-0.1, 0.25], [-0.55, 0.2]]) { ctx.beginPath(); ctx.arc(dx! * R, dy! * R, R * 0.13, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(R * 0.6, 0, R * 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      // Segmented body, longer for the lurker, spiked for the hunter.
+      const len = kind === 'lurker' ? 1.25 : 1;
+      ctx.beginPath(); ctx.ellipse(-R * 0.2 * len, 0, R * 0.7 * len, R * 0.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(R * 0.55, 0, R * 0.38, R * 0.34, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = shellHi; ctx.lineWidth = Math.max(1, R * 0.07);
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) { const x = -R * (0.6 - i * 0.35) * len; ctx.moveTo(x, -R * 0.42); ctx.quadraticCurveTo(x + R * 0.12, 0, x, R * 0.42); }
+      ctx.stroke();
+      if (kind === 'hunter') {
+        ctx.fillStyle = shellHi;
+        for (let i = 0; i < 4; i++) for (const side of [-1, 1]) {
+          const x = -R * 0.7 + i * R * 0.4;
+          ctx.beginPath(); ctx.moveTo(x - R * 0.1, side * R * 0.45); ctx.lineTo(x, side * R * 0.75); ctx.lineTo(x + R * 0.1, side * R * 0.45); ctx.fill();
+        }
+      }
+    }
+    // Mandibles.
+    ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1.2, R * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(R * 0.85, -R * 0.15); ctx.quadraticCurveTo(R * 1.2, -R * 0.25, R * 1.15, 0);
+    ctx.moveTo(R * 0.85, R * 0.15); ctx.quadraticCurveTo(R * 1.2, R * 0.25, R * 1.15, 0);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {
@@ -638,6 +1114,7 @@ export class Renderer {
     const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
     const face = this.turn(u.id, want, 0.3);
     const sel = r.selection.has(u.id);
+    if (def.creature) return this.drawCreature(u, def.creature.kind, s, rad, face, moving, now);
 
     ctx.save();
     // shadow
@@ -647,15 +1124,35 @@ export class Renderer {
       ctx.strokeStyle = SELECT_COLOR; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(s.x, s.y + rad * 0.15, rad + 4, (rad + 4) * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    if (u.buffs?.length) {
-      ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.55 + 0.3 * Math.sin(now / 90); ctx.lineWidth = Math.max(1, z * 0.07);
-      ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.7, 0, Math.PI * 2); ctx.stroke();
-      ctx.globalAlpha = 1;
+    // Skill buffs only (statuses such as status:stun have their own marks, skill-fx.ts).
+    const skillBuffs = (u.buffs ?? []).filter((b) => Object.hasOwn(r.obs.content.skills, b));
+    if (skillBuffs.length) {
+      // Damage taken down: a pale shield bubble. Anything else (hits harder, moves faster): a gold glow.
+      const shield = skillBuffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) < 1);
+      const boost = skillBuffs.some((b) => (r.obs.content.skills[b]?.p.damageTakenMult ?? 1) >= 1);
+      const pulse = 0.5 + 0.5 * Math.sin(now / 110 + u.id);
+      if (boost) {
+        const g = ctx.createRadialGradient(s.x, s.y, rad * 0.4, s.x, s.y, rad * 2.1);
+        g.addColorStop(0, 'rgba(255,200,61,0.42)'); g.addColorStop(1, 'rgba(255,200,61,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s.x, s.y, rad * 2.1, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = C.gold; ctx.globalAlpha = 0.6 + 0.35 * pulse; ctx.lineWidth = Math.max(1.5, z * 0.09);
+        ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.75, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (shield) {
+        ctx.fillStyle = 'rgba(160,215,255,0.22)'; ctx.strokeStyle = 'rgba(200,235,255,0.9)';
+        ctx.lineWidth = Math.max(1.5, z * 0.08 + pulse);
+        ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
     }
     if (look.hero) {
       ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(1.5, z * 0.07);
       const a0 = now / 700;
       ctx.beginPath(); ctx.arc(s.x, s.y, rad * 1.4, a0, a0 + Math.PI * 1.5); ctx.stroke();
+    }
+    if (this.bodies?.(u)) {
+      ctx.restore();
+      return;
     }
     const bob = moving ? Math.sin(now / 70 + u.id) * 0.05 : 0;
     ctx.translate(s.x, s.y - bob * z * 0.3);
@@ -715,6 +1212,7 @@ export class Renderer {
     for (const e of this.effects) {
       const age = now - e.born;
       if (age < 0) continue;
+      if (this.skin && (e.kind === 'wreck' || e.kind === 'collapse')) continue;
       const a = age / e.life, k = 1 - a;
       const p1 = cam.toScreen(e.x1, e.y1), p2 = cam.toScreen(e.x2, e.y2);
       ctx.save();
@@ -761,6 +1259,39 @@ export class Renderer {
           ctx.fillStyle = (e.seed ?? 0) < 0.5 ? '#3c352c' : '#7d705c';
           const q = Math.max(1.5, z * 0.11);
           ctx.fillRect(sp.x - q / 2, sp.y - q / 2, q, q);
+          break;
+        }
+        case 'pulse': {
+          const tc = team(e.owner), R = (e.r ?? 1) * z * Math.sqrt(a);
+          ctx.globalAlpha = k * 0.9; ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(2, z * 0.16 * k + 1);
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, R, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = k * 0.18; ctx.fillStyle = tc.light;
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, R, 0, Math.PI * 2); ctx.fill();
+          // Where the aura ends: a faint ring at the full radius for the whole pulse.
+          ctx.globalAlpha = k * 0.5; ctx.setLineDash([z * 0.3, z * 0.25]); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(p1.x, p1.y, (e.r ?? 1) * z, 0, Math.PI * 2); ctx.stroke();
+          break;
+        }
+        case 'label': {
+          const size = Math.max(13, Math.round(z * 0.55));
+          ctx.globalAlpha = Math.min(1, k * 2.5);
+          ctx.font = `700 ${size}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+          const yy = p1.y - z * (1.1 + a * 0.9);
+          ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(20,18,14,0.85)'; ctx.strokeText(e.text ?? '', p1.x, yy);
+          ctx.fillStyle = C.gold; ctx.fillText(e.text ?? '', p1.x, yy);
+          break;
+        }
+        case 'spark': {
+          const q = Math.max(3, z * 0.16), yy = p1.y - z * (0.7 + a * 0.9);
+          ctx.globalAlpha = k; ctx.strokeStyle = C.gold; ctx.lineWidth = Math.max(2, z * 0.08);
+          ctx.beginPath(); ctx.moveTo(p1.x - q, yy + q * 0.6); ctx.lineTo(p1.x, yy - q * 0.4); ctx.lineTo(p1.x + q, yy + q * 0.6); ctx.stroke();
+          break;
+        }
+        case 'streak': {
+          const g = ctx.createLinearGradient(p1.x, p1.y, p2.x, p2.y);
+          g.addColorStop(0, 'rgba(255,200,61,0)'); g.addColorStop(1, `rgba(255,236,170,${0.9 * k})`);
+          ctx.strokeStyle = g; ctx.lineWidth = Math.max(3, z * 0.35 * k); ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
           break;
         }
         case 'heal': {
@@ -826,10 +1357,19 @@ export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: 
       img.data[k + 3] = 255;
     }
   g.putImageData(img, 0, 0);
-  for (const p of obs.points) {
+  g.font = '700 10px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  obs.points.forEach((p, i) => {
     g.fillStyle = playerColor(p.owner);
     g.fillRect(p.x * sx - 3, p.y * sy - 3, 6, 6);
-  }
+    // The point's letter beside it: orders and the AI logs name points by letter.
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(0,0,0,0.8)';
+    g.strokeText(String.fromCharCode(65 + i), p.x * sx + 9, p.y * sy - 1);
+    g.fillStyle = p.owner === null ? '#f4f1c9' : playerColor(p.owner);
+    g.fillText(String.fromCharCode(65 + i), p.x * sx + 9, p.y * sy - 1);
+  });
   for (const b of obs.buildings) {
     g.fillStyle = team(b.owner).dark;
     g.globalAlpha = b.visible ? 1 : 0.5;
@@ -842,5 +1382,5 @@ export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: 
   }
   g.strokeStyle = '#ffffff';
   g.lineWidth = 1;
-  g.strokeRect(cam.x * sx, cam.y * sy, (cam.viewW / cam.zoom) * sx, (cam.viewH / cam.zoom) * sy);
+  g.strokeRect(cam.x * sx, cam.y * sy, (cam.viewW / cam.zoom) * sx, cam.viewH * cam.perPxY * sy);
 }
