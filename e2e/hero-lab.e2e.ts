@@ -366,6 +366,19 @@ describe('英雄測試區', () => {
     expect(errors).toEqual([]);
   }, 120_000);
 
+  it('squad mission inside Claude where there is no voice: no mic button, and V says where voice works', async () => {
+    const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { delay: 50 } });
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmSquad]');
+    await page.waitForSelector('#herolab.squad:not([hidden])');
+    await page.click('#hlHelp [data-hl=help]');
+    await page.waitForSelector('#hlTalk.no-voice');
+    await page.keyboard.down('v');
+    await page.keyboard.up('v');
+    await page.waitForFunction(() => document.body.innerText.includes('一般分頁'));
+    expect(await page.evaluate(() => document.body.innerText)).not.toContain('沒有允許');
+  }, 60_000);
+
   it('squad mission on a computer: orders typed (Enter) or spoken (hold V) reach the teammate named', async () => {
     const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { say: '山貓跟著我', delay: 50 } });
     const errors: string[] = [];
