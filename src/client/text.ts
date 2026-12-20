@@ -80,6 +80,8 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
       return '執行任務';
     case 'dodge':
       return '閃避';
+    case 'breakProp':
+      return '打掉障礙物';
   }
 }
 

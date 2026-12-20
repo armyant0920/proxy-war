@@ -26,6 +26,8 @@ export type CommandBody =
   | { type: 'interact'; objectiveId: EntityId }
   /** Squad missions: start the mission's clock (waves, the hunter) when the level waits for orders. */
   | { type: 'startMission' }
+  /** Shoot an obstacle down (a nest, a gas canister): units go within reach, their weapons do the rest. */
+  | { type: 'breakProp'; unitIds: EntityId[]; propId: EntityId }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
   | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
@@ -309,6 +311,19 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!state.mission) return reject('NO_MISSION');
       if (!state.mission.squad.includes(pid)) return reject('NOT_NOW');
       beginMission(state);
+      return { ok: true };
+    }
+    case 'breakProp': {
+      const p = state.props.find((x) => x.id === cmd.propId && x.hp > 0);
+      if (!p || state.content.props[p.type]?.unbreakable) return reject('TARGET_INVALID');
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      for (const u of units) {
+        u.order = { type: 'breakProp', propId: p.id, x: p.tx + p.w / 2, y: p.ty + p.h / 2 };
+        u.targetId = null;
+        u.path = null;
+        u.pathGoal = null;
+      }
       return { ok: true };
     }
     case 'interact': {

@@ -34,6 +34,20 @@ const PROP_MODELS: Record<string, ModelDef> = {
       ...[-0.25, 0.25].map((x) => ({ shape: 'capsule' as const, size: [0.15, 0.2], at: [x, 0.72, 0.02] as [number, number, number], rot: [0, 0, 90] as [number, number, number], color: 'bag' })),
     ],
   },
+  hive: {
+    // A mound of flesh with glowing openings and bone spikes (2×2 tiles).
+    palette: { flesh: '#5a2a4a', flesh2: '#7a3a62', glow: '#c8ff5a', bone: '#d8cdb0' },
+    parts: [
+      { shape: 'rock', size: [1.75, 0.95, 1.65], at: [0, 0.42, 0], color: 'flesh', detail: 1 },
+      { shape: 'rock', size: [1.15, 0.75, 1.05], at: [0.1, 0.95, -0.05], color: 'flesh2', detail: 1 },
+      { shape: 'sphere', size: [0.2], at: [0.55, 0.7, 0.62], color: 'glow' },
+      { shape: 'sphere', size: [0.17], at: [-0.6, 0.62, 0.5], color: 'glow' },
+      { shape: 'sphere', size: [0.22], at: [0.05, 1.25, 0.35], color: 'glow' },
+      { shape: 'cone', size: [0.1, 0.7], at: [-0.7, 1.05, -0.35], rot: [0, 0, 25], color: 'bone' },
+      { shape: 'cone', size: [0.09, 0.6], at: [0.72, 0.95, -0.3], rot: [0, 0, -25], color: 'bone' },
+      { shape: 'cone', size: [0.1, 0.8], at: [-0.1, 1.45, -0.4], rot: [-15, 0, 0], color: 'bone' },
+    ],
+  },
   gas: {
     palette: { red: '#b8382a', band: '#f2c230', cap: '#8f8a80' },
     parts: [
@@ -147,7 +161,7 @@ export class Hero3D {
 
   /** Height of an obstacle's model in tiles. */
   propHeight(type: string): number {
-    return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : type === 'gas' ? 0.75 : 0.6;
+    return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : type === 'gas' ? 0.75 : type === 'hive' ? 1.6 : 0.6;
   }
 
   /** Height of a unit's body in tiles (for bars and marks over its head). */

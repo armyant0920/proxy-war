@@ -41,7 +41,12 @@ export type Order =
    * Out of the way of a blast it saw coming (or a pool on the ground): step to a safe spot, wait
    * there until `until`, then go back to `resume`. Given by the unit's instincts (squad heroes).
    */
-  | { type: 'dodge'; x: number; y: number; until: number; resume: Order | null };
+  | { type: 'dodge'; x: number; y: number; until: number; resume: Order | null }
+  /**
+   * Shoot a thing down (an obstacle: a nest, a gas canister): get within reach of it, and its
+   * weapons fire at it whenever nothing alive is closer to deal with (squad heroes' instincts).
+   */
+  | { type: 'breakProp'; propId: EntityId; x: number; y: number };
 
 export interface Unit {
   id: EntityId;
@@ -80,6 +85,8 @@ export interface Unit {
   lastCombat: number;
   /** Where the one that last hurt it stood, and when (instincts turn to look). */
   hurtBy?: { x: number; y: number; tick: number };
+  /** The nest (an obstacle id) it came out of (each nest keeps only so many out at once). */
+  home?: EntityId;
   /** Timed effects from skills (sorted by skill name; one per skill). */
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */
@@ -315,7 +322,9 @@ export interface Mission {
   begun: boolean;
   /** Where creatures come from (nests), the waves' settings in ticks, and the next wave. */
   nests: Vec[];
-  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number } | null;
+  /** How many built nests (obstacles marked `nest`) the level started with. */
+  builtNests: number;
+  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number; perNest: number } | null;
   nextWave: number;
   /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
   boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
@@ -334,7 +343,7 @@ export interface Level {
   /** Creatures placed on the map: layout character → unit type (e.g. "m": a swarm creature). */
   creatures: Record<string, string>;
   /** Fresh creatures over time from the nests (`n`), out of the squad's sight. */
-  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number };
+  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number; perNest?: number };
   /** A hunter that comes for the squad, and comes back stronger each time it falls. */
   boss?: { type: string; after: number; back: number; grow: number };
   /**

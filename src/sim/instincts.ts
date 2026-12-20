@@ -72,6 +72,12 @@ export function updateInstincts(state: GameState): void {
     if (m.humans.includes(u.owner) || u.order.type === 'interact') continue;
     const posted = u.order.type === 'idle' || u.order.type === 'guard';
     if (posted) protect(state, m, u, squad, enemies);
+    // Shooting a thing down: at it, unless something alive is close enough to need dealing with first.
+    const o = u.order;
+    if (o.type === 'breakProp' && !enemies.some((e) => !e.burrowed && d2(e, u) < BREAK_FIRST * BREAK_FIRST && pointVisibleTo(state, e.x, e.y, u.owner))) {
+      shootAt(state, u, o);
+      continue;
+    }
     shoot(state, u, enemies);
     if (posted && u.targetId === null && !u.path) watch(state, u, squad);
   }
@@ -258,6 +264,27 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
   if (useSkill(state, u.owner, pick, at) === null) {
     u.fx = (t.x - u.x) / (d || 1);
     u.fy = (t.y - u.y) / (d || 1);
+  }
+}
+
+/** Tiles: an enemy this close is dealt with before the thing being shot down. */
+const BREAK_FIRST = 6;
+
+/** Fire the longest gun (not a throw) at a spot, when ready and in reach. */
+function shootAt(state: GameState, u: Unit, at: Vec): void {
+  const h = state.players[u.owner]?.hero;
+  if (!h?.id) return;
+  const skills = state.content.heroes[h.id]!.skills;
+  let slot = -1, len = 0;
+  skills.forEach((id, i) => {
+    const s = state.content.skills[id];
+    if (s?.weapon && s.target !== 'point' && (s.range ?? 0) > len) { slot = i; len = s.range ?? 0; }
+  });
+  const d = Math.sqrt(d2(at, u));
+  if (slot < 0 || d > len + 1 || state.tick < h.readyAt[slot]!) return;
+  if (useSkill(state, u.owner, slot, at) === null) {
+    u.fx = (at.x - u.x) / (d || 1);
+    u.fy = (at.y - u.y) / (d || 1);
   }
 }
 

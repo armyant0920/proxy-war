@@ -290,4 +290,6 @@ export interface PropDef {
   unbreakable?: boolean;
   /** Goes off when it breaks (a gas canister): effects at its middle; an area with who "all" hurts everyone. */
   onBreak?: Effect[];
+  /** A creature nest (squad missions): waves come out of it while it stands; breaking it stops them. */
+  nest?: boolean;
 }

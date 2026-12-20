@@ -19,7 +19,7 @@ describe('talking to the squad (M7 stage 6)', () => {
     for (const o of s.obs.mission!.objectives) expect(p).toContain(`#${o.id} `);
     expect(p).toContain('pointing at (20.5, 10.5)');
     // The map: one row per tile row, with the captain on it.
-    expect(p.split('\n').filter((l) => l.length === s.obs.map.width && /^[#.oGDSBXCe123]+$/.test(l)).length).toBe(s.obs.map.height);
+    expect(p.split('\n').filter((l) => l.length === s.obs.map.width && /^[#.oGHDSBXCe123]+$/.test(l)).length).toBe(s.obs.map.height);
   });
 
   it('reads orders for named teammates, everyone, by colour; skips names it does not know', () => {
