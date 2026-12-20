@@ -1,0 +1,56 @@
+// Sounds for what happens on screen, worked out from the observation alone (so a sound never
+// tells you more than you can see), louder and more centred the nearer it is to your hero.
+import type { Observation, ObsUnit } from '../sim/index';
+import { SLOTS } from './sounds';
+import { isMuted, soundFor } from './store';
+import { play } from './synth';
+
+const KNOWN = new Set(SLOTS.map((s) => s.id));
+/** The thing a skill's area going off sounds like (the cast has its own sound). */
+const AREA_SOUND: Record<string, string> = { frag: 'frag_boom', acid_spit: 'acid_splash' };
+
+export class GameSounds {
+  /** Sounds come from the observation a step at a time; call after each step. */
+  update(obs: Observation, prev: Observation | null, me: { x: number; y: number } | null): void {
+    if (isMuted() || !prev) return;
+    const at = (x: number, y: number, key: string, gap = 0.04, k = 1) => {
+      const id = key;
+      if (!KNOWN.has(id)) return;
+      let volume = k, pan = 0;
+      if (me) {
+        const dx = x - me.x, dy = y - me.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        volume = k * Math.max(0, Math.min(1, 1 - (d - 6) / 18));
+        pan = Math.max(-0.8, Math.min(0.8, dx / 14));
+      }
+      play(soundFor(id), { volume, pan, key: id, gap });
+    };
+    const flat = (id: string, gap = 0.2) => play(soundFor(id), { key: id, gap });
+    for (const e of obs.events) {
+      if (e.fx === 'cast' && e.skill) at(e.x1, e.y1, e.skill, e.skill === 'assault_rifle' ? 0.06 : 0.08);
+      else if (e.fx === 'area' && e.skill && AREA_SOUND[e.skill]) at(e.x1, e.y1, AREA_SOUND[e.skill]!, 0.15, e.skill === 'acid_spit' ? 0.6 : 1);
+    }
+    // Deaths: a unit gone while its spot is still in sight (not one that just walked off).
+    const now = new Map(obs.units.map((u) => [u.id, u]));
+    const w = obs.map.width;
+    for (const u of prev.units) {
+      if (now.has(u.id) || obs.allies.includes(u.owner)) continue;
+      const tile = Math.floor(u.y) * w + Math.floor(u.x);
+      if (obs.vision[tile] === 2) at(u.x, u.y, 'bug_death', 0.05);
+    }
+    // Your hero hurt.
+    const mine = (o: Observation): ObsUnit | undefined => o.hero?.unitId != null ? o.units.find((u) => u.id === o.hero!.unitId) : undefined;
+    const h1 = mine(obs), h0 = mine(prev);
+    if (h1 && h0 && h1.hp < h0.hp - 2) flat('hero_hit', 0.25);
+    const m = obs.mission, pm = prev.mission;
+    if (m && pm) {
+      if (m.returning.some((r) => !pm.returning.some((x) => x.player === r.player))) flat('hero_down');
+      if (pm.phase === 'door' && m.phase === 'bomb') flat('door_open');
+      if (pm.phase === 'bomb' && m.phase === 'extract') flat('bomb_armed');
+      if (m.phase === 'extract' && m.bombIn !== null && pm.bombIn !== null && Math.ceil(m.bombIn) < Math.ceil(pm.bombIn) && m.bombIn <= 10) flat('countdown', 0.5);
+      if (m.phase === 'won' && pm.phase !== 'won') flat('win');
+      if (m.phase === 'lost' && pm.phase !== 'lost') flat('lose');
+      if (m.hunter && pm.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) flat('hunter_roar', 1);
+    }
+  }
+}

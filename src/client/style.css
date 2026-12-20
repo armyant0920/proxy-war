@@ -66,29 +66,29 @@ a.btn:hover { background: #4a6b39; }
 #commands button.hero { border-color: #c9a73b; }
 #commands button.hero:not(:disabled) { background: #3a331a; }
 #topbar .hero-stat b { color: #ffd65a; }
-:is(#mapeditor, #contenteditor, #chareditor) { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #14120e; user-select: none; }
-:is(#mapeditor, #contenteditor, #chareditor)[hidden] { display: none; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-top { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-top .grow { flex: 1; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #14120e; user-select: none; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor)[hidden] { display: none; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-top { height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: #171b14; border-bottom: 1px solid #2c3326; white-space: nowrap; overflow-x: auto; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-top .grow { flex: 1; }
 #mapeditor input, #mapeditor select { background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 4px; padding: 3px 6px; font: inherit; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-play { background: #3e5a30; border-color: #7cc265; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-body { flex: 1; display: flex; min-height: 0; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-tools { width: 150px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #171b14; border-right: 1px solid #2c3326; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-tools button { text-align: left; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-tools small { color: #8f957f; float: right; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-brush, #mapeditor .me-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-brush input { width: 70px; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-stage { flex: 1; position: relative; min-width: 0; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-side { width: 300px; padding: 10px 12px; overflow: auto; background: #171b14; border-left: 1px solid #2c3326; user-select: text; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-ok { color: #8dff7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-bad { color: #ff8c7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-err { margin: 6px 0; line-height: 1.4; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-err button { padding: 1px 6px; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-dialog { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
-:is(#mapeditor, #contenteditor, #chareditor) .me-dialog[hidden] { display: none; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-dialog .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 18px 22px; width: min(720px, 92vw); max-height: 86%; overflow: auto; user-select: text; }
-:is(#mapeditor, #contenteditor, #chareditor) .me-dialog textarea { width: 100%; height: 300px; background: #0f120c; color: #cfd6c0; border: 1px solid #3c4634; border-radius: 4px; font: 12px/1.3 ui-monospace, monospace; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-play { background: #3e5a30; border-color: #7cc265; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-body { flex: 1; display: flex; min-height: 0; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools { width: 150px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #171b14; border-right: 1px solid #2c3326; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools button { text-align: left; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools small { color: #8f957f; float: right; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-brush, #mapeditor .me-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-brush input { width: 70px; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-stage { flex: 1; position: relative; min-width: 0; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-side { width: 300px; padding: 10px 12px; overflow: auto; background: #171b14; border-left: 1px solid #2c3326; user-select: text; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-ok { color: #8dff7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-bad { color: #ff8c7a; font-weight: bold; font-size: 15px; margin-bottom: 4px; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-err { margin: 6px 0; line-height: 1.4; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-err button { padding: 1px 6px; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-dialog { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-dialog[hidden] { display: none; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-dialog .card { background: #1b2017; border: 1px solid #3c4634; border-radius: 8px; padding: 18px 22px; width: min(720px, 92vw); max-height: 86%; overflow: auto; user-select: text; }
+:is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-dialog textarea { width: 100%; height: 300px; background: #0f120c; color: #cfd6c0; border: 1px solid #3c4634; border-radius: 4px; font: 12px/1.3 ui-monospace, monospace; }
 #llmpanel { flex: 0 1 auto; max-height: 100%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: rgba(18,22,16,0.94); border: 1px solid #3c4634; border-radius: 8px; padding: 8px 10px; user-select: text; z-index: 5; }
 #llmpanel[hidden] { display: none; }
 #dock:has(#notes.show) #llmpanel { max-height: 58%; }
@@ -289,20 +289,20 @@ body.touch #commands button { padding: 6px 8px; }
 /* Editors on phones. */
 #meCanvas { touch-action: none; }
 @media (max-width: 900px), (max-height: 560px) {
-  :is(#mapeditor, #contenteditor, #chareditor) .me-top { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 4px; padding: 4px 8px; white-space: normal; gap: 6px; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-top input { width: 92px; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-top .grow { display: none; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-tools { width: 112px; padding: 6px; gap: 4px; overflow-y: auto; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-side { width: 190px; padding: 6px 8px; font-size: 12px; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-top { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 4px; padding: 4px 8px; white-space: normal; gap: 6px; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-top input { width: 92px; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-top .grow { display: none; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools { width: 112px; padding: 6px; gap: 4px; overflow-y: auto; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-side { width: 190px; padding: 6px 8px; font-size: 12px; }
   #contenteditor .ce-list { width: 150px; }
 }
 @media (max-width: 700px) {
-  :is(#mapeditor, #contenteditor, #chareditor) .me-body { flex-direction: column; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-tools { width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid #2c3326; flex: none; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-tools > * { flex: none; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-tools .me-hint { display: none; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-stage { flex: 1; min-height: 45vh; }
-  :is(#mapeditor, #contenteditor, #chareditor) .me-side { width: 100%; max-height: 26vh; border-left: none; border-top: 1px solid #2c3326; flex: none; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-body { flex-direction: column; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools { width: 100%; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; border-right: none; border-bottom: 1px solid #2c3326; flex: none; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools > * { flex: none; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-tools .me-hint { display: none; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-stage { flex: 1; min-height: 45vh; }
+  :is(#mapeditor, #contenteditor, #chareditor, #soundeditor) .me-side { width: 100%; max-height: 26vh; border-left: none; border-top: 1px solid #2c3326; flex: none; }
   #contenteditor .ce-list { width: 100%; max-height: 22vh; flex: none; border-right: none; border-bottom: 1px solid #2c3326; }
   #contenteditor .ce-form { flex: 1; min-height: 0; overflow: auto; }
   #contenteditor .me-side { max-height: 20vh; }
@@ -494,3 +494,18 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #herolab .hl-mission { top: 6px; left: 6px; font-size: 12px; padding: 6px 9px; max-width: 52%; }
   #herolab .hl-act { bottom: auto; top: 46%; left: 50%; padding: 12px 20px; font-size: 16px; }
 }
+
+/* Sound editor (音效編輯器) */
+#soundeditor .ce-list { width: 170px; padding: 8px; overflow: auto; background: #171b14; border-right: 1px solid #2c3326; display: flex; flex-direction: column; gap: 2px; }
+#soundeditor .ce-list button { text-align: left; padding: 4px 8px; border-color: transparent; background: transparent; }
+#soundeditor .ce-list button.on { background: #3e5a30; border-color: #7cc265; }
+#soundeditor .ce-group { color: #8f957f; font-size: 12px; margin: 10px 0 2px 4px; }
+#soundeditor .se-main { flex: 1; overflow: auto; padding: 8px 18px 20px; color: #e9e4d0; user-select: text; }
+#soundeditor .se-main canvas { display: block; width: min(560px, 100%); height: 90px; border: 1px solid #2c3326; border-radius: 6px; }
+#soundeditor .se-main textarea { width: min(560px, 100%); box-sizing: border-box; background: #0f120c; color: #e6e6dc; border: 1px solid #3c4634; border-radius: 6px; padding: 6px; font: inherit; }
+#soundeditor .se-sliders { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0; }
+#soundeditor .se-sliders label { display: flex; align-items: center; gap: 6px; }
+#soundeditor .se-sliders span { width: 44px; color: #b8b29c; font-size: 13px; }
+#soundeditor .se-draft { color: #ffd65a; font-size: 14px; }
+#soundeditor .dim { color: #b8b29c; }
+@media (max-width: 700px) { #soundeditor .ce-list { width: 120px; } #soundeditor .me-top .dim { display: none; } }

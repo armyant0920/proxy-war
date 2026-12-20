@@ -57,6 +57,13 @@ const FAKE_CLAUDE = `(cfg) => {
       model.parts.push({ shape: 'gem', size: [0.2, 0.3, 0.2], at: [0, 2.2, 0], color: 'team' });
       return { text: 'Here: ' + JSON.stringify({ say: '頭上加了一顆寶石', model }), truncated: false };
     }
+    // The sound editor asks for a whole recipe back: the current one, an octave lower.
+    const snd = typeof _input === 'string' ? /Current recipe:\\n(.*)\\n/.exec(_input) : null;
+    if (snd) {
+      const sound = JSON.parse(snd[1]);
+      for (const l of sound.layers) { if (l.freq) l.freq = Math.max(20, l.freq / 2); if (l.freqEnd) l.freqEnd = Math.max(20, l.freqEnd / 2); }
+      return { text: JSON.stringify({ say: '降低了一個八度，比較沉', sound }), truncated: false };
+    }
     const tool = (n) => (o.tools || []).find((t) => t.name === n);
     const sig = o.signal || new AbortController().signal;
     try { await tool('report')?.execute({ summary: 'turn ' + my + ': pushing forward' }, { signal: sig }); } catch {}
