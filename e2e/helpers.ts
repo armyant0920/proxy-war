@@ -64,6 +64,17 @@ const FAKE_CLAUDE = `(cfg) => {
       for (const l of sound.layers) { if (l.freq) l.freq = Math.max(20, l.freq / 2); if (l.freqEnd) l.freqEnd = Math.max(20, l.freqEnd / 2); }
       return { text: JSON.stringify({ say: '降低了一個八度，比較沉', sound }), truncated: false };
     }
+    // The squad's order bar: the captain's words → orders (a few plain rules stand in for reading).
+    const cap = typeof _input === 'string' ? /The captain says: "(.*)"/.exec(_input) : null;
+    if (cap) {
+      window.__squadPrompts = (window.__squadPrompts || 0) + 1;
+      const w = cap[1];
+      const names = ['獵鷹', '山貓', '烏鴉'].filter((n) => w.includes(n));
+      const to = names.length ? names : 'all';
+      const sw = /#(\\d+) switch/.exec(_input);
+      const order = w.includes('開關') && sw ? { do: 'work', spot: Number(sw[1]) } : w.includes('跟') ? { do: 'follow' } : w.includes('自由') ? { do: 'free' } : { do: 'wait' };
+      return { text: JSON.stringify({ orders: [{ to, ...order, reply: '收到！' }] }), truncated: false };
+    }
     const tool = (n) => (o.tools || []).find((t) => t.name === n);
     const sig = o.signal || new AbortController().signal;
     try { await tool('report')?.execute({ summary: 'turn ' + my + ': pushing forward' }, { signal: sig }); } catch {}

@@ -23,8 +23,10 @@ export function updateCreatures(state: GameState): void {
   const m = state.mission;
   if (!m || m.phase === 'won' || m.phase === 'lost') return;
   const heroes = squadHeroes(state, m);
-  waves(state, m, heroes);
-  hunter(state, m, heroes);
+  if (m.begun) {
+    waves(state, m, heroes);
+    hunter(state, m, heroes);
+  }
   for (const u of state.units) {
     if (u.hp <= 0 || u.owner !== m.creatures) continue;
     const c = unitDef(state, u.type).creature;

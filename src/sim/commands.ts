@@ -9,7 +9,7 @@ import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
 import { allied } from './teams';
-import { startInteract } from './mission';
+import { beginMission, startInteract } from './mission';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -24,6 +24,8 @@ export type CommandBody =
   | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
   /** Squad mission: your hero goes to a mission spot and works it (see Mission). Moving or new orders stop it. */
   | { type: 'interact'; objectiveId: EntityId }
+  /** Squad missions: start the mission's clock (waves, the hunter) when the level waits for orders. */
+  | { type: 'startMission' }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
   | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
@@ -302,6 +304,12 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (player.hero) return reject('ALREADY_PICKED');
       if (!hasDef(state.content.heroes, cmd.hero)) return reject('BAD_HERO');
       return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
+    }
+    case 'startMission': {
+      if (!state.mission) return reject('NO_MISSION');
+      if (!state.mission.squad.includes(pid)) return reject('NOT_NOW');
+      beginMission(state);
+      return { ok: true };
     }
     case 'interact': {
       const err = startInteract(state, pid, cmd.objectiveId);

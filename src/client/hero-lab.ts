@@ -19,6 +19,9 @@ import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
+import { rosterHtml, SquadCommand } from './squad-command';
+import { orderText, type SquadBot } from '../bots/squad-orders';
+import { SQUAD_NAMES } from '../bots/squad-talk';
 
 type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
@@ -217,8 +220,42 @@ export class HeroLab {
       ctx.rotate(pv.angle);
       ctx.translate(-hs.x, -hs.y);
     };
+    // The captain's order bar (squad missions): words → Claude → each teammate's order.
+    this.talk = new SquadCommand({
+      obs: () => this.obs,
+      order: (seat) => this.squadBot(seat)?.order,
+      setOrder: (seat, order) => { const b = this.squadBot(seat); if (b) b.order = order; },
+      aim: () => this.talkAim(),
+      say: (seat, text) => this.mateSays(seat, text),
+      startMission: () => this.queue.push({ type: 'startMission' }),
+      toast: (msg) => this.toast(msg),
+    }, matchMedia('(pointer: coarse)').matches);
+    this.root.querySelector('.hl-stage')!.appendChild(this.talk.el);
     this.root.addEventListener('click', (e) => this.onClick(e));
     this.bindInput();
+  }
+
+  private talk: SquadCommand;
+
+  /** A teammate seat's agent (squad missions). */
+  private squadBot(seat: number): SquadBot | undefined {
+    return this.agents?.agents.find((a) => a.pid === seat)?.bot as SquadBot | undefined;
+  }
+
+  /** Where the captain points, for "go there": the mouse on the field, else a few tiles ahead. */
+  private talkAim(): { x: number; y: number } | null {
+    const h = this.hero();
+    if (!h) return null;
+    if (this.mouse.in && !this.touch) return this.cam.toWorld(this.mouse.x, this.mouse.y);
+    return { x: h.x + Math.cos(this.heading) * 6, y: h.y + Math.sin(this.heading) * 6 };
+  }
+
+  /** A teammate's speech bubble. */
+  private mateSays(seat: number, text: string): void {
+    const u = this.obs.units.find((x) => x.owner === seat && this.obs.content.units[x.type]?.hero);
+    if (!u) return;
+    this.bubbles = this.bubbles.filter((b) => b.id !== u.id);
+    this.bubbles.push({ id: u.id, text, until: performance.now() + 3500 });
   }
 
   get isOpen(): boolean {
@@ -233,6 +270,7 @@ export class HeroLab {
     if (scene === 'squad' && !MANUAL(this.mode)) this.mode = 'twin';
     this.root.hidden = false;
     this.touch = matchMedia('(pointer: coarse)').matches;
+    this.talk.show(scene === 'squad');
     this.newField();
     this.helpOpen = true;
     this.renderTop();
@@ -265,6 +303,11 @@ export class HeroLab {
       // Seat 0 is you; seats 1-3 are teammates on the scripted plan (through the gateway); seat 4 the creatures.
       this.state = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
       this.agents = new LocalAgents(this.state, ['human', 'squad', 'squad', 'squad', null]);
+      // Until the captain says otherwise, each teammate waits where it starts.
+      for (const a of this.agents.agents) {
+        const u = this.state.units.find((x) => x.id === this.state.players[a.pid]?.hero?.unitId);
+        if (u) (a.bot as SquadBot).order = { kind: 'hold', x: u.x, y: u.y };
+      }
     } else {
       this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
       this.agents = null;
@@ -473,6 +516,9 @@ export class HeroLab {
       }
       this.held.add(k);
       if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
+      // Orders: hold V to speak, Enter to type.
+      if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
+      if (this.scene === 'squad' && k === 'enter') { e.preventDefault(); this.held.clear(); this.talk.focus(); return; }
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
       if (MANUAL(this.mode)) {
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
@@ -492,6 +538,7 @@ export class HeroLab {
       if (!this.isOpen) return;
       const k = e.key.toLowerCase();
       this.held.delete(k);
+      if (this.scene === 'squad' && k === 'v' && this.talk.listening) void this.talk.stopListening();
       const slot = KEYS[this.mode].indexOf(k);
       if (slot >= 0 && this.armed?.slot === slot && !this.armed.touch) {
         this.cast(slot);
@@ -1117,7 +1164,22 @@ export class HeroLab {
           : m.phase === 'won' ? '任務成功' : '任務失敗';
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
     const hunt = m.phase !== 'won' && m.phase !== 'lost' && m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
-    const html = `<b>任務</b> ${line}${back}${hunt}`;
+    const wait = !m.begun && m.phase !== 'won' && m.phase !== 'lost'
+      ? `<br><span class="wait">${this.touch ? '隊員等你下令（按住右上的 🎙 說話或打字），第一個命令下去才開始計時' : '隊員等你下令：按住 <b>V</b> 說話，或按 <b>Enter</b> 打字。第一個命令下去，任務才開始計時'}</span>`
+      : '';
+    const spot = (id: number) => {
+      const o = m.objectives.find((x) => x.id === id);
+      if (!o) return '任務點';
+      if (o.kind !== 'switch') return o.kind === 'bomb' ? '炸彈點' : '撤離點';
+      const sws = m.objectives.filter((x) => x.kind === 'switch');
+      return sws.length > 1 ? `${o.x < Math.max(...sws.map((x) => x.x)) ? '左邊' : '右邊'}的開關` : '開關';
+    };
+    const roster = rosterHtml((seat) => {
+      const o = this.squadBot(seat)?.order;
+      const ret = m.returning.find((r) => r.player === seat);
+      return (o ? orderText(this.obs, o, spot) : '—') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
+    }, (seat) => SQUAD_COLORS[seat]!);
+    const html = `<b>任務</b> ${line}${back}${hunt}${wait}<div class="roster">${roster}</div>`;
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
     const show = !!job && !this.working();
@@ -1195,8 +1257,24 @@ export class HeroLab {
         ctx.fillText(label, ex - Math.cos(a) * 26, ey - Math.sin(a) * 26 + 4);
       }
     }
-    // Speech bubbles over teammates.
     const cosE = this.el >= 89.9 ? 0 : Math.cos((this.el * Math.PI) / 180);
+    // Teammates' call signs over their heads (so the captain knows whom to name).
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    for (const n of SQUAD_NAMES) {
+      const u = this.obs.units.find((v) => v.owner === n.seat && this.obs.content.units[v.type]?.hero);
+      if (!u) continue;
+      const pu = this.prev?.units.find((v) => v.id === u.id);
+      const x = pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = pu ? pu.y + (u.y - pu.y) * alpha : u.y;
+      const p = this.toScreen(x, y);
+      const top = p.y - this.h3d.heightOf(u) * z * cosE - z * 0.35 - 10;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.strokeText(n.name, p.x, top);
+      ctx.fillStyle = SQUAD_COLORS[n.seat]!;
+      ctx.fillText(n.name, p.x, top);
+    }
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    // Speech bubbles over teammates.
     for (const b of this.bubbles) {
       const u = this.obs.units.find((v) => v.id === b.id);
       if (!u) continue;
@@ -1506,13 +1584,14 @@ export class HeroLab {
         ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>右鍵</b>放開丟手榴彈')
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
-      <p>你和 3 名 AI 隊友要闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
+      <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
+      <p><b>下令</b>：${this.touch ? '按住 🎙 說話，或在輸入框打字' : '按住 <b>V</b> 說話（放開送出），或按 <b>Enter</b> 打字'}。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
       <ul><li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
       <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打會中斷，進度會保留</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
       <li>${ctl}</li>
-      <li>隊友會自己跟著你、看你沒在看的方向、掩護正在做任務的人，也會自己去做任務</li></ul>
+      <li>不管命令是什麼，隊員都會自己還擊、看你沒在看的方向、掩護正在做任務的人；叫他們「自由行動」就會自己去做任務</li></ul>
       <p><b>蟲群</b>：突擊蟲落單時會先退，湊成一群才一起衝；吐酸蟲躲遠遠的丟酸液（地上出現圈就快閃）；鑽地蟲埋在地下，要走近才看得到土堆，沒發現就會突然鑽出來；過一陣子<b>獵殺者</b>會直接找上你們，打倒後過一會兒會變得更強再回來。</p>
       <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>
       <p><button data-hl="help">開始</button></p>`;

@@ -1,0 +1,82 @@
+// M7 stage 6 (first part): teammates carry out the captain's orders as given.
+import { describe, expect, it } from 'vitest';
+import { createMission, observe, step, type GameState, type Unit } from '../src/sim/index';
+import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
+import { LocalAgents } from '../src/bots/local';
+import { orderCommands, SquadBot, type SquadOrder } from '../src/bots/squad-orders';
+
+const hero = (s: GameState, pid: number): Unit => s.units.find((u) => u.id === s.players[pid]!.hero!.unitId)!;
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** A squad game with the captain (seat 0) standing still and three teammates on orders. */
+function game(): { s: GameState; bots: SquadBot[]; run: (ticks: number) => void } {
+  const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 3, [0]);
+  // No creatures: only the orders are being tested.
+  for (const u of s.units) if (u.owner === 4) u.hp = 0;
+  s.mission!.waves = null;
+  s.mission!.boss = null;
+  const agents = new LocalAgents(s, ['human', 'squad', 'squad', 'squad', null]);
+  const bots = agents.agents.map((a) => a.bot as SquadBot);
+  // Until told otherwise, each waits where it stands (as at the start of a game).
+  bots.forEach((b, i) => { const h = hero(s, i + 1); b.order = { kind: 'hold', x: h.x, y: h.y }; });
+  const run = (ticks: number) => { for (let i = 0; i < ticks; i++) step(s, agents.commands()); };
+  return { s, bots, run };
+}
+
+describe('squad orders (M7 stage 6)', () => {
+  it('waiting at the start: holding where they stand does not start the mission', () => {
+    const { s, bots, run } = game();
+    bots.forEach((b, i) => { const h = hero(s, i + 1); b.order = { kind: 'hold', x: h.x, y: h.y }; });
+    const at = [1, 2, 3].map((p) => ({ ...hero(s, p) }));
+    run(100);
+    expect(s.mission!.begun).toBe(false);
+    [1, 2, 3].forEach((p, i) => expect(dist(hero(s, p), at[i]!)).toBeLessThan(1));
+  });
+
+  it('hold a place: the teammate walks there and stays', () => {
+    const { s, bots, run } = game();
+    const spot = s.mission!.objectives.find((o) => o.kind === 'bomb')!;
+    const to = { x: hero(s, 1).x + 6, y: hero(s, 1).y };
+    bots[0]!.order = { kind: 'hold', ...to };
+    run(160);
+    expect(dist(hero(s, 1), to)).toBeLessThan(1.5);
+    run(60);
+    expect(dist(hero(s, 1), to)).toBeLessThan(1.5);
+    expect(spot).toBeDefined();
+  });
+
+  it('do a switch: the teammate goes there and works it (and that starts the mission)', () => {
+    const { s, bots, run } = game();
+    const sw = s.mission!.objectives.find((o) => o.kind === 'switch')!;
+    bots[1]!.order = { kind: 'work', objectiveId: sw.id };
+    run(400);
+    expect(dist(hero(s, 2), sw)).toBeLessThan(sw.radius + 0.5);
+    expect(hero(s, 2).order.type).toBe('interact');
+    expect(s.mission!.begun).toBe(true);
+  });
+
+  it('follow: the teammate keeps near the captain wherever the captain goes', () => {
+    const { s, bots, run } = game();
+    bots[2]!.order = { kind: 'follow' };
+    const cap = hero(s, 0);
+    run(10);
+    cap.order = { type: 'move', x: cap.x + 5, y: cap.y } as Unit['order'];
+    run(200);
+    expect(dist(hero(s, 3), hero(s, 0))).toBeLessThan(4);
+  });
+
+  it('the bomb before the doors are open: the teammate goes to the spot and waits there', () => {
+    const { s } = game();
+    const bomb = s.mission!.objectives.find((o) => o.kind === 'bomb')!;
+    const order: SquadOrder = { kind: 'work', objectiveId: bomb.id };
+    const cmds = orderCommands(observe(s, 1), 1, order, [0]);
+    expect(cmds).toEqual([{ type: 'guard', unitIds: [hero(s, 1).id], x: bomb.x, y: bomb.y }]);
+  });
+
+  it('left to its own judgement, a teammate starts the mission and goes to work', () => {
+    const { s, bots, run } = game();
+    bots[0]!.order = { kind: 'free' };
+    run(40);
+    expect(s.mission!.begun).toBe(true);
+  });
+});

@@ -339,8 +339,8 @@ describe('英雄測試區', () => {
     await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="1"].on'));
   }, 120_000);
 
-  it('squad mission: opens from the menu in plain words; teammates work the switches and the door opens', async () => {
-    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+  it('squad mission on a phone: teammates wait for orders; "大家自由行動" by voice and they go and hold the switches', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true, claude: { say: '大家自由行動', delay: 50 } });
     const errors: string[] = [];
     phone.on('pageerror', (e) => errors.push(e.message));
     await phone.click('[data-action=mmMore]');
@@ -348,12 +348,50 @@ describe('英雄測試區', () => {
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     const help = await shown(phone, '#hlHelp');
     expect(help).toContain('同時');
+    expect(help).toContain('獵鷹');
     expect(JARGON.exec(help)).toBeNull();
     await phone.tap('#hlHelp [data-hl=help]');
-    expect(await phone.textContent('#hlMission')).toContain('開關');
-    // Nobody touches anything: the teammates go to the two switches by themselves and the door opens.
-    await phone.waitForFunction(() => document.querySelector('#hlMission')?.textContent?.includes('炸彈'), undefined, { timeout: 60_000 });
+    expect(await phone.textContent('#hlMission')).toContain('等你下令');
+    // Nobody has said anything: they stay where they are.
+    await phone.waitForTimeout(1500);
+    expect(await phone.textContent('#hlMission')).toContain('等你下令');
+    // Hold the mic, speak, let go.
+    await phone.waitForSelector('#hlTalk:not(.no-voice) [data-talk=mic]');
+    await phone.tap('#hlTalk [data-talk=mic]');
+    await phone.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('獵鷹：自己判斷'));
+    expect(await phone.textContent('#hlMission')).not.toContain('等你下令');
+    // Left to their own judgement, they go and hold the two switches.
+    await phone.waitForFunction(() => document.querySelector('#hlMission')?.textContent?.includes('按住的人：2 / 2'), undefined, { timeout: 60_000 });
     expect(JARGON.exec(await shown(phone, '#herolab'))).toBeNull();
+    expect(errors).toEqual([]);
+  }, 120_000);
+
+  it('squad mission on a computer: orders typed (Enter) or spoken (hold V) reach the teammate named', async () => {
+    const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { say: '山貓跟著我', delay: 50 } });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmSquad]');
+    await page.waitForSelector('#herolab.squad:not([hidden])');
+    await page.click('#hlHelp [data-hl=help]');
+    const roster = () => page.textContent('#hlMission');
+    expect(await roster()).toContain('獵鷹：守在指定位置');
+    // Typed: Enter opens the box, Enter sends.
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('獵鷹去開關');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /獵鷹：去(左邊|右邊)的開關/.test(document.querySelector('#hlMission')?.textContent ?? ''));
+    expect(await roster()).toContain('山貓：守在指定位置');
+    // Spoken: hold V, let go.
+    await page.keyboard.down('v');
+    await page.waitForTimeout(150);
+    await page.keyboard.up('v');
+    await page.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('山貓：跟著隊長'));
+    expect(await roster()).toContain('烏鴉：守在指定位置');
+    expect(await page.evaluate(() => (window as unknown as { __squadPrompts: number }).__squadPrompts)).toBe(2);
+    // The typed order was a real one: the mission's clock runs.
+    expect(await roster()).not.toContain('等你下令');
+    expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
     expect(errors).toEqual([]);
   }, 120_000);
 });

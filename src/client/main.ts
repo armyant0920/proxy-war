@@ -1764,6 +1764,8 @@ class App {
   }
 
   onKey(e: KeyboardEvent): void {
+    // The hero test area / squad mission has its own keys (V talks to its squad, not to RTS teammates).
+    if (this.heroLab?.isOpen) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'TEXTAREA' || tag === 'INPUT') {
       if (e.key === 'Escape') (e.target as HTMLElement).blur();

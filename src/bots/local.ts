@@ -3,7 +3,7 @@ import type { GameState, QueuedCommand } from '../sim/index';
 import { DetachmentBot, LeadBot } from './command';
 import { DECISION_INTERVAL, type Controller } from './controller';
 import { ScriptedBot, STYLES } from './scripted';
-import { SquadBot } from './squad';
+import { SquadBot } from './squad-orders';
 
 /** Who plays a side when the game runs locally (offline client, headless tests). */
 export type LocalSide = 'human' | 'balanced' | 'rush' | 'lead' | 'squad' | null;
