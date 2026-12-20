@@ -251,6 +251,8 @@ export function updateUnits(state: GameState): void {
       pushStep(state, u);
       continue;
     }
+    // A buried lurker waits (creatures.ts decides when it comes out).
+    if (u.burrowed) continue;
     // Stunned, or winding up a skill: stands still, cooldowns still run.
     if (stunned(u) || state.tick < u.busyUntil) {
       if (u.cooldown > 0) u.cooldown--;

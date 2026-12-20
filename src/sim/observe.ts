@@ -34,6 +34,8 @@ export interface ObsUnit {
   fy: number;
   /** Winding up a skill: ticks left. */
   casting?: number;
+  /** A lurker still buried (seen because someone is close). */
+  burrowed?: boolean;
 }
 
 /** A destructible obstacle (always visible: it is part of the map). */
@@ -211,6 +213,8 @@ export interface ObsMission {
   squad: PlayerId[];
   /** Fallen squad heroes: seconds until each comes back. */
   returning: { player: PlayerId; inSeconds: number }[];
+  /** The hunter: how often it has fallen, and seconds until it comes (back) (null: on the field or none). */
+  hunter?: { falls: number; comesIn: number | null };
 }
 
 /**
@@ -224,6 +228,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (u.hp <= 0) continue;
     if (!unitVisibleTo(state, u, pid)) continue;
     const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u), fx: u.fx, fy: u.fy };
+    if (u.burrowed) o.burrowed = true;
     if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.push) o.pushed = true;
@@ -340,6 +345,7 @@ function observeMission(state: GameState): ObsMission {
       .map((pid) => ({ pid, h: state.players[pid]?.hero }))
       .filter((x) => x.h && x.h.respawnAt !== null)
       .map((x) => ({ player: x.pid, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
+    ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
   };
 }
 

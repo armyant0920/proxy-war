@@ -22,14 +22,16 @@
 {
   "name": "蟲巢基地（第一關）",
   "hero": "trooper_follow",
-  "creature": "rifleman",
-  "respawn": 15, "switchHold": 2, "bombHold": 5, "bombTimer": 60,
+  "creatures": { "m": "swarmer", "p": "spitter", "u": "burrower" },
+  "respawn": 15, "switchHold": 8, "bombHold": 15, "bombTimer": 60,
   "reach": { "switch": 1.3, "bomb": 1.6, "extract": 3 },
+  "waves": { "first": 12, "every": 14, "size": 11, "cap": 36, "kinds": ["swarmer", "spitter"], "extractEvery": 6 },
+  "boss": { "type": "hunter", "after": 40, "back": 25, "grow": 0.35 },
   "layout": ["#####", "#1.2#", "..."]
 }
 ```
 
-`layout` 一個字一格：`#` 岩石、`.` 地面、`1`～`4` 英雄出生點、`S` 開關、`D` 閘門、`B` 炸彈點、`X` 撤離點、`r` 石堆、`c` 掩體（2 格寬）、`x` 木箱、`m` 怪物（第 4 階段之前先用 `creature` 指定的單位代替）。秒數與距離都在關卡檔裡，模擬不寫死。
+`layout` 一個字一格：`#` 岩石、`.` 地面、`1`～`4` 英雄出生點、`S` 開關、`D` 閘門、`B` 炸彈點、`X` 撤離點、`r` 石堆、`c` 掩體（2 格寬）、`x` 木箱、`n` 巢穴；`creatures` 裡列出的字是那種怪物（例如 `"m": "swarmer"`）。另有 `waves`、`boss`（見「蟲群」）。秒數與距離都在關卡檔裡，模擬不寫死。
 
 內容：`content/squad.json` 疊在英雄測試區的內容（`content/hero-lab.json`）上，目前只多了閘門（`unbreakable` 打不壞）。`npm run content:validate` 會一起檢查關卡能不能建立。
 
@@ -59,6 +61,25 @@
 - 顏色：小隊四人是藍、青、綠、紫，怪物是紅（`SQUAD_COLORS`）。
 - 腳本分工的調整：有真人在玩而且沒在做任務時，最近的空閒隊友留在他身邊；任務點附近看得到敵人時先清掉再做。
 
+## 蟲群（`src/sim/creatures.ts`，v0.39）
+
+怪物是內容資料（`content/squad.json` 的 `units`，`creature` 寫行為），模擬依種類執行，不寫死名字：
+
+| 種類（`kind`） | 第一版的怪物 | 行為 | 參數 |
+| --- | --- | --- | --- |
+| `swarm` | 突擊蟲 | 看到英雄時，附近同種不夠多就往同伴或巢穴退；湊滿 `gather` 隻就一起衝 | `gather`、`near` |
+| `spitter` | 吐酸蟲 | 和英雄保持 `keep` 格距離，用能力（酸液：拋物線、落地延遲、緩速）攻擊 | `keep`、`ability` |
+| `lurker` | 鑽地蟲 | 開局埋在地下：只有隊員走到 `spot` 格內、而且在視線裡才看得到土堆；有人走進 `trigger` 格或它被打到，就鑽出來用能力（破土：周圍傷害並擊退），之後追擊 | `trigger`、`spot`、`ability` |
+| `hunter` | 獵殺者 | 永遠知道小隊在哪，追最近的英雄 | （關卡的 `boss`） |
+
+- **波次**（關卡的 `waves`）：`first` 秒後開始，每 `every` 秒（撤離階段每 `extractEvery` 秒）從小隊看不到、10 格內沒有英雄的巢穴（`n`）派出 `size` 隻（從 `kinds` 隨機），場上總數不超過 `cap`。波次本身就是一群，直接衝向最近的英雄。
+- **獵殺者**（關卡的 `boss`）：`after` 秒後從看不到的巢穴出現；被打倒後 `back` 秒回來，每倒下一次血量與傷害多 `grow` 倍。觀察的 `mission.hunter` 有它倒下幾次、幾秒後回來，畫面會提示。
+- 能力是一般的技能積木（`content/squad.json` 的 `skills`），冷卻與距離照技能資料。
+- 埋著的鑽地蟲在觀察裡標 `burrowed`，畫面畫成土堆。
+- 數值都是第一版猜的：4 名腳本隊友約 60 秒打完、偶爾有人倒下；真正的難度等試玩再調（都在 `content/squad.json` 和 `levels/hive.json`）。
+
+蟲族外觀與更多種類等其他 AI 的設定稿回來再加（`docs/briefs/creatures.md`）；現在畫面上用簡單的蟲形區分（突擊蟲紅、吐酸蟲黃綠酸囊、鑽地蟲褐色長身、獵殺者大而帶刺）。
+
 ## 還沒做（依 M7 的階段）
 
-怪物的行為與節奏控制、畫面與操作、AI 隊友的分工判斷（Claude）。RTS 單位之後也改用同一套本能。
+AI 隊友的分工判斷（Claude）；進化蟲與固定駐守的 boss；節奏控制依小隊狀態調整；RTS 單位之後也改用同一套本能。

@@ -275,10 +275,14 @@ describe('英雄測試區', () => {
       for (let i = 1; i <= 6; i++) { await touch('touchMove', [{ x: x - i * 10, y: y - i * 6, id: 7 }]); await phone.waitForTimeout(30); }
       await phone.waitForTimeout(400);
       await touch('touchEnd', []);
-      if ((await casts()) <= before) missed.push(`${x},${y}`);
+      await phone.waitForTimeout(500); // a throw goes on letting go
+      // Fired — or the weapon the thumb landed on is still cooling down from an earlier throw.
+      const cooling = await phone.evaluate(() => !!document.querySelector('#hlHud .hl-skill.on .hl-cdn')?.textContent);
+      if ((await casts()) <= before && !cooling) missed.push(`${x},${y}`);
     }
     expect(missed).toEqual([]);
     // Grenade: push straight off its own button and let go: thrown (its countdown starts).
+    await phone.waitForFunction(() => !document.querySelector('#hlHud [data-slot="2"] .hl-cdn')?.textContent, undefined, { timeout: 15_000 });
     const g = await phone.locator('#hlHud [data-weapon="2"]').boundingBox();
     const gx = g!.x + g!.width / 2, gy = g!.y + g!.height / 2;
     await touch('touchStart', [{ x: gx, y: gy, id: 8 }]);
@@ -287,7 +291,7 @@ describe('英雄測試區', () => {
     await touch('touchEnd', []);
     await cooling(phone, 2);
     expect(errors).toEqual([]);
-  }, 120_000);
+  }, 240_000);
 
   it('follow view on a phone: grenade goes on letting go, so press, slide down to turn round, let go throws it behind', async () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });

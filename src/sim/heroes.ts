@@ -75,9 +75,10 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
     speedMult *= b.p.speedMult ?? 1;
     taken *= b.p.damageTakenMult ?? 1;
   }
+  const power = u.power ?? 1;
   return {
-    maxHp: (def.hp * grow + hp.add) * hp.mul,
-    damage: def.damage * grow * damageMult,
+    maxHp: (def.hp * grow + hp.add) * hp.mul * power,
+    damage: def.damage * grow * damageMult * power,
     range: (def.range + range.add) * range.mul,
     cooldown: def.cooldown,
     speed: def.speed * speedMult,
@@ -87,7 +88,7 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
 }
 
 export function maxHp(state: GameState, u: Unit): number {
-  return unitDef(state, u.type).hero ? unitStats(state, u).maxHp : unitDef(state, u.type).hp;
+  return unitDef(state, u.type).hero ? unitStats(state, u).maxHp : unitDef(state, u.type).hp * (u.power ?? 1);
 }
 
 /**

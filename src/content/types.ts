@@ -31,6 +31,8 @@ export interface UnitDef {
    * plus `near` tiles all round; rock blocks the view. Without it: a circle of `sight`.
    */
   cone?: { angle: number; range: number; near: number };
+  /** A creature run by the game in squad missions (docs/squad.md): how it behaves. */
+  creature?: CreatureDef;
 }
 
 export interface BuildingDef {
@@ -254,6 +256,24 @@ export interface ContentSource {
 }
 
 /** A destructible obstacle (rock pile, cover): blocks movement and shots until destroyed. */
+/** A creature's behaviour (squad missions). Numbers are tiles unless said. */
+export interface CreatureDef {
+  /** swarm: waits for its pack, then charges together; spitter: keeps its distance and lobs its ability;
+   *  lurker: lies buried (seen only up close), bursts out when an enemy comes near or it is hurt;
+   *  hunter: always knows where the squad is and goes for the nearest hero. */
+  kind: 'swarm' | 'spitter' | 'lurker' | 'hunter';
+  /** A skill (effects) it uses: the spitter's lob, the lurker's burst. */
+  ability?: string;
+  /** swarm: how many together before charging, and how close counts as together. */
+  gather?: number;
+  near?: number;
+  /** spitter: the distance it keeps from heroes. */
+  keep?: number;
+  /** lurker: an enemy this close makes it burst out; buried, it is seen only this close. */
+  trigger?: number;
+  spot?: number;
+}
+
 export interface PropDef {
   name: string;
   w: number;
