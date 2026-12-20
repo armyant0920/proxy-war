@@ -42,6 +42,12 @@ describe('MCP bridge', () => {
       ].sort(),
     );
     expect(client.getInstructions()).toMatch(/wait_for_event/);
+    // Heroes can have more than two skills: the tool must not cap the slot at 2 (patrol #64).
+    const useSkill = (await client.listTools()).tools.find((t) => t.name === 'use_skill')!;
+    const skill = (useSkill.inputSchema.properties as Record<string, { maximum?: number; minimum?: number }>).skill!;
+    expect(skill.maximum ?? Infinity).toBeGreaterThan(4);
+    expect(skill.minimum).toBe(1);
+    expect(useSkill.description).toMatch(/direction skills/);
   });
 
   it('reports a missing room instead of hanging until the client times out', async () => {

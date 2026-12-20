@@ -8,7 +8,7 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 - **id 是小寫英文、數字、底線**（例如 `rifleman`、`arty_fast`），顯示名稱放在 `name`。
 - **互相引用一定會被檢查**：兵營生產的單位要存在、英雄的技能要存在、天賦要改的是英雄或它的技能……錯誤會列出 JSON 路徑（例如 `buildings.barracks.produces[1]: unknown unit "scout"`），人和 AI 都能照著改。
 - **同一份內容＝同一個雜湊**（不受排版、`$schema` 影響）。重播檔記下雜湊；用的不是預設內容時，整份內容也存進重播檔，任何人都能重現那一局。內容被改過、雜湊對不上，重播會拒絕播放，不會默默播出另一局。
-- 內容只能用引擎已有的機制組合。例如技能只有三種效果（`buff` 範圍增益、`strike` 延遲範圍打擊、`dash` 衝向單位），加新的技能種類仍要寫程式。
+- 內容只能用引擎已有的機制組合。技能有四種 `kind`：三種寫死的（`buff` 範圍增益、`strike` 延遲範圍打擊、`dash` 衝向單位），和 `effects`（用效果積木自由組合子彈、拋物、範圍、傷害、補血、擊退、狀態、衝刺，見 `docs/skills.md`）。積木以外的新效果仍要寫程式。
 
 ## 結構
 
@@ -22,7 +22,7 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `startUnits` | 開局送的單位 |
 | `units` | 單位：血量、傷害、射程、攻擊間隔、速度、視野、碰撞半徑、價格、生產時間、人口；可選 `vsBuildings`（對建築倍率）、`fromTowers`（受塔傷害倍率）、`hero`（英雄的身體） |
 | `buildings` | 建築：尺寸（整數格）、血量、視野、價格、建造時間、`produces`、`buildable`；恰好一棟 `main: true`（主堡）；可選 `attack`（防禦塔）、`heal`（治療型建築，`calm`＝多久沒受傷才開始治療；預設內容沒有） |
-| `skills` | 技能：`kind`、`target`、施放距離、冷卻、幾級解鎖、數值 `p`；`kind: "effects"` 的技能用效果積木組成（`effects`、選填 `windup`），見 `docs/skills.md` |
+| `skills` | 技能：`kind`、`target`、施放距離、冷卻、幾級解鎖、數值 `p`；`kind: "effects"` 的技能用效果積木組成（`effects`、選填 `windup`；`p` 裡的時間保持秒數，其他種類的 `duration`、`delay` 載入時換成 tick），見 `docs/skills.md`；`content.schema.json` 依積木種類 `do` 列出各自的欄位 |
 | `units.*.cone` | 選填（v0.33）：`{ angle, range, near }`，只看得到面向的扇形（角度、距離）和身邊 `near` 格，岩石擋視線；沒有就是半徑 `sight` 的圓 |
 | `skills.*.weapon` | 選填（v0.33）：`true` 表示是武器（跟隨視角按住開火、和其他武器切換）；模擬裡和一般技能一樣 |
 | `statuses` | 選填（v0.31）：狀態，例如暈眩、緩速；effects 技能用 `status` 積木給 |

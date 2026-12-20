@@ -66,11 +66,53 @@
 
 據點建設（v0.9 起，取代 v0.8 的 `fortify`）：一律用 `build`，`buildingType` 是內容包裡可建造的建築 id（預設：`barracks`、`collector`、`tower`；v0.13 移除 `medic`）。建築中心要在己方據點 7 格內（`ZONE_RADIUS`），或主堡 9 格內（採集點不行）；每個據點一座採集點，第二座回 `COLLECTOR_EXISTS`。對範圍內還有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。
 
-英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0 | 1, "x"?, "y"?, "targetId"? }`（拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
+英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0, "x"?, "y"?, "targetId"? }`（`slot` 是英雄技能清單裡的位置，從 0 算起；英雄有幾個技能就有幾格，沒有那一格回 `BAD_ARGS`。拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`、`STUNNED`、`BUSY`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
 
 技能積木與障礙物（v0.31 起，目前只在英雄測試區的內容裡出現，見 `docs/skills.md`）：`{ "type": "steer", "unitIds": [...], "dx": 1, "dy": 0 }` 直接操控（朝一個方向一直走，長度不限、會換成單位向量；`(0,0)` 停下；牆邊會沿牆滑、不尋路，只打射程內的敵人、不追；走路時只打前方 70° 以內的）。v0.33：選填 `ax`、`ay`（面向的方向，和走路方向分開，例如邊後退邊朝前）、`autoFire: false`（不自動射擊，只用技能開火）。單位都有面向（觀察裡的 `fx`、`fy`）；內容包裡有 `cone` 的單位只看得到面向的扇形和身邊一小圈，岩石擋視線。`useSkill` 的 `slot` 可以是英雄的任何技能格；effects 技能的 `target` 多了 `direction`（`x`、`y` 是瞄準點）；`point` 技能的點太遠會拉回施放距離內而不是拒絕。新的拒絕：`STUNNED`（英雄被暈眩）、`BUSY`（正在蓄力或被擊飛）。觀察多了 `props`（障礙物：位置、大小、耐久，永遠看得到）、`missiles`（看得到的飛行中技能子彈）、`pending`（看得到的即將發生的效果：`lob` 拋物中、`area` 延遲範圍的形狀、`cast` 蓄力中，都有 `inTicks`）；單位多了 `pushed`（被擊飛或衝刺中）、`casting`（蓄力剩幾 tick），`buffs` 裡的 `status:<id>` 是狀態（暈眩、緩速…）；事件多了 `fx`（`cast` 施放、`area` 範圍生效、`impact` 子彈命中）與 `skill`、`shape`、`r`、`angle`、`width`。
 
 指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`steer`（v0.31）、`capture`、`guard`（v0.22：`pointId` 或 `x`、`y`，駐守一個地點）、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
+
+### 拒絕原因
+
+指令被拒時，`result` 的 `reason` 是下面其中之一。模擬的原因定義在 `src/sim/commands.ts` 的 `RejectReason`（技能的在 `src/sim/heroes.ts` 的 `SkillError`），閘道的在 `src/gateway/gateway.ts` 的 `GatewayReject`。
+
+| 原因 | 什麼時候 |
+|---|---|
+| `GAME_OVER` | 對局已經結束 |
+| `BAD_ARGS` | 欄位缺少或型別不對（例如座標不是整數、技能格或天賦選項不存在、`command` 不是物件） |
+| `NO_UNITS` | `unitIds` 裡沒有一個是自己還活著的單位 |
+| `TARGET_INVALID` | 攻擊目標不存在、是自己的或看不到；據點不存在；技能目標不是敵方單位 |
+| `NOT_YOUR_BUILDING` | 對不是自己的建築下生產、取消或集結點 |
+| `BUILDING_NOT_READY` | 建築還沒蓋好 |
+| `CANNOT_PRODUCE` | 這棟建築不能生產這種單位 |
+| `QUEUE_FULL` | 生產佇列滿了 |
+| `NOT_ENOUGH_RESOURCES` | 資源不夠 |
+| `POP_CAP` | 人口到上限 |
+| `QUEUE_EMPTY` | 取消生產時佇列是空的 |
+| `NOT_BUILDABLE` | 內容包裡沒有這種建築，或它不能建造 |
+| `BLOCKED` | 建築位置超出地圖或被佔住；英雄出不來（主堡旁沒空位） |
+| `UNEXPLORED` | 建築位置有還沒探索過的格子 |
+| `OUT_OF_RANGE` | 建築不在己方據點範圍或主堡附近；技能目標太遠 |
+| `ALREADY_OWNED` | 對已經完全佔領的己方據點下 `capture` |
+| `FORTIFIED` | 對範圍內還有敵方建築的據點下 `capture` |
+| `COLLECTOR_EXISTS` | 這個據點已經有採集點 |
+| `BAD_STANCE` | 姿態不在清單裡 |
+| `BAD_NAME`、`NAME_TAKEN` | 分隊名稱是空的或重複 |
+| `TOO_MANY_DETACHMENTS` | 分隊數到模式上限 |
+| `SHARE_EXCEEDED` | 分隊比例加起來會超過 100% |
+| `NO_DETACHMENT` | 分隊不存在（也用在子代理的分隊被解散後） |
+| `BAD_HERO`、`ALREADY_PICKED` | 沒有這個英雄；已經選過 |
+| `NO_HERO`、`HERO_DEAD` | 還沒有英雄；英雄陣亡中 |
+| `SKILL_LOCKED`、`ON_COOLDOWN` | 技能還沒解鎖；冷卻中 |
+| `STUNNED`、`BUSY` | 英雄被暈眩；正在蓄力或被擊飛 |
+| `NO_TALENT_PENDING` | 沒有待選的天賦 |
+| `ACTION_BUDGET`、`OBSERVE_BUDGET` | 指令或觀察預算不足（附 `retryInTicks`） |
+| `NOT_SEATED` | 這條連線沒有坐在任何座位上 |
+| `NOT_YOUR_UNITS`、`LEAD_ONLY` | 子代理指揮了不屬於自己分隊的單位；子代理下了只有主代理能下的指令（不扣預算） |
+| `TOO_FREQUENT` | `report` 送得太頻繁（每 2 秒遊戲時間一則；閘道內部的結果，WebSocket 上的 `report` 不回應，太頻繁的直接丟掉） |
+| `NOT_STARTED` | 對局還沒開始 |
+
+連線層級的錯誤用 `error` 訊息回（見下方），`reason` 是 `NO_SEAT`、`BAD_MESSAGE`、`NOT_ALLOWED`、`NO_DETACHMENT`、`DETACHMENT_TAKEN`、`AGENT_LIMIT` 或 `NO_ROOM`（房號不存在，或只開大廳的伺服器沒有命令列房間）。
 
 ## 伺服器 → 客戶端
 
@@ -88,7 +130,7 @@
 { "t": "replay", "data": { ...重播檔（含 notes）... } }  // 回應 control:export
 { "t": "notes", "entries": [ { "tick", "pid", "role", "detachment", "kind": "order"|"report", "text", "order" } ] }  // 給 human：己方新的思考紀錄
 { "t": "seats", "seats": [ { "kind", "style"?, "connected", "name"?, "idleMs"?, "deciding"? } ] }  // 給 human／觀戰者：每個座位有沒有人、AI 多久沒傳訊息（毫秒）、決策窗口是否在等它；有變化時與每秒各送一次（v0.26）
-{ "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED" | "NO_DETACHMENT" | "DETACHMENT_TAKEN" | "AGENT_LIMIT", "detail": "..." }
+{ "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED" | "NO_DETACHMENT" | "DETACHMENT_TAKEN" | "AGENT_LIMIT" | "NO_ROOM", "detail": "..." }
 ```
 
 壞訊息：伺服器不信任任何客戶端送來的內容，壞訊息只會得到拒絕，不會讓房間或伺服器停掉。

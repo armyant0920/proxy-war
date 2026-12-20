@@ -210,9 +210,13 @@ export function validateContent(src: unknown): ContentError[] {
         }
         num(`${ep}.${key}`, v, min, max);
       };
+      // A switch is true or false (a string such as "false" would count as on).
+      const flag = (key: string) => {
+        if (e[key] !== undefined && typeof e[key] !== 'boolean') err(`${ep}.${key}`, 'must be true or false');
+      };
       switch (e.do) {
         case 'projectile':
-          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5);
+          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5); flag('pierce');
           effectsOk(`${ep}.onHit`, e.onHit, params, depth + 1);
           if (e.onEnd !== undefined) effectsOk(`${ep}.onEnd`, e.onEnd, params, depth + 1);
           break;
@@ -222,7 +226,7 @@ export function validateContent(src: unknown): ContentError[] {
           break;
         case 'area':
           if (!['circle', 'cone', 'line'].includes(e.shape as string)) err(`${ep}.shape`, 'must be circle, cone or line');
-          n('radius', false, 0, 50); n('delay', true, 0, 60); n('structures', true, 0, 10);
+          n('radius', false, 0, 50); n('delay', true, 0, 60); n('structures', true, 0, 10); flag('blocked');
           if (e.shape === 'cone') n('angle', false, 1, 360);
           if (e.shape === 'line') n('width', false, 0.05, 20);
           if (e.at !== undefined && e.at !== 'caster' && e.at !== 'here') err(`${ep}.at`, 'must be "caster" or "here"');

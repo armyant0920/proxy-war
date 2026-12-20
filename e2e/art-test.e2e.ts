@@ -45,6 +45,21 @@ describe('美術測試區', () => {
     expect(JARGON.exec(text)).toBeNull();
     // Still a working match: the clock runs and nothing crashed.
     expect(await page.locator('#topbar').textContent()).toMatch(/時間 \d+:\d\d/);
+    // Watching the computer play: the bottom panel and H speak to a watcher, not a player (patrol #74).
+    const info = await visibleText(page, '#info');
+    expect(info).toContain('觀戰中');
+    expect(info).not.toMatch(/你是/);
+    expect(await page.locator('#commands [data-action=build]').count()).toBe(0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('h');
+    await page.waitForSelector('#overlay.show');
+    const help = await visibleText(page, '#overlay');
+    expect(help).toContain('觀戰說明');
+    expect(help).toContain('「測試」列');
+    expect(help).not.toContain('選一位英雄');
+    expect(JARGON.exec(help)).toBeNull();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#overlay:not(.show)', { state: 'attached' });
     await page.click('#arttest [data-action=artEnd]');
     await page.waitForSelector('#arttest', { state: 'hidden' });
     expect(errors).toEqual([]);

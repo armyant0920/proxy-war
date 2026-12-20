@@ -115,6 +115,23 @@ export const HELP_HTML = `
 <p class="dim">選單（F10）裡：「回報問題」把狀況複製給 AI 判斷；「匯出這一局」複製對局，或貼上之前的對局從頭觀看，看完可接手繼續玩；「對手」切換電腦的打法（穩健／速攻／不動）；「觀戰」讓我方也交給電腦；「切換操控方」改操作另一方。和 Claude 對戰、看 AI 對打、地圖與內容編輯器在主選單。</p>
 `;
 
+/** The art test area's 測試 bar, for the help (watching or playing there). */
+export const ART_BAR_HELP = `<p><b>美術測試區</b>：畫面上方的「測試」列可以換藍軍、紅軍的角色模型、畫面風格和視角（正上方／斜角）；「角色編輯器」可以修改模型，改好的會用在這裡；「結束測試」回到原本的圖形和視角。</p>`;
+
+/** Help while only watching the computer play both sides (no orders to give). */
+export function watchHelpHtml(o: { touch: boolean; artTest: boolean; side: string }): string {
+  return `
+<h3>觀戰說明</h3>
+<p>現在是看電腦對打：雙方都由電腦指揮，你不用下指令，看說明時遊戲會暫停。</p>
+<table>
+${o.touch ? '<tr><td>單指拖曳／雙指縮放</td><td>移動畫面／放大縮小</td></tr>' : '<tr><td>方向鍵、滑鼠推到螢幕邊緣、中鍵拖曳</td><td>移動鏡頭</td></tr>\n<tr><td>滾輪</td><td>縮放</td></tr>'}
+<tr><td>${o.touch ? '點一下' : '左鍵點'}單位或建築</td><td>看它的血量和狀態</td></tr>
+<tr><td>小地圖</td><td>${o.touch ? '點一下' : '左鍵'}移動鏡頭</td></tr>
+${o.touch ? '' : '<tr><td>P</td><td>暫停／繼續</td></tr>\n'}<tr><td>${o.touch ? '「選單」' : 'F10，或沒有選取東西時按 Esc'}</td><td>選單：重新開始、回主選單；按「觀戰中」可以改成自己操控${o.side}</td></tr>
+</table>
+${o.artTest ? ART_BAR_HELP : ''}`;
+}
+
 /** Skill and talent descriptions for the UI (the data's own text is English, for agents). */
 export const SKILL_TEXT: Record<string, string> = {
   rally: '周圍 6 格內的己方單位攻擊 +30%、移動 +20%，持續 6 秒',
