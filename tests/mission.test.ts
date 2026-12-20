@@ -57,7 +57,7 @@ describe('squad mission', () => {
     expect(done).toBeGreaterThan(20);
     h.hp -= 50; // hit
     run(s, 3);
-    expect(h.order.type).toBe('idle');
+    expect(h.order.type).not.toBe('interact'); // stopped (its instincts take over)
     expect(bomb.progress).toBe(done);
     applyCommand(s, 2, { type: 'interact', objectiveId: bomb.id });
     run(s, bomb.hold);
@@ -99,9 +99,10 @@ describe('squad mission', () => {
     const h = hero(s, 0);
     const c = createUnit(s, CREATURE_SEAT, HIVE_LEVEL.creature, h.x + 3, h.y);
     c.stance = 'aggressive';
+    c.hp = 400; // lasts long enough to get shots in
     const squadHp = () => [0, 1, 2, 3].reduce((a, p) => a + hero(s, p).hp, 0);
     const hp0 = squadHp();
-    run(s, 60);
+    run(s, 100);
     expect(squadHp()).toBeLessThan(hp0); // it got shots in
     expect(s.units.some((u) => u.id === c.id)).toBe(false); // and the squad shot back
   });
