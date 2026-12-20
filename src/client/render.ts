@@ -98,10 +98,12 @@ function shade(hex: string, k: number): string {
   if (k < 0) { r *= 1 + k; g *= 1 + k; b *= 1 + k; } else { r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k; }
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
-const teamCache = new Map<number | null, { main: string; dark: string; light: string }>();
+const teamCache = new Map<string, { main: string; dark: string; light: string }>();
 function team(pid: number | null) {
-  let t = teamCache.get(pid);
-  if (!t) { const m = playerColor(pid); t = { main: m, dark: shade(m, -0.45), light: shade(m, 0.55) }; teamCache.set(pid, t); }
+  // Keyed by colour: a squad mission colours seats differently from a match.
+  const m = playerColor(pid);
+  let t = teamCache.get(m);
+  if (!t) { t = { main: m, dark: shade(m, -0.45), light: shade(m, 0.55) }; teamCache.set(m, t); }
   return t;
 }
 

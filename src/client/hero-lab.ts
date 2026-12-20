@@ -7,9 +7,12 @@
 import { LAB_CONTENT } from '../content/lab';
 import { observe, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
 import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
+import { createMission, step, type ObsObjective } from '../sim/index';
+import { HIVE_LEVEL, SQUAD_CONTENT } from '../content/squad';
+import { LocalAgents } from '../bots/local';
 import type { Effect, SkillDef } from '../content/types';
 import { Renderer } from './render';
-import { Camera, playerColor } from './view';
+import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
@@ -87,6 +90,13 @@ export class HeroLab {
   private acc = 0;
   private last = 0;
   private queue: Command[] = [];
+  /** 'lab': the hero test area; 'squad': a squad mission (M7) with three AI teammates. */
+  private scene: 'lab' | 'squad' = 'lab';
+  private agents: LocalAgents | null = null;
+  /** Teammates' speech bubbles (scripted for now), and when each last said something. */
+  private bubbles: { id: number; text: string; until: number }[] = [];
+  private spoke = new Map<string, number>();
+  private endShown = false;
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
   private mouse = { x: 0, y: 0, in: false };
@@ -125,15 +135,16 @@ export class HeroLab {
     this.root.hidden = true;
     this.root.innerHTML = `
       <div class="hl-top">
-        <b>英雄測試區</b><span class="ch-test">測試中</span>
+        <b class="hl-title">英雄測試區</b><span class="ch-test">測試中</span>
         <span class="hl-group">操作
-          <button data-hl="mode:arpg" title="WASD 走路，滑鼠瞄準">直接操控</button><button data-hl="mode:moba" title="右鍵點地走路，QWER 放技能">點地移動</button><button data-hl="mode:follow" title="畫面跟著英雄轉，只看得到前方；自己開火">跟隨視角</button><button data-hl="mode:twin" title="畫面不轉，只看得到瞄準的方向；左手移動、右手瞄準開火">雙搖桿</button></span>
-        <span class="hl-group">敵人
+          <button class="lab-only" data-hl="mode:arpg" title="WASD 走路，滑鼠瞄準">直接操控</button><button class="lab-only" data-hl="mode:moba" title="右鍵點地走路，QWER 放技能">點地移動</button><button data-hl="mode:follow" title="畫面跟著英雄轉，只看得到前方；自己開火">跟隨視角</button><button data-hl="mode:twin" title="畫面不轉，只看得到瞄準的方向；左手移動、右手瞄準開火">雙搖桿</button></span>
+        <span class="hl-group lab-only">敵人
           <button data-hl="waves:0">不派</button><button data-hl="waves:12">每 12 秒一波</button><button data-hl="wave">現在派一波</button></span>
         <span class="hl-group">視角
           <button data-hl="el:55">斜角</button><button data-hl="el:90">正上方</button></span>
-        <button data-hl="reset">重設靶子和障礙</button>
-        <button data-hl="level" title="測試用：直接升一級，看天賦">英雄升一級</button>
+        <button class="lab-only" data-hl="reset">重設靶子和障礙</button>
+        <button class="lab-only" data-hl="level" title="測試用：直接升一級，看天賦">英雄升一級</button>
+        <button class="sq-only" data-hl="restart">重新開始</button>
         <span class="grow"></span>
         <button data-hl="help" title="快捷鍵 H">操作說明</button>
         <button data-hl="close">返回</button>
@@ -142,6 +153,9 @@ export class HeroLab {
         <canvas id="hlCanvas"></canvas>
         <div class="hl-hud" id="hlHud"></div>
         <div class="hl-talent" id="hlTalent" hidden></div>
+        <div class="hl-mission" id="hlMission" hidden></div>
+        <button class="hl-act" id="hlAct" hidden></button>
+        <div class="hl-end" id="hlEnd" hidden></div>
         <div class="hl-help" id="hlHelp"></div>
       </div>`;
     document.body.appendChild(this.root);
@@ -177,7 +191,12 @@ export class HeroLab {
     return !this.root.hidden;
   }
 
-  open(): void {
+  open(scene: 'lab' | 'squad' = 'lab'): void {
+    this.scene = scene;
+    this.root.classList.toggle('squad', scene === 'squad');
+    (this.root.querySelector('.hl-title') as HTMLElement).textContent = scene === 'squad' ? '小隊闖關' : '英雄測試區';
+    setPalette(scene === 'squad' ? SQUAD_COLORS : null);
+    if (scene === 'squad' && !MANUAL(this.mode)) this.mode = 'twin';
     this.root.hidden = false;
     this.touch = matchMedia('(pointer: coarse)').matches;
     this.newField();
@@ -197,18 +216,30 @@ export class HeroLab {
 
   close(): void {
     this.root.hidden = true;
+    setPalette(null);
     cancelAnimationFrame(this.raf);
     this.h3d.reset();
     this.onClose();
   }
 
   private newField(): void {
-    this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
+    this.bubbles = [];
+    this.spoke.clear();
+    this.endShown = false;
+    (this.root.querySelector('#hlEnd') as HTMLElement).hidden = true;
+    if (this.scene === 'squad') {
+      // Seat 0 is you; seats 1-3 are teammates on the scripted plan (through the gateway); seat 4 the creatures.
+      this.state = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
+      this.agents = new LocalAgents(this.state, ['human', 'squad', 'squad', 'squad', null]);
+    } else {
+      this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
+      this.agents = null;
+    }
     this.settings.fog = MANUAL(this.mode);
     this.renderer.fogExplored = MANUAL(this.mode) ? 205 : 120;
     this.aimStick = null;
     // The follow view starts in the dark: only what the hero sees from here.
-    if (this.settings.fog) this.state.vision[0]!.fill(0);
+    if (this.settings.fog && this.scene === 'lab') this.state.vision[0]!.fill(0);
     this.weapon = 0;
     this.firing = null;
     this.turnDrag = null;
@@ -313,12 +344,13 @@ export class HeroLab {
     this.cam.x -= sx / this.cam.zoom;
     this.cam.y -= sy / this.cam.zoom;
     this.overlay(alpha, t);
+    if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
   }
 
   private tick(now: number): void {
     const cmds = this.queue.splice(0).map((command) => ({ player: 0, command }));
-    const res = stepSandbox(this.state, cmds, this.settings);
+    const res = this.agents ? step(this.state, [...cmds, ...this.agents.commands()]).slice(0, cmds.length) : stepSandbox(this.state, cmds, this.settings);
     res.forEach((r, i) => {
       if (cmds[i]!.command.type !== 'useSkill') return;
       // Counts for tests (and for problem reports): skills the game took and refused.
@@ -332,6 +364,7 @@ export class HeroLab {
     });
     this.prev = this.obs;
     this.obs = observe(this.state, 0);
+    if (this.scene === 'squad') this.squadNews(now);
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
     this.h3d.events(this.obs.events, this.obs, now);
     for (const e of this.obs.events) if (e.fx === 'area' && e.shape === 'circle') this.shake = Math.max(this.shake, 9);
@@ -373,6 +406,7 @@ export class HeroLab {
         return;
       }
       this.held.add(k);
+      if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
       if (MANUAL(this.mode)) {
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
@@ -460,6 +494,8 @@ export class HeroLab {
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
+    // Squad mission: the button for the job at hand (a mission spot the hero stands at).
+    (this.root.querySelector('#hlAct') as HTMLElement).addEventListener('pointerdown', (e) => { e.preventDefault(); this.interact(); });
     // Phone skill buttons: press, drag to aim, let go to use; a tap uses it straight ahead.
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
     hud.addEventListener('pointerdown', (e) => {
@@ -735,6 +771,8 @@ export class HeroLab {
         side = vx / l;
       }
     }
+    // Working a mission spot: only walking away stops it (looking round does not); no firing.
+    if (this.working() && fwd === 0 && side === 0) return;
     const fx = Math.cos(this.heading), fy = Math.sin(this.heading);
     let dx = fwd * fx - side * fy;
     let dy = fwd * fy + side * fx;
@@ -831,6 +869,8 @@ export class HeroLab {
     }
     if (this.aiming) this.heading = Math.atan2(ay, ax);
     const q = (n: number) => Math.round(n * 200) / 200;
+    // Working a mission spot: only walking away stops it (looking round or aiming does not); no firing.
+    if (this.working() && dx === 0 && dy === 0) return;
     const key = [q(dx), q(dy), this.aiming ? q(ax) : '-', this.aiming ? q(ay) : '-'].join(',');
     if (key !== this.steerKey) {
       this.steerKey = key;
@@ -861,6 +901,187 @@ export class HeroLab {
   /** A ground point on screen, in any view. */
   private toScreen(x: number, y: number): { x: number; y: number } {
     return this.mode === 'follow' ? this.followScreen(x, y) : this.cam.toScreen(x, y);
+  }
+
+
+  // ---------- squad mission ----------
+  /** What changed this step, said by teammates (scripted lines for now) or shown as a message. */
+  private squadNews(now: number): void {
+    const m = this.obs.mission, pm = this.prev?.mission;
+    if (!m) return;
+    if (pm && pm.phase !== m.phase) {
+      if (m.phase === 'bomb') this.toast('閘門打開了！到炸彈點裝炸彈');
+      else if (m.phase === 'extract') this.toast(`炸彈裝好了！${Math.round(m.bombIn ?? 0)} 秒內全員到撤離點`);
+    }
+    const say = (u: ObsUnit, key: string, text: string, every = 8000) => {
+      const k = `${u.owner}:${key}`;
+      if (now - (this.spoke.get(k) ?? -1e9) < every) return;
+      this.spoke.set(k, now);
+      this.bubbles = this.bubbles.filter((b) => b.id !== u.id);
+      this.bubbles.push({ id: u.id, text, until: now + 2600 });
+    };
+    const mates = this.obs.units.filter((u) => u.owner !== 0 && this.obs.allies.includes(u.owner) && this.obs.content.units[u.type]?.hero);
+    for (const u of mates) {
+      const p = this.prev?.units.find((v) => v.id === u.id);
+      const o = u.order?.type === 'interact' ? m.objectives.find((x) => x.id === (u.order as { objectiveId: number }).objectiveId) : undefined;
+      const po = p?.order?.type === 'interact' ? (p.order as { objectiveId: number }).objectiveId : -1;
+      if (o && po !== o.id) say(u, 'job', o.kind === 'bomb' ? '我來裝炸彈，掩護我！' : '我去按這個開關！', 4000);
+      if (p && p.hp / p.maxHp >= 0.35 && u.hp / u.maxHp < 0.35) say(u, 'hurt', '我受傷了，先退一下！');
+    }
+    // A teammate falls.
+    for (const r of m.returning) if (!pm?.returning.some((x) => x.player === r.player)) this.toast(`隊友倒下了，${Math.ceil(r.inSeconds)} 秒後回來`);
+    // Enemies come into sight: the nearest teammate calls it.
+    const foes = (o: Observation | null) => (o ? o.units.filter((u) => !o.allies.includes(u.owner)).length : 0);
+    if (foes(this.obs) > 0 && foes(this.prev) === 0 && mates.length) {
+      const e = this.obs.units.find((u) => !this.obs.allies.includes(u.owner))!;
+      let near = mates[0]!;
+      for (const u of mates) if (Math.hypot(u.x - e.x, u.y - e.y) < Math.hypot(near.x - e.x, near.y - e.y)) near = u;
+      say(near, 'foe', '前面有敵人！', 6000);
+    }
+    this.bubbles = this.bubbles.filter((b) => b.until > now);
+    if ((m.phase === 'won' || m.phase === 'lost') && !this.endShown) this.showEnd(m.phase === 'won');
+  }
+
+  private showEnd(won: boolean): void {
+    this.endShown = true;
+    const el = this.root.querySelector('#hlEnd') as HTMLElement;
+    const why = won ? '全員撤離，炸彈炸掉了蟲巢。' : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
+    el.innerHTML = `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p><button data-hl="restart">再玩一次</button> <button data-hl="close">返回</button></p>`;
+    el.hidden = false;
+  }
+
+  /** The mission spot the hero stands at that it could work now (not the way out: just walk in). */
+  private jobHere(): ObsObjective | undefined {
+    const h = this.hero(), m = this.obs.mission;
+    if (!h || !m) return undefined;
+    return m.objectives.find((o) => o.active && o.kind !== 'extract' && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
+  }
+
+  private working(): boolean {
+    const h = this.hero();
+    return h?.order?.type === 'interact';
+  }
+
+  private interact(): void {
+    const o = this.jobHere();
+    if (o) this.queue.push({ type: 'interact', objectiveId: o.id });
+  }
+
+  /** The mission panel (what to do now) and the button for the job at hand. */
+  private renderMission(): void {
+    const panel = this.root.querySelector('#hlMission') as HTMLElement;
+    const act = this.root.querySelector('#hlAct') as HTMLButtonElement;
+    const m = this.obs.mission;
+    panel.hidden = !m;
+    if (!m) { act.hidden = true; return; }
+    const sw = m.objectives.filter((o) => o.kind === 'switch');
+    const bomb = m.objectives.find((o) => o.kind === 'bomb');
+    const bar = (v: number) => `<i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i>`;
+    const line = m.phase === 'door'
+      ? `兩個開關要<b>同時</b>有人按住，閘門才會打開 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">按住的人：${sw.filter((o) => o.by).length} / ${sw.length}</span>`
+      : m.phase === 'bomb'
+        ? `到閘門後面的炸彈點裝炸彈（被打會中斷）${bar(bomb?.progress ?? 0)}`
+        : m.phase === 'extract'
+          ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
+          : m.phase === 'won' ? '任務成功' : '任務失敗';
+    const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
+    const html = `<b>任務</b> ${line}${back}`;
+    if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
+    const job = this.jobHere();
+    const show = !!job && !this.working();
+    act.hidden = !show;
+    if (show) {
+      const t = job!.kind === 'bomb' ? '裝炸彈' : '按住開關';
+      if (act.textContent !== t) act.textContent = t;
+    }
+  }
+
+  /** Mission spots on the field, and what teammates say. */
+  private drawMission(alpha: number, now: number): void {
+    const m = this.obs.mission;
+    if (!m) return;
+    const ctx = this.renderer.ctx;
+    const z = this.cam.zoom;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+    this.ground((g) => {
+      for (const o of m.objectives) {
+        if (o.kind === 'extract' && m.phase !== 'extract' && !o.done) {
+          // The way out: shown faintly from the start.
+          const c = this.cam.toScreen(o.x, o.y);
+          g.strokeStyle = 'rgba(140,220,255,0.35)';
+          g.setLineDash([6, 6]); g.lineWidth = 2;
+          g.beginPath(); g.arc(c.x, c.y, o.radius * z, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+          continue;
+        }
+        const c = this.cam.toScreen(o.x, o.y);
+        const col = o.done ? '120,220,120' : o.active ? '255,214,90' : '170,170,170';
+        g.fillStyle = `rgba(${col},${o.active ? 0.12 + 0.1 * pulse : 0.08})`;
+        g.strokeStyle = `rgba(${col},${o.active ? 0.9 : 0.5})`;
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(c.x, c.y, o.radius * z, 0, Math.PI * 2); g.fill(); g.stroke();
+        if (o.progress > 0 && !o.done) {
+          g.strokeStyle = 'rgba(255,255,255,0.95)';
+          g.lineWidth = 4;
+          g.beginPath(); g.arc(c.x, c.y, o.radius * z + 4, -Math.PI / 2, -Math.PI / 2 + o.progress * Math.PI * 2); g.stroke();
+        }
+      }
+    });
+    const dpr = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const W = this.cam.viewW, H = this.cam.viewH;
+    for (const o of m.objectives) {
+      if (!o.active && !(o.kind === 'extract' && !o.done)) continue;
+      const p = this.toScreen(o.x, o.y);
+      const label = o.kind === 'switch' ? '開關' : o.kind === 'bomb' ? '炸彈點' : '撤離點';
+      const inside = p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30;
+      if (inside) {
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        const w = ctx.measureText(label).width + 10;
+        ctx.fillRect(p.x - w / 2, p.y - o.radius * z * this.cam.tilt - 24, w, 18);
+        ctx.fillStyle = o.kind === 'extract' && m.phase !== 'extract' ? '#9fd8ff' : '#ffd65a';
+        ctx.fillText(label, p.x, p.y - o.radius * z * this.cam.tilt - 11);
+      } else if (o.active) {
+        // Off screen: an arrow at the edge pointing to it.
+        const cx = W / 2, cy = H / 2;
+        const dx = p.x - cx, dy = p.y - cy;
+        const k = Math.min((W / 2 - 34) / Math.abs(dx || 1), (H / 2 - 34) / Math.abs(dy || 1));
+        const ex = cx + dx * k, ey = cy + dy * k;
+        const a = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(a);
+        ctx.fillStyle = 'rgba(255,214,90,0.9)';
+        ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-6, -9); ctx.lineTo(-6, 9); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        const w = ctx.measureText(label).width + 10;
+        ctx.fillRect(ex - Math.cos(a) * 26 - w / 2, ey - Math.sin(a) * 26 - 9, w, 18);
+        ctx.fillStyle = '#ffd65a';
+        ctx.fillText(label, ex - Math.cos(a) * 26, ey - Math.sin(a) * 26 + 4);
+      }
+    }
+    // Speech bubbles over teammates.
+    const cosE = this.el >= 89.9 ? 0 : Math.cos((this.el * Math.PI) / 180);
+    for (const b of this.bubbles) {
+      const u = this.obs.units.find((v) => v.id === b.id);
+      if (!u) continue;
+      const pu = this.prev?.units.find((v) => v.id === u.id);
+      const x = pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = pu ? pu.y + (u.y - pu.y) * alpha : u.y;
+      const p = this.toScreen(x, y);
+      const top = p.y - this.h3d.heightOf(u) * z * cosE - z * 0.35 - 30;
+      const w = ctx.measureText(b.text).width + 16;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.roundRect(p.x - w / 2, top - 16, w, 24, 8);
+      ctx.fill();
+      ctx.beginPath(); ctx.moveTo(p.x - 5, top + 8); ctx.lineTo(p.x + 5, top + 8); ctx.lineTo(p.x, top + 14); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1d2230';
+      ctx.fillText(b.text, p.x, top + 1);
+    }
+    ctx.restore();
   }
 
   // ---------- drawing ----------
@@ -1128,6 +1349,22 @@ export class HeroLab {
     const el = this.root.querySelector('#hlHelp') as HTMLElement;
     el.hidden = !this.helpOpen;
     if (!this.helpOpen) return;
+    if (this.scene === 'squad') {
+      const ctl = this.mode === 'twin'
+        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器')
+        : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
+      el.innerHTML = `<h3>小隊闖關（測試中）</h3>
+      <p>你和 3 名 AI 隊友要闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
+      <ul><li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
+      <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打會中斷，進度會保留</li>
+      <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
+      <li>${ctl}</li>
+      <li>隊友會自己跟著你、看你沒在看的方向、掩護正在做任務的人，也會自己去做任務</li></ul>
+      <p class="dim">目前的敵人還是暫代的步槍兵，蟲群之後才會加入。</p>
+      <p><button data-hl="help">開始</button></p>`;
+      return;
+    }
     const arpg = this.touch
       ? '<li>左半邊螢幕按住拖曳：走路（英雄腳下的箭頭是方向；放開就停下）。走路時只會自動射擊前方的敵人，站著時任何方向都會</li><li>右下技能按鈕：按住拖曳瞄準（手指可以拖到按鈕外），放開施放；只點一下就往英雄面向的方向施放</li>'
       : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準</li><li><b>左鍵</b> 精準步槍、<b>右鍵</b> 散彈槍</li><li><b>1 2 3 4</b>：按住看範圍，放開施放</li><li>站著或走路時，會自動射擊射程內的敵人</li>';
@@ -1170,6 +1407,7 @@ export class HeroLab {
     const [k, v] = (b.dataset.hl ?? '').split(':');
     switch (k) {
       case 'close': this.close(); return;
+      case 'restart': this.newField(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
       case 'mode': {
         const was = this.mode;

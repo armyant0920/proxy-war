@@ -62,6 +62,7 @@ describe('layout', () => {
       const n = await page.locator('#herolab .hl-top button').count();
       expect(n).toBeGreaterThan(8);
       const off = await page.evaluate(() => [...document.querySelectorAll('#herolab .hl-top button')]
+        .filter((el) => getComputedStyle(el).display !== 'none') // (buttons for the other screen, e.g. the squad mission's 重新開始)
         .filter((el) => { const r = el.getBoundingClientRect(); return !(r.width > 0 && r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5); })
         .map((el) => el.textContent));
       expect(off).toEqual([]);

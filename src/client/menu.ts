@@ -193,6 +193,7 @@ export function moreHtml(): string {
     </div>
     <h4>測試中 <span class="mm-test">還在做，可能有問題</span></h4>
     <div class="gm">
+      <button data-action="mmSquad">小隊闖關<small>帶 3 名 AI 隊友闖進蟲巢：開門、裝炸彈、撤離</small></button>
       <button data-action="mmHeroLab">英雄測試區<small>操作一個英雄：技能、障礙物、暈眩緩速</small></button>
       <button data-action="mmArtTest">美術測試區<small>用模型做的單位與建築，可以換風格和視角</small></button>
       <button data-action="mmCharEditor">角色編輯器<small>改模型外觀，或請 Claude 做</small></button>
