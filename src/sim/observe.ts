@@ -217,6 +217,8 @@ export interface ObsMission {
   hunter?: { falls: number; comesIn: number | null };
   /** The mission's clock is running (false: the level waits for the leader's first order). */
   begun: boolean;
+  /** Built nests: how many still stand, of how many (absent: the level has none). */
+  nests?: { left: number; total: number };
 }
 
 /**
@@ -351,6 +353,7 @@ function observeMission(state: GameState): ObsMission {
       .map((x) => ({ player: x.pid, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
     ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null && m.begun ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
     begun: m.begun,
+    ...(m.builtNests ? { nests: { left: state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest).length, total: m.builtNests } } : {}),
   };
 }
 

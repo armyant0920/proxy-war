@@ -108,6 +108,22 @@ describe('squad orders (M7 stage 6)', () => {
     expect(dist(hero(s, 1), post)).toBeLessThan(1.5);
   });
 
+  it('shoot a thing down (a hive): it walks into reach and fires until it breaks, then back to its post', () => {
+    const { s, bots, run } = game();
+    const hive = s.props.find((p) => s.content.props[p.type]?.nest)!;
+    const c = { x: hive.tx + hive.w / 2, y: hive.ty + hive.h / 2 };
+    bots[0]!.action = { kind: 'attack', ...c };
+    let t = 0;
+    for (; t < 20 * 30 && s.props.some((p) => p.id === hive.id); t++) run(1);
+    expect(s.props.some((p) => p.id === hive.id)).toBe(false);
+    expect(t).toBeLessThan(20 * 25);
+    // A door that only the mission opens cannot be shot down.
+    const door = s.props.find((p) => p.type === 'door')!;
+    expect(applyCommand(s, 1, { type: 'breakProp', unitIds: [hero(s, 1).id], propId: door.id })).toMatchObject({ ok: false, reason: 'TARGET_INVALID' });
+    run(10);
+    expect(bots[0]!.action).toBeNull();
+  });
+
   it('left to its own judgement, a teammate starts the mission and goes to work', () => {
     const { s, bots, run } = game();
     bots[0]!.order = { kind: 'free' };

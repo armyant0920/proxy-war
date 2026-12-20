@@ -424,6 +424,15 @@ function drawProp(ctx: CanvasRenderingContext2D, cam: Camera, p: NonNullable<Obs
     ctx.strokeRect(s.x + z * 0.08, s.y + z * 0.08, w - z * 0.16, h - z * 0.16);
     ctx.beginPath(); ctx.moveTo(s.x + z * 0.1, s.y + z * 0.1); ctx.lineTo(s.x + w - z * 0.1, s.y + h - z * 0.1);
     ctx.moveTo(s.x + w - z * 0.1, s.y + z * 0.1); ctx.lineTo(s.x + z * 0.1, s.y + h - z * 0.1); ctx.stroke();
+  } else if (p.type === 'hive') {
+    // A purple mound with glowing openings.
+    const cx = s.x + w / 2, cy = s.y + h / 2;
+    ctx.fillStyle = '#5a2a4a'; ctx.strokeStyle = '#2a1020'; ctx.lineWidth = Math.max(1, z * 0.06);
+    ctx.beginPath(); ctx.ellipse(cx, cy, w * 0.46, h * 0.42, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#7a3a62';
+    ctx.beginPath(); ctx.ellipse(cx + w * 0.05, cy - h * 0.06, w * 0.28, h * 0.24, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c8ff5a';
+    for (const [fx, fy] of [[0.3, 0.6], [0.68, 0.66], [0.52, 0.35]]) { ctx.beginPath(); ctx.arc(s.x + fx! * w, s.y + fy! * h, z * 0.12, 0, TAU); ctx.fill(); }
   } else if (p.type === 'gas') {
     // A red canister with a yellow hazard band (it goes off when shot).
     const cx = s.x + w / 2, cy = s.y + h / 2, r = Math.min(w, h) * 0.34;

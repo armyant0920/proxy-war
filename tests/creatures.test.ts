@@ -174,8 +174,52 @@ describe('creatures', () => {
     expect(applyCommand(s, 4, { type: 'startMission' })).toMatchObject({ ok: false });
   });
 
-  it('waves come from a nest the squad cannot see, not next to anyone', () => {
+  it('waves come out of the hives standing on the map; each keeps only so many out; with all of them broken, no more waves', () => {
     const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
+    s.mission!.boss = null;
+    applyCommand(s, 0, { type: 'startMission' });
+    const hives = s.props.filter((p) => s.content.props[p.type]?.nest);
+    expect(hives.length).toBe(3);
+    expect(observe(s, 0).mission!.nests).toEqual({ left: 3, total: 3 });
+    const before = new Set(s.units.map((u) => u.id));
+    run(s, s.mission!.waves!.first + 1);
+    const fresh = s.units.filter((u) => !before.has(u.id) && u.owner === CREATURE_SEAT);
+    expect(fresh.length).toBe(s.mission!.waves!.size);
+    // Out of one hive, right next to it.
+    const home = hives.find((h) => h.id === fresh[0]!.home)!;
+    for (const u of fresh) expect(u.home).toBe(home.id);
+    for (const u of fresh) expect(dist(u, { x: home.tx + 1, y: home.ty + 1 })).toBeLessThan(3.5);
+    // A hive never has more than perNest of its own out.
+    for (let i = 0; i < 6; i++) run(s, s.mission!.waves!.every);
+    for (const h of hives) expect(s.units.filter((u) => u.hp > 0 && u.home === h.id).length).toBeLessThanOrEqual(s.mission!.waves!.perNest);
+    // All broken: nothing more comes (the hunter is another matter).
+    for (const h of hives) h.hp = 0;
+    run(s, 2);
+    expect(observe(s, 0).mission!.nests).toEqual({ left: 0, total: 3 });
+    for (const u of s.units) if (u.owner === CREATURE_SEAT) u.hp = 0;
+    run(s, 2);
+    const after = new Set(s.units.map((u) => u.id));
+    run(s, s.mission!.waves!.every * 3);
+    expect(s.units.filter((u) => !after.has(u.id) && u.owner === CREATURE_SEAT).length).toBe(0);
+  });
+
+  it('a hive does not send anything out while a hero stands next to it', () => {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
+    s.mission!.boss = null;
+    applyCommand(s, 0, { type: 'startMission' });
+    const hives = s.props.filter((p) => s.content.props[p.type]?.nest);
+    // A hero beside each hive (the placed bugs out of the way, the heroes not to be killed off).
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    hives.forEach((h, i) => { const u = hero(s, i); u.x = h.tx - 0.6; u.y = h.ty + 1; u.hp = 100000; });
+    const before = new Set(s.units.map((u) => u.id));
+    run(s, s.mission!.waves!.first + 1);
+    expect(s.units.filter((u) => !before.has(u.id) && u.owner === CREATURE_SEAT).length).toBe(0);
+  });
+
+  it('a level without built hives: waves come from a hidden nest the squad cannot see, not next to anyone', () => {
+    // (its cap counts every creature, the placed ones too: room for a wave)
+    const level = { ...HIVE_LEVEL, layout: HIVE_LEVEL.layout.map((r) => r.replace(/H/g, '.')), waves: { ...HIVE_LEVEL.waves!, cap: 40 } };
+    const s = createMission(level, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
     s.mission!.boss = null;
     applyCommand(s, 0, { type: 'startMission' });
     const before = new Set(s.units.map((u) => u.id));

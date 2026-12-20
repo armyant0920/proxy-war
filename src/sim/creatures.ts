@@ -254,19 +254,51 @@ function spawn(state: GameState, m: Mission, type: string, at: Vec, i: number): 
   return u;
 }
 
-/** Waves: every so often (more often once the bomb is planted) a group comes from a hidden nest. */
+/** Tiles: a built nest does not send creatures out while a hero stands this close (not into your face). */
+const BUILT_NEST_CLEAR = 4;
+
+/**
+ * The nests standing on the map (obstacles marked `nest`): where waves come from. A level
+ * without any uses its hidden spawn points (`n`) instead, out of the squad's sight.
+ */
+function standingNests(state: GameState) {
+  return state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest);
+}
+
+/** Waves: every so often (more often once the bomb is planted) a group comes from a nest. */
 function waves(state: GameState, m: Mission, heroes: Unit[]): void {
   const w = m.waves;
   if (!w || state.tick < m.nextWave) return;
   m.nextWave = state.tick + (m.phase === 'extract' ? w.extractEvery : w.every);
-  const alive = state.units.filter((u) => u.hp > 0 && u.owner === m.creatures).length;
-  const n = Math.min(w.size, w.cap - alive);
-  const nest = hiddenNest(state, m, heroes);
-  if (n <= 0 || !nest || !w.kinds.length) return;
+  const alive = state.units.filter((u) => u.hp > 0 && u.owner === m.creatures);
+  const usesBuilt = m.builtNests > 0 || !m.nests.length;
+  // The cap counts what the nests sent out (built nests), or every creature (hidden nests).
+  let n = Math.min(w.size, w.cap - (usesBuilt ? alive.filter((u) => u.home !== undefined) : alive).length);
+  if (n <= 0 || !w.kinds.length) return;
+  let nest: Vec | null;
+  let home: number | undefined;
+  const built = standingNests(state);
+  if (usesBuilt) {
+    // Built nests: the one with the fewest of its own out (lowest id on a tie), not one a hero
+    // stands next to; each keeps at most perNest out. All broken: no more waves.
+    let pick: (typeof built)[number] | undefined, fewest = Infinity;
+    for (const p of built) {
+      const c = { x: p.tx + p.w / 2, y: p.ty + p.h / 2 };
+      if (heroes.some((h) => d2(h, c) < BUILT_NEST_CLEAR * BUILT_NEST_CLEAR)) continue;
+      const out = alive.filter((u) => u.home === p.id).length;
+      if (out < fewest && out < w.perNest) { fewest = out; pick = p; }
+    }
+    if (!pick) return;
+    n = Math.min(n, w.perNest - fewest);
+    nest = { x: pick.tx + pick.w / 2, y: pick.ty + pick.h + 0.5 };
+    home = pick.id;
+  } else nest = hiddenNest(state, m, heroes) ?? null;
+  if (n <= 0 || !nest) return;
   const target = nearest(heroes, nest);
   for (let i = 0; i < n; i++) {
     const u = spawn(state, m, w.kinds[randomInt(state, w.kinds.length)]!, nest, i);
     if (!u) continue;
+    if (home !== undefined) u.home = home;
     // A wave comes as a pack: it is already together, so it charges.
     u.mode = 'rush';
     if (target) u.order = { type: 'attackMove', x: target.x, y: target.y };

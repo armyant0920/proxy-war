@@ -52,6 +52,7 @@ function parse(level: Level): Parsed {
       else if (ch === 'c' && row[x - 1] !== 'c') props.push({ type: 'cover', tx: x, ty: y });
       else if (ch === 'x') props.push({ type: 'crate', tx: x, ty: y });
       else if (ch === 'g') props.push({ type: 'gas', tx: x, ty: y });
+      else if (ch === 'H') props.push({ type: 'hive', tx: x, ty: y });
       else if (ch === 'n') nests.push(c);
       else if (level.creatures[ch]) creatures.push({ type: level.creatures[ch]!, ...c });
     }
@@ -95,8 +96,9 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     doors: 'door',
     humans: [...humans],
     nests,
-    waves: level.waves && nests.length
-      ? { first: Math.round(level.waves.first * TICK_RATE), every: Math.round(level.waves.every * TICK_RATE), size: level.waves.size, cap: level.waves.cap, kinds: [...level.waves.kinds], extractEvery: Math.round((level.waves.extractEvery ?? level.waves.every) * TICK_RATE) }
+    builtNests: props.filter((p) => content.props[p.type]?.nest).length,
+    waves: level.waves && (nests.length || props.some((p) => content.props[p.type]?.nest))
+      ? { first: Math.round(level.waves.first * TICK_RATE), every: Math.round(level.waves.every * TICK_RATE), size: level.waves.size, cap: level.waves.cap, kinds: [...level.waves.kinds], extractEvery: Math.round((level.waves.extractEvery ?? level.waves.every) * TICK_RATE), perNest: level.waves.perNest ?? level.waves.cap }
       : null,
     nextWave: level.waves ? Math.round(level.waves.first * TICK_RATE) : 0,
     boss: level.boss && nests.length ? { type: level.boss.type, back: Math.round(level.boss.back * TICK_RATE), grow: level.boss.grow, unitId: null, at: Math.round(level.boss.after * TICK_RATE), falls: 0 } : null,

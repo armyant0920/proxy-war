@@ -10,6 +10,8 @@ import { pushStep, rooted, stunned } from './effects';
 import type { Building, GameState, Unit, Vec } from './types';
 import { allied } from './teams';
 
+/** Tiles from a thing's edge a unit shooting it down stands at (breakProp). */
+const BREAK_REACH = 5;
 const REPATH_COOLDOWN = 10;
 
 export function resetMotion(u: Unit): void {
@@ -326,6 +328,25 @@ export function updateUnits(state: GameState): void {
       continue;
     }
 
+    if (u.order.type === 'breakProp') {
+      const o = u.order;
+      const p = state.props.find((x) => x.id === o.propId && x.hp > 0);
+      if (!p) {
+        u.order = { type: 'idle' };
+        resetMotion(u);
+      } else {
+        // Within reach of its edge: stand (the weapons fire, by instincts); else close in, to the
+        // side of it facing this way (its own tiles are not walkable).
+        const ex = Math.max(p.tx - u.x, 0, u.x - (p.tx + p.w)), ey = Math.max(p.ty - u.y, 0, u.y - (p.ty + p.h));
+        u.targetId = null;
+        if (ex * ex + ey * ey > BREAK_REACH * BREAK_REACH) {
+          const dx = u.x - o.x, dy = u.y - o.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+          const off = Math.max(p.w, p.h) / 2 + 2;
+          if (moveToward(state, u, { x: o.x + (dx / d) * off, y: o.y + (dy / d) * off })) resetMotion(u);
+        }
+        continue;
+      }
+    }
     if (u.order.type === 'dodge') {
       const o = u.order;
       if (state.tick >= o.until) {

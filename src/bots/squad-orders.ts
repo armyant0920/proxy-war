@@ -22,8 +22,11 @@ export type SquadOrder =
  * walking closer first if it is out of reach; then back to the standing order. Given up after
  * `ACTION_TICKS` if it cannot be done (the weapon not ready, the way blocked).
  */
-export type SquadAction = { kind: 'throw'; x: number; y: number };
-const ACTION_TICKS = 8 * 20;
+export type SquadAction =
+  | { kind: 'throw'; x: number; y: number }
+  /** Shoot at the thing at that spot (a nest, a gas canister, an obstacle) until it breaks. */
+  | { kind: 'attack'; x: number; y: number };
+const ACTION_TICKS: Record<SquadAction['kind'], number> = { throw: 8 * 20, attack: 30 * 20 };
 
 const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
@@ -106,7 +109,7 @@ export class SquadBot implements Controller {
   decide(obs: Observation): Command[] {
     const a = this.action;
     if (a) {
-      a.until ??= obs.tick + ACTION_TICKS;
+      a.until ??= obs.tick + ACTION_TICKS[a.kind];
       const step = actionCommands(obs, obs.playerId, a);
       if (step.done || obs.tick >= a.until) this.action = null;
       // While it lasts the standing order waits (it would walk the hero back out of reach).
@@ -121,6 +124,7 @@ export class SquadBot implements Controller {
  * and whether it is over (thrown, or it cannot be done at all).
  */
 export function actionCommands(obs: Observation, seat: number, a: SquadAction): { commands: Command[]; done: boolean } {
+  if (a.kind === 'attack') return attackCommands(obs, seat, a);
   const me = heroOf(obs, seat);
   const skills = obs.hero?.skills ?? [];
   const slot = skills.findIndex((s) => s.target === 'point' && s.unlocked);
@@ -137,4 +141,26 @@ export function actionCommands(obs: Observation, seat: number, a: SquadAction): 
   }
   if (sk.readyIn > 0) return { commands: [], done: false };
   return { commands: [{ type: 'useSkill', slot, x: a.x, y: a.y }], done: true };
+}
+
+/** The obstacle at (or right by) a spot, if it still stands. */
+function propAt(obs: Observation, x: number, y: number) {
+  let best: NonNullable<Observation['props']>[number] | undefined, bd = 1.5 * 1.5;
+  for (const p of obs.props ?? []) {
+    if (p.hp <= 0) continue;
+    const dx = Math.max(p.tx - x, 0, x - (p.tx + p.w)), dy = Math.max(p.ty - y, 0, y - (p.ty + p.h));
+    const d = dx * dx + dy * dy;
+    if (d <= bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+/** Shooting a thing down: one order to its hero (it closes in, and its instincts fire at it). */
+function attackCommands(obs: Observation, seat: number, a: { x: number; y: number }): { commands: Command[]; done: boolean } {
+  const me = heroOf(obs, seat);
+  const thing = propAt(obs, a.x, a.y);
+  if (!me || !thing) return { commands: [], done: true };
+  const o = me.order;
+  if (o?.type === 'dodge' || (o?.type === 'breakProp' && o.propId === thing.id)) return { commands: [], done: false };
+  return { commands: [{ type: 'breakProp', unitIds: [me.id], propId: thing.id }], done: false };
 }

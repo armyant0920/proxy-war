@@ -1189,6 +1189,10 @@ export class HeroLab {
           ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
           : m.phase === 'won' ? '任務成功' : '任務失敗';
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
+    // Nests: how many still stand (each one broken means fewer bugs coming).
+    const nests = m.nests && m.phase !== 'won' && m.phase !== 'lost'
+      ? `<br><span class="dim">${m.nests.left ? `蟲巢還剩 ${m.nests.left} / ${m.nests.total} 個（打掉就不會再從那裡出蟲）` : '蟲巢都打掉了，不會再有成群的蟲'}</span>`
+      : '';
     const hunt = m.phase !== 'won' && m.phase !== 'lost' && m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
     const wait = !m.begun && m.phase !== 'won' && m.phase !== 'lost'
       ? `<br><span class="wait">${this.touch ? '隊員等你下令（按住右上的 🎙 說話或打字），第一個命令下去才開始計時' : '隊員等你下令：按住 <b>V</b> 說話，或按 <b>Enter</b> 打字。第一個命令下去，任務才開始計時'}</span>`
@@ -1204,9 +1208,9 @@ export class HeroLab {
       const b = this.squadBot(seat);
       const o = b?.order;
       const ret = m.returning.find((r) => r.player === seat);
-      return (o ? orderText(this.obs, o, spot) : '—') + (b?.action ? '・丟手榴彈' : '') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
+      return (o ? orderText(this.obs, o, spot) : '—') + (b?.action ? (b.action.kind === 'attack' ? '・集中火力' : '・丟手榴彈') : '') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
     }, (seat) => SQUAD_COLORS[seat]!);
-    const html = `<b>任務</b> ${line}${back}${hunt}${wait}<div class="roster">${roster}</div>`;
+    const html = `<b>任務</b> ${line}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`;
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
     const show = !!job && !this.working();
@@ -1630,6 +1634,7 @@ export class HeroLab {
       <li>不管命令是什麼，隊員都會自己還擊、看你沒在看的方向、掩護正在做任務的人；叫他們「自由行動」就會自己去做任務</li></ul>
       <p><b>蟲群</b>：突擊蟲落單時會先退，湊成一群才一起衝；吐酸蟲躲遠遠的丟酸液（地上出現圈就快閃）；<b>刺針蟲</b>會先瞄準（出現紅線）再射出一根直直飛的刺，<b>躲到障礙物後面</b>就打不到你；鑽地蟲埋在地下，要走近才看得到土堆，沒發現就會突然鑽出來；過一陣子<b>獵殺者</b>會直接找上你們，重擊前地上會出現紅圈（快離開），打倒後過一會兒會變得更強再回來。</p>
       <p><b>燃氣瓶</b>（紅色的罐子）：打破就爆炸，敵我都會受傷，也會炸掉旁邊的障礙物。可以引蟲過去再打它。</p>
+      <p><b>蟲巢</b>（地上的紫色大肉塊）：成群的蟲從這裡出來，打掉一個就少一個來源，全部打掉就不會再有成群的蟲（獵殺者照樣會來）。可以叫隊員「集中火力打那個蟲巢」。</p>
       <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>
       <p><button data-hl="help">開始</button></p>`;
       return;

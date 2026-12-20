@@ -40,7 +40,7 @@ function mapText(s: TalkSituation): string {
     const tx = Math.floor(x), ty = Math.floor(y);
     if (tx >= 0 && ty >= 0 && tx < W && ty < H) rows[ty]![tx] = c;
   };
-  for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) put(x, y, p.type === 'door' ? 'D' : p.type === 'gas' ? 'G' : 'o');
+  for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) put(x, y, p.type === 'door' ? 'D' : p.type === 'gas' ? 'G' : obs.content.props[p.type]?.nest ? 'H' : 'o');
   obs.mission?.objectives.forEach((o) => put(o.x, o.y, o.kind === 'switch' ? 'S' : o.kind === 'bomb' ? 'B' : 'X'));
   for (const u of obs.units) {
     if (!obs.allies.includes(u.owner)) put(u.x, u.y, 'e');
@@ -92,9 +92,10 @@ The captain: ${me ? `at (${me.x.toFixed(1)}, ${me.y.toFixed(1)})` : 'down'}${s.a
 Mission: ${phase}${obs.mission && !obs.mission.begun ? ' — not started yet: the squad is waiting for the captain\'s first order' : ''}.
 Mission spots:
 ${spots || '- none'}
+Bug nests standing: ${(obs.props ?? []).filter((p) => p.hp > 0 && obs.content.props[p.type]?.nest).map((p) => `(${(p.tx + p.w / 2).toFixed(1)}, ${(p.ty + p.h / 2).toFixed(1)}) health ${Math.round((p.hp / p.maxHp) * 100)}%`).join('; ') || 'none'}.
 Enemies in sight: ${foes.length ? foes.map((u) => `${obs.content.units[u.type]?.name ?? u.type} at (${u.x.toFixed(0)}, ${u.y.toFixed(0)})`).slice(0, 12).join('; ') : 'none'}.
 
-Map (x goes right, y goes down; north is up; one character per tile): # rock, . floor, o obstacle (cover: blocks shots), G gas canister (explodes when shot or hit by a grenade, hurting everyone near), D closed door, S switch, B bomb site, X way out, C captain, 1 2 3 teammates, e enemy.
+Map (x goes right, y goes down; north is up; one character per tile): # rock, . floor, o obstacle (cover: blocks shots), G gas canister (explodes when shot or hit by a grenade, hurting everyone near), H bug nest (waves of bugs come out of it while it stands; shoot it down to stop them), D closed door, S switch, B bomb site, X way out, C captain, 1 2 3 teammates, e enemy.
 ${mapText(s)}
 
 The captain says: "${words.replace(/"/g, "'")}"
@@ -105,10 +106,11 @@ Orders you can give each teammate:
 - "wait": stay exactly where it is now.
 - "work" with "spot": go and do that mission spot (hold a switch, plant the bomb, or go to the way out).
 - "free": do the mission by its own judgement.
+- "attack" with "x","y": shoot at the thing at that spot (a bug nest, a gas canister, an obstacle) until it breaks (it walks into range first), then go on with its current order. Bugs are fought by themselves; use this for things that do not move.
 - "throw" with "x","y": throw a grenade at that spot now (it walks closer first if the spot is out of reach), then go on with its current order. Can be given together with another order to the same teammate as a separate entry.
 
 Reply with ONLY one JSON object:
-{"orders": [{"to": ["<name>", ...] or "all", "do": "follow" | "hold" | "wait" | "work" | "free" | "throw", "x": <number>, "y": <number>, "spot": <spot number>, "reply": "<what that teammate answers, a few words of spoken Traditional Chinese, e.g. 收到，去左邊開關>"}]}
+{"orders": [{"to": ["<name>", ...] or "all", "do": "follow" | "hold" | "wait" | "work" | "free" | "throw" | "attack", "x": <number>, "y": <number>, "spot": <spot number>, "reply": "<what that teammate answers, a few words of spoken Traditional Chinese, e.g. 收到，去左邊開關>"}]}
 Teammates not mentioned keep their orders. If the words are not an order, give an empty "orders" list and put a short Traditional Chinese answer (at most about 20 characters) in "say". If you are unsure who or where, pick the most likely reading and say it in the reply. Replies are spoken out loud in a speech bubble: keep each one short.`;
 }
 
@@ -134,8 +136,8 @@ export function parseTalk(text: string, s: TalkSituation): { replies: SquadReply
     if (!to.length) continue;
     const reply = typeof raw.reply === 'string' ? raw.reply.slice(0, 40) : '收到';
     for (const seat of to) {
-      if (raw.do === 'throw') {
-        if (typeof raw.x === 'number' && typeof raw.y === 'number') replies.push({ seat, action: { kind: 'throw', x: Math.max(0, Math.min(W - 0.5, raw.x)), y: Math.max(0, Math.min(H - 0.5, raw.y)) }, reply });
+      if (raw.do === 'throw' || raw.do === 'attack') {
+        if (typeof raw.x === 'number' && typeof raw.y === 'number') replies.push({ seat, action: { kind: raw.do, x: Math.max(0, Math.min(W - 0.5, raw.x)), y: Math.max(0, Math.min(H - 0.5, raw.y)) }, reply });
         continue;
       }
       let order: SquadOrder | null = null;
