@@ -10,6 +10,9 @@ import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox
 import { createMission, step, type ObsObjective } from '../sim/index';
 import { HIVE_LEVEL, SQUAD_CONTENT } from '../content/squad';
 import { LocalAgents } from '../bots/local';
+import { GameSounds } from '../audio/game-sounds';
+import { unlockAudio } from '../audio/synth';
+import { isMuted, setMuted } from '../audio/store';
 import type { Effect, SkillDef } from '../content/types';
 import { Renderer } from './render';
 import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
@@ -97,6 +100,7 @@ export class HeroLab {
   private bubbles: { id: number; text: string; until: number }[] = [];
   private spoke = new Map<string, number>();
   private endShown = false;
+  private sounds = new GameSounds();
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
   private mouse = { x: 0, y: 0, in: false };
@@ -146,6 +150,7 @@ export class HeroLab {
         <button class="lab-only" data-hl="level" title="測試用：直接升一級，看天賦">英雄升一級</button>
         <button class="sq-only" data-hl="restart">重新開始</button>
         <span class="grow"></span>
+        <button data-hl="mute" title="遊戲音效（在「更多 → 音效編輯器」可以改）">聲音：開</button>
         <button data-hl="help" title="快捷鍵 H">操作說明</button>
         <button data-hl="close">返回</button>
       </div>
@@ -365,6 +370,8 @@ export class HeroLab {
     this.prev = this.obs;
     this.obs = observe(this.state, 0);
     if (this.scene === 'squad') this.squadNews(now);
+    const me = this.hero();
+    this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
     this.h3d.events(this.obs.events, this.obs, now);
     for (const e of this.obs.events) if (e.fx === 'area' && e.shape === 'circle') this.shake = Math.max(this.shake, 9);
@@ -445,6 +452,9 @@ export class HeroLab {
       e.preventDefault();
       this.cam.zoom = Math.max(18, Math.min(64, this.cam.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
     }, { passive: false });
+    // Sound may only start after the player touches or presses something.
+    this.root.addEventListener('pointerdown', () => unlockAudio(), true);
+    window.addEventListener('keydown', () => { if (this.isOpen) unlockAudio(); });
     cv.addEventListener('pointerdown', (e) => {
       const r = cv.getBoundingClientRect();
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
@@ -1346,6 +1356,8 @@ export class HeroLab {
   }
 
   private renderTop(): void {
+    const mute = this.root.querySelector('[data-hl="mute"]');
+    if (mute) mute.textContent = isMuted() ? '聲音：關' : '聲音：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
       const [k, v] = (b.dataset.hl ?? '').split(':');
       b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el));
@@ -1415,6 +1427,7 @@ export class HeroLab {
     switch (k) {
       case 'close': this.close(); return;
       case 'restart': this.newField(); this.renderTop(); return;
+      case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
       case 'mode': {
         const was = this.mode;

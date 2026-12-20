@@ -326,6 +326,15 @@ class App {
       <button data-action="mmCharEditor">角色編輯器</button> <button data-action="artEnd" title="回到原本的圖形和視角">結束測試</button>`;
   }
 
+  private soundEditor: import('./sound-editor').SoundEditor | null = null;
+  async openSoundEditor(): Promise<void> {
+    if (!this.soundEditor) {
+      const { SoundEditor } = await import('./sound-editor');
+      this.soundEditor = new SoundEditor(() => undefined, (msg) => this.toast(msg));
+    }
+    this.soundEditor.open();
+  }
+
   async openCharEditor(): Promise<void> {
     if (!this.charEditor) {
       const { CharEditor } = await import('./char-editor');
@@ -2569,6 +2578,9 @@ class App {
         return;
       case 'mmCharEditor':
         void this.openCharEditor();
+        return;
+      case 'mmSoundEditor':
+        void this.openSoundEditor();
         return;
       case 'mmHeroLab':
         void this.openHeroLab();

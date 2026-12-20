@@ -197,6 +197,7 @@ export function moreHtml(): string {
       <button data-action="mmHeroLab">英雄測試區<small>操作一個英雄：技能、障礙物、暈眩緩速</small></button>
       <button data-action="mmArtTest">美術測試區<small>用模型做的單位與建築，可以換風格和視角</small></button>
       <button data-action="mmCharEditor">角色編輯器<small>改模型外觀，或請 Claude 做</small></button>
+      <button data-action="mmSoundEditor">音效編輯器<small>試聽和改遊戲裡的聲音，或描述給 Claude 做</small></button>
     </div>
     <h4>進階功能</h4>
     <p class="dim">下面這些需要另外安裝程式或準備連線資料，適合熟悉電腦設定的玩家。</p>
