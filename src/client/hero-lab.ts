@@ -102,7 +102,7 @@ export class HeroLab {
   private endShown = false;
   private sounds = new GameSounds();
   /** The frame meter (key P): time spent per part, for telling where a stutter comes from. */
-  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: 0, lastFrame: 0 };
+  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: 0, lastFrame: 0, hitches: 0, cur: { sim: 0, draw: 0, gl: 0 }, worstParts: { sim: 0, draw: 0, gl: 0 } };
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
   private mouse = { x: 0, y: 0, in: false };
@@ -124,6 +124,8 @@ export class HeroLab {
   private coneAng: number | null = null;
   /** Two sticks: the right thumb's aim stick, and how far a throw goes (tiles). */
   private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
+  /** Two sticks on a computer: the right button is held to throw a grenade where the mouse is. */
+  private lobbing: number | null = null;
   private aimDist = 0;
   private aiming = false;
   /** What is left of a quick turn (radians), swung round over a few frames. */
@@ -298,9 +300,16 @@ export class HeroLab {
     const dt = Math.min(250, t - this.last);
     this.last = t;
     const pf = this.perf;
-    if (pf.lastFrame) pf.worst = Math.max(pf.worst, t - pf.lastFrame);
+    // The gap since the last frame, and what the last frame itself spent (ours); the rest of a
+    // long gap was the browser (clearing memory, drawing, other tabs).
+    if (pf.lastFrame) {
+      const gap = t - pf.lastFrame;
+      if (gap > 25) pf.hitches++;
+      if (gap > pf.worst) { pf.worst = gap; pf.worstParts = { ...pf.cur }; }
+    }
     pf.lastFrame = t;
     pf.frames++;
+    const gl0 = pf.gl;
     this.updateSteer();
     const s0 = performance.now();
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
@@ -317,7 +326,8 @@ export class HeroLab {
       }
       if (this.acc >= TICK_MS) this.acc = 0;
     }
-    pf.sim += performance.now() - s0;
+    const simT = performance.now() - s0;
+    pf.sim += simT;
     const alpha = this.paused || waiting ? 1 : this.acc / TICK_MS;
     // Camera follows the hero (a little ahead toward the aim in direct control).
     const h = this.hero();
@@ -375,6 +385,8 @@ export class HeroLab {
     if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
     pf.draw += performance.now() - d0;
+    const drawT = performance.now() - d0;
+    pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0 };
     if (t - pf.since >= 1000) this.showPerf(t);
   }
 
@@ -495,6 +507,7 @@ export class HeroLab {
           if (e.clientX - r.left < r.width * 0.5 && !this.stick) this.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
           else if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
         } else if (e.button === 0) { this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
+        else if (e.button === 2) this.lobbing = e.pointerId; // the right button: a grenade, thrown on letting go
         return;
       }
       if (this.mode === 'follow') {
@@ -607,6 +620,7 @@ export class HeroLab {
     });
     const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
     window.addEventListener('pointerup', (e) => {
+      if (this.lobbing === e.pointerId) { this.lobbing = null; this.lobAtMouse(); }
       if (this.aimStick?.id === e.pointerId) this.releaseAim();
       if (this.firing?.id === e.pointerId) {
         // A thrown weapon goes when the trigger is let go: press, turn (even right round), let go.
@@ -854,6 +868,31 @@ export class HeroLab {
     return !!sk && this.obs.content.skills[sk.id]?.target === 'point';
   }
 
+  /** The thrown weapon (a grenade), whatever is in hand: its slot. */
+  private throwSlot(): number | undefined {
+    const H = this.obs.hero;
+    return this.weapons().find((s) => this.obs.content.skills[H?.skills[s]?.id ?? '']?.target === 'point');
+  }
+
+  /** Right button let go: a grenade to where the mouse is (as far as it reaches), if it is ready. */
+  private lobAtMouse(): void {
+    const slot = this.throwSlot();
+    const sk = slot !== undefined ? this.obs.hero?.skills[slot] : undefined;
+    if (slot === undefined || !sk || !this.mouse.in) return;
+    if (sk.readyIn > 0) { this.toast(`手榴彈還要 ${Math.ceil(sk.readyIn / TICK_RATE)} 秒`); return; }
+    const w = this.lobPoint(sk.range);
+    if (w) this.queue.push({ type: 'useSkill', slot, x: w.x, y: w.y });
+  }
+
+  /** Where a right-button grenade lands: at the mouse, pulled in to the throw's reach. */
+  private lobPoint(range: number): { x: number; y: number } | null {
+    const h = this.hero();
+    if (!h) return null;
+    const w = this.cam.toWorld(this.mouse.x, this.mouse.y);
+    const dx = w.x - h.x, dy = w.y - h.y, d = Math.sqrt(dx * dx + dy * dy);
+    return d <= range || d === 0 ? w : { x: h.x + (dx / d) * range, y: h.y + (dy / d) * range };
+  }
+
   /** Let go of the aim stick: a throw goes now; a quick tap fires once straight ahead. */
   private releaseAim(): void {
     const a = this.aimStick;
@@ -948,10 +987,13 @@ export class HeroLab {
     if (pf.on && pf.frames) {
       const secs = Math.max(0.001, (t - pf.since) / 1000);
       const per = (v: number) => (v / pf.frames).toFixed(1);
-      el.textContent = `每秒 ${Math.round(pf.frames / secs)} 張｜遊戲 ${per(pf.sim)} ms｜畫面 ${per(pf.draw - pf.gl)} ms｜3D ${per(pf.gl)} ms｜最慢一張 ${Math.round(pf.worst)} ms`;
+      const w = pf.worstParts;
+      const ours = w.sim + w.draw + w.gl;
+      el.innerHTML = `每秒 ${Math.round(pf.frames / secs)} 張｜每張平均：遊戲 ${per(pf.sim)}・畫面 ${per(pf.draw - pf.gl)}・3D ${per(pf.gl)} ms<br>`
+        + `卡頓（超過 25 ms）${pf.hitches} 次｜最慢一張 ${Math.round(pf.worst)} ms：遊戲 ${w.sim.toFixed(1)}・畫面 ${w.draw.toFixed(1)}・3D ${w.gl.toFixed(1)}・瀏覽器 ${Math.max(0, pf.worst - ours).toFixed(0)}`;
       this.root.dataset.fps = String(Math.round(pf.frames / secs));
     }
-    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: t });
+    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: t, hitches: 0 });
   }
 
   // ---------- squad mission ----------
@@ -1041,7 +1083,7 @@ export class HeroLab {
           ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
           : m.phase === 'won' ? '任務成功' : '任務失敗';
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
-    const hunt = m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
+    const hunt = m.phase !== 'won' && m.phase !== 'lost' && m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
     const html = `<b>任務</b> ${line}${back}${hunt}`;
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
@@ -1174,6 +1216,23 @@ export class HeroLab {
       const p = this.prev?.units.find((v) => v.id === u.id);
       return p ? { x: p.x + (u.x - p.x) * alpha, y: p.y + (u.y - p.y) * alpha } : { x: u.x, y: u.y };
     };
+    // Right button held (two sticks, computer): where the grenade will land.
+    if (this.lobbing !== null && h) {
+      const slot = this.throwSlot();
+      const sk = slot !== undefined ? this.obs.hero?.skills[slot] : undefined;
+      const def = sk ? this.obs.content.skills[sk.id] : undefined;
+      const at = sk ? this.lobPoint(sk.range) : null;
+      if (sk && def && at) {
+        const pv = previewOf(def, this.skillParams(slot!));
+        this.ground((g) => {
+          shapePath(g, this.cam, 'circle', at.x, at.y, 1, 0, pv.radius);
+          g.fillStyle = sk.readyIn > 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,120,80,0.16)';
+          g.strokeStyle = sk.readyIn > 0 ? 'rgba(255,255,255,0.25)' : 'rgba(255,200,150,0.7)';
+          g.lineWidth = 2;
+          g.fill(); g.stroke();
+        });
+      }
+    }
     // Follow view: a sight line ahead to the weapon's reach, and where a throw would land.
     if (MANUAL(this.mode) && h && (this.mode === 'follow' || this.aiming)) {
       const slot = this.weapons()[this.weapon];
@@ -1410,7 +1469,7 @@ export class HeroLab {
     if (!this.helpOpen) return;
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
-        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器')
+        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>右鍵</b>放開丟手榴彈')
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
       <p>你和 3 名 AI 隊友要闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
@@ -1436,7 +1495,7 @@ export class HeroLab {
       : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li>';
     const twin = this.touch
       ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li>'
-      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火（手榴彈放開左鍵才丟，丟到滑鼠的位置），<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li>';
+      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li>';
     if (this.mode === 'twin') {
       el.innerHTML = `<h3>雙搖桿（測試中）</h3>
       <p>畫面不轉、北方永遠朝上。英雄只看得到瞄準方向的扇形和身邊一小圈，岩石會擋住視線；沒在瞄準時看向走路的方向。</p>

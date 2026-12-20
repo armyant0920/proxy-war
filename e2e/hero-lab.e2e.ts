@@ -247,6 +247,12 @@ describe('英雄測試區', () => {
     await page.mouse.down();
     await cooling(page, 1);
     await page.mouse.up();
+    // The right button: a grenade where the mouse is, let go to throw; the shotgun stays in hand.
+    await page.mouse.move(420, 520);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await cooling(page, 2);
+    expect(await page.$eval('#hlHud .hl-skill.on', (e) => e.getAttribute('data-slot'))).toBe('1');
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
   }, 120_000);
 
