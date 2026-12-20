@@ -91,6 +91,12 @@
 { "t": "error", "reason": "NO_SEAT" | "BAD_MESSAGE" | "NOT_ALLOWED" | "NO_DETACHMENT" | "DETACHMENT_TAKEN" | "AGENT_LIMIT", "detail": "..." }
 ```
 
+壞訊息：伺服器不信任任何客戶端送來的內容，壞訊息只會得到拒絕，不會讓房間或伺服器停掉。
+- 不是 JSON、不是物件、沒有 `t`，或處理時出錯：回 `error`／`BAD_MESSAGE`（出錯時 `detail` 說明原因）。
+- `cmd` 的 `command` 不是帶字串 `type` 的物件（例如 `null`、缺少）：回 `result`，`reason: "BAD_ARGS"`，不扣指令預算。其他欄位型別錯誤照舊由模擬驗證並拒絕。
+- `hello` 的 `seat` 不是整數時當作沒指定。
+- 單則訊息上限 256 KB（`MAX_MESSAGE`）；超過時伺服器關閉這條連線（WebSocket 代碼 1009），其他人不受影響。
+
 ### 觀察（`obs.obs`）
 
 與 `src/sim/observe.ts` 的 `Observation` 相同，但：
