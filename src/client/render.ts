@@ -167,6 +167,13 @@ export class Renderer {
   bodies: ((u: ObsUnit) => boolean) | null = null;
   /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
   fogExplored = 120;
+  /**
+   * A unit that sees in a cone, drawn smoothly from where it stands this frame. The tile fog
+   * only changes 20 times a second, a tile at a time; while walking that edge jumps. With this
+   * set, the cone's outline comes from here (a little inside the tiles it really sees) and the
+   * tile fog shows only inside it (rocks still hide what is behind them). Purely visual.
+   */
+  sightCone: { x: number; y: number; fx: number; fy: number; angle: number; range: number; near: number } | null = null;
   /** Turns the whole field before drawing (the hero test area's follow view rotates it with the hero). */
   viewXform: ((ctx: CanvasRenderingContext2D) => void) | null = null;
   /** Drawn over the ground and units, under effects and marks (the live 3D bodies). */
@@ -460,6 +467,48 @@ export class Renderer {
     g.putImageData(img, 0, 0);
   }
 
+  /**
+   * The outline of what a cone-sighted unit sees (the cone plus the circle round it), drawn
+   * `INSET` tiles inside the tiles the game reveals so the tile fog never shows at its edge.
+   * In the fog's drawing space (world tiles × z from the map's corner at ox, oy).
+   */
+  private conePath(c: NonNullable<Renderer['sightCone']>, ox: number, oy: number, z: number): Path2D | null {
+    const INSET = 0.75;
+    const l = Math.hypot(c.fx, c.fy);
+    if (l < 1e-6) return null;
+    const th = Math.atan2(c.fy, c.fx);
+    const a = Math.min(Math.PI * 0.95, (c.angle / 2) * (Math.PI / 180));
+    const R = c.range - INSET, n = c.near - INSET;
+    if (R <= 0.5 || Math.sin(a) < 0.05) return null;
+    const s = INSET / Math.sin(a); // the cone's tip, moved forward so its sides sit INSET inside
+    const cx = ox + c.x * z, cy = oy + c.y * z;
+    const P = (r: number, ang: number) => [cx + Math.cos(ang) * r * z, cy + Math.sin(ang) * r * z] as const;
+    // Where a side (from the moved tip, at angle th ± a) reaches distance r from the unit.
+    const along = (side: number, r: number) => {
+      const t = -s * Math.cos(a) + Math.sqrt(Math.max(0, s * s * Math.cos(a) * Math.cos(a) - s * s + r * r));
+      const ang = th + side * a;
+      const px = s * Math.cos(th) + t * Math.cos(ang), py = s * Math.sin(th) + t * Math.sin(ang);
+      return { x: cx + px * z, y: cy + py * z, ang: Math.atan2(py, px) };
+    };
+    const p = new Path2D();
+    const e1 = along(-1, R), e2 = along(1, R);
+    if (n > INSET + 0.05) {
+      const q1 = along(-1, n), q2 = along(1, n);
+      p.moveTo(q1.x, q1.y);
+      p.lineTo(e1.x, e1.y);
+      p.arc(cx, cy, R * z, e1.ang, e2.ang, false);
+      p.lineTo(q2.x, q2.y);
+      p.arc(cx, cy, n * z, q2.ang, q1.ang, false);
+    } else {
+      const [tx, ty] = P(s, th);
+      p.moveTo(tx, ty);
+      p.lineTo(e1.x, e1.y);
+      p.arc(cx, cy, R * z, e1.ang, e2.ang, false);
+    }
+    p.closePath();
+    return p;
+  }
+
   render(r: RenderInput): void {
     const t0 = performance.now();
     const { ctx, camera: cam } = this;
@@ -574,7 +623,22 @@ export class Renderer {
 
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+    const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z) : null;
+    if (!cone) ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+    else {
+      ctx.save();
+      ctx.clip(cone);
+      ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+      ctx.restore();
+      const out = new Path2D();
+      out.rect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+      out.addPath(cone);
+      ctx.save();
+      ctx.clip(out, 'evenodd');
+      ctx.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${this.fogExplored / 255})`;
+      ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+      ctx.restore();
+    }
 
     // Build ghost (over fog so it is always readable).
     if (r.ghost) {
