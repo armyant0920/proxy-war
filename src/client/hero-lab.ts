@@ -126,6 +126,8 @@ export class HeroLab {
   private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
   /** Two sticks on a computer: the right button is held to throw a grenade where the mouse is. */
   private lobbing: number | null = null;
+  /** The 3D bodies switched off from the frame meter (to find what makes a frame slow). */
+  private glOff = false;
   private aimDist = 0;
   private aiming = false;
   /** What is left of a quick turn (radians), swung round over a few frames. */
@@ -164,6 +166,7 @@ export class HeroLab {
         <div class="hl-talent" id="hlTalent" hidden></div>
         <div class="hl-mission" id="hlMission" hidden></div>
         <div class="hl-perf" id="hlPerf" hidden></div>
+        <div class="hl-perfoff" id="hlPerfOff" hidden><span>暫時關掉，看卡頓會不會消失：</span><button data-hl="perfoff:gl">3D 英雄</button><button data-hl="perfoff:fog">戰霧</button><button data-hl="perfoff:fx">特效</button></div>
         <button class="hl-act" id="hlAct" hidden></button>
         <div class="hl-end" id="hlEnd" hidden></div>
         <div class="hl-help" id="hlHelp"></div>
@@ -181,6 +184,7 @@ export class HeroLab {
     this.h3d.canvas.className = 'hl-3d';
     this.canvas.after(this.h3d.canvas);
     this.renderer.midLayer = (_ctx, r) => {
+      if (this.glOff) { this.h3d.canvas.hidden = true; return; }
       const t0 = performance.now();
       const pv = this.pivot;
       const c = this.h3d.render(r.obs, r.prev, r.alpha, this.cam, r.now, dpr(), this.mode === 'follow'
@@ -984,6 +988,7 @@ export class HeroLab {
     const pf = this.perf;
     const el = this.root.querySelector('#hlPerf') as HTMLElement;
     el.hidden = !pf.on;
+    (this.root.querySelector('#hlPerfOff') as HTMLElement).hidden = !pf.on;
     if (pf.on && pf.frames) {
       const secs = Math.max(0.001, (t - pf.since) / 1000);
       const per = (v: number) => (v / pf.frames).toFixed(1);
@@ -1459,7 +1464,7 @@ export class HeroLab {
     if (mute) mute.textContent = isMuted() ? '聲音：關' : '聲音：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
       const [k, v] = (b.dataset.hl ?? '').split(':');
-      b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el));
+      b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el) || (k === 'perfoff' && (v === 'gl' ? this.glOff : this.renderer.off[v as 'fog' | 'fx'])));
     });
   }
 
@@ -1529,6 +1534,13 @@ export class HeroLab {
       case 'restart': this.newField(); this.renderTop(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
+      case 'perfoff': {
+        if (v === 'gl') this.glOff = !this.glOff;
+        else if (v === 'fog' || v === 'fx') this.renderer.off[v] = !this.renderer.off[v];
+        b.classList.toggle('on', v === 'gl' ? this.glOff : this.renderer.off[v as 'fog' | 'fx']);
+        b.textContent = `${{ gl: '3D 英雄', fog: '戰霧', fx: '特效' }[v as 'gl']}${b.classList.contains('on') ? '：已關' : ''}`;
+        return;
+      }
       case 'mode': {
         const was = this.mode;
         this.mode = v as Mode;

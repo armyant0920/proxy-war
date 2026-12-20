@@ -516,6 +516,9 @@ export class Renderer {
     return p;
   }
 
+  /** Layers switched off from the hero test area's frame meter, to find what makes a frame slow. */
+  off = { fog: false, fx: false };
+
   render(r: RenderInput): void {
     const t0 = performance.now();
     const { ctx, camera: cam } = this;
@@ -554,7 +557,7 @@ export class Renderer {
     }
 
     this.drawPoints(r, now);
-    this.fx.drawGround(ctx, cam, obs, now);
+    if (!this.off.fx) this.fx.drawGround(ctx, cam, obs, now);
 
     if (r.ghost) {
       ctx.save();
@@ -625,9 +628,12 @@ export class Renderer {
       this.midLayer(ctx, r);
       ctx.restore();
     }
-    this.drawEffects(r, now);
-    this.fx.drawOver(ctx, cam, obs, r.prev, r.alpha, now);
+    if (!this.off.fx) {
+      this.drawEffects(r, now);
+      this.fx.drawOver(ctx, cam, obs, r.prev, r.alpha, now);
+    }
 
+    if (!this.off.fog) {
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
     const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z, 0.75) : null;
@@ -651,6 +657,7 @@ export class Renderer {
         ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
         ctx.restore();
       }
+    }
     }
 
     // Build ghost (over fog so it is always readable).
