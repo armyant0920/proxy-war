@@ -25,6 +25,8 @@ export interface SquadCommandHost {
   aim(): { x: number; y: number } | null;
   /** A teammate says something (speech bubble). */
   say(seat: number, text: string): void;
+  /** For the match record: what the captain said, how it was read (or why it could not be). */
+  heard(words: string, orders: string[], error?: string): void;
   /** The first real order starts the mission's clock. */
   startMission(): void;
   toast(msg: string): void;
@@ -151,7 +153,8 @@ export class SquadCommand {
       const r = await sample(talkPrompt(words, situation), { signal: ctl.signal, modelTier: 'quick', cache: false });
       if (ctl.signal.aborted) return;
       const got = parseTalk(r.text, { ...situation, obs: this.host.obs() });
-      if ('error' in got) { this.setStatus(got.error); return; }
+      if ('error' in got) { this.setStatus(got.error); this.host.heard(words, [], `${got.error}：${r.text.slice(0, 300)}`); return; }
+      this.host.heard(words, got.replies.map((x) => `${SQUAD_NAMES.find((n) => n.seat === x.seat)?.name ?? x.seat}: ${x.order ? JSON.stringify(x.order) : ''}${x.action ? ` ${JSON.stringify(x.action)}` : ''}「${x.reply}」`).concat(got.say ? [`say「${got.say}」`] : []));
       this.apply(got.replies);
       if (got.say) this.host.say(got.replies[0]?.seat ?? 1, got.say);
       const secs = ((performance.now() - this.since) / 1000).toFixed(1);

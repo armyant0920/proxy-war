@@ -426,6 +426,15 @@ describe('英雄測試區', () => {
     expect(await roster()).toContain('烏鴉：跟著隊長');
     // The typed order was a real one: the mission's clock runs.
     expect(await roster()).not.toContain('等你下令');
+    // 匯出這一局: a file with every command and what the captain said, to look into together.
+    await page.click('#herolab [data-hl=export]');
+    await page.waitForFunction(() => ((window as unknown as { __saved: unknown[] }).__saved ?? []).length > 0);
+    const file = await page.evaluate(() => (window as unknown as { __saved: { filename: string; data: string }[] }).__saved.at(-1)!);
+    expect(file.filename).toMatch(/^proxy-war 小隊闖關 \d+ \d+m\d\ds\.json$/);
+    const rec = JSON.parse(file.data) as { mission?: { humans: number[] }; talk?: { words: string }[]; commands: unknown[] };
+    expect(rec.mission?.humans).toEqual([0]);
+    expect(rec.talk?.map((t) => t.words)).toContain('獵鷹去開關');
+    expect(rec.commands.length).toBeGreaterThan(0);
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
     expect(errors).toEqual([]);
   }, 120_000);

@@ -4,14 +4,33 @@
  */
 import { readFileSync } from 'node:fs';
 import { BUILD, parseReplay, replayCompatible, runReplay } from '../src/bots/replay';
+import { timeline } from '../src/bots/replay-report';
 import { hashState, TICK_RATE, unitDef } from '../src/sim/index';
 
-const [file, tickArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const flag = (name: string) => {
+  const i = args.indexOf(`--${name}`);
+  if (i < 0) return undefined;
+  const v = args[i + 1];
+  args.splice(i, v !== undefined && !v.startsWith('--') ? 2 : 1);
+  return v !== undefined && !v.startsWith('--') ? v : '';
+};
+const tl = flag('timeline'), from = flag('from'), to = flag('until');
+const [file, tickArg] = args;
 if (!file) {
-  console.error('usage: npm run replay -- <replay.json> [tick]');
+  console.error('usage: npm run replay -- <replay.json> [tick] [--timeline [seconds]] [--from s] [--until s]');
   process.exit(1);
 }
 const r = parseReplay(readFileSync(file, 'utf8'));
+// A squad mission (or --timeline): what happened, step by step.
+if (tl !== undefined || r.mission) {
+  if (!replayCompatible(r)) console.log(`warning: recorded with build ${r.build}, this is ${BUILD}; rules differ, the result will not match`);
+  console.log(`seed ${r.seed}  build ${r.build}  ${r.mission ? `小隊闖關「${r.mission.level.name}」` : '對戰'}  到 tick ${r.tick}  指令 ${r.commands.length}  下令 ${r.talk?.length ?? 0} 次`);
+  console.log(timeline(r, { every: tl ? Number(tl) : undefined, from: from ? Number(from) : undefined, until: to ? Number(to) : undefined }));
+  const end = runReplay(r);
+  console.log(hashState(end) === r.hash ? `hash ✓ 重建結果和錄下的一致` : `hash ✗ 重建結果和錄下的不一致（版本或規則不同？）`);
+  process.exit(0);
+}
 const until = tickArg ? Number(tickArg) : r.tick;
 const s = runReplay(r, until);
 const hash = hashState(s);
