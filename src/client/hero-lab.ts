@@ -24,6 +24,8 @@ const MANUAL = (m: Mode) => m === 'follow' || m === 'twin';
 /** Two sticks: how far (px) the aim stick must be pushed before it fires, and a full push (px) for the longest throw. */
 const AIM_DEAD = 16;
 const AIM_FULL = 95;
+/** How quickly the drawn sight cone catches up with a turn (ms; about 2/3 of the way in this time). */
+const CONE_EASE_MS = 90;
 /** Follow view: turning speed with keys (radians a second), and with a dragged finger or mouse (radians a pixel). */
 const TURN_KEYS = 3.2;
 const TURN_DRAG = 0.0085;
@@ -102,6 +104,8 @@ export class HeroLab {
   private weapon = 0;
   private firing: { id: number; t0?: number; moved?: boolean } | null = null;
   private turnDrag: { id: number; x: number; y0: number; turned: boolean } | null = null;
+  /** The angle the sight cone is drawn at (eased toward where the hero faces). */
+  private coneAng: number | null = null;
   /** Two sticks: the right thumb's aim stick, and how far a throw goes (tiles). */
   private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
   private aimDist = 0;
@@ -291,8 +295,15 @@ export class HeroLab {
     if (MANUAL(this.mode) && h && cone) {
       const p = this.prev?.units.find((u) => u.id === h.id);
       const lp = (a: number, b: number) => (p ? a + (b - a) * alpha : b);
-      this.renderer.sightCone = { x: lp(p?.x ?? h.x, h.x), y: lp(p?.y ?? h.y, h.y), fx: lp(p?.fx ?? h.fx, h.fx), fy: lp(p?.fy ?? h.fy, h.fy), ...cone };
-    } else this.renderer.sightCone = null;
+      // Turn the drawn cone along the short way round and ease it, so a quick turn (or a
+      // wobbling thumb) sweeps instead of snapping. It only ever lags behind what the hero sees.
+      const wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v));
+      const a1 = Math.atan2(h.fy, h.fx);
+      const a0 = p ? Math.atan2(p.fy, p.fx) : a1;
+      const target = a0 + wrap(a1 - a0) * (p ? alpha : 1);
+      this.coneAng = this.coneAng === null ? target : this.coneAng + wrap(target - this.coneAng) * (1 - Math.exp(-dt / CONE_EASE_MS));
+      this.renderer.sightCone = { x: lp(p?.x ?? h.x, h.x), y: lp(p?.y ?? h.y, h.y), fx: Math.cos(this.coneAng), fy: Math.sin(this.coneAng), ...cone };
+    } else { this.renderer.sightCone = null; this.coneAng = null; }
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     this.shake *= 0.86;

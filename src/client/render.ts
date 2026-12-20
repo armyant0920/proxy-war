@@ -472,8 +472,7 @@ export class Renderer {
    * `INSET` tiles inside the tiles the game reveals so the tile fog never shows at its edge.
    * In the fog's drawing space (world tiles × z from the map's corner at ox, oy).
    */
-  private conePath(c: NonNullable<Renderer['sightCone']>, ox: number, oy: number, z: number): Path2D | null {
-    const INSET = 0.75;
+  private conePath(c: NonNullable<Renderer['sightCone']>, ox: number, oy: number, z: number, INSET: number): Path2D | null {
     const l = Math.hypot(c.fx, c.fy);
     if (l < 1e-6) return null;
     const th = Math.atan2(c.fy, c.fx);
@@ -623,21 +622,27 @@ export class Renderer {
 
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
-    const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z) : null;
+    const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z, 0.75) : null;
     if (!cone) ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
     else {
       ctx.save();
       ctx.clip(cone);
       ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
       ctx.restore();
-      const out = new Path2D();
-      out.rect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-      out.addPath(cone);
-      ctx.save();
-      ctx.clip(out, 'evenodd');
-      ctx.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${this.fogExplored / 255})`;
-      ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-      ctx.restore();
+      // A soft edge: three layers of dark, each a little further out, add up to the fog's darkness.
+      const a = 1 - Math.cbrt(1 - this.fogExplored / 255);
+      ctx.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${a})`;
+      for (const inset of [0.75, 0.5, 0.25]) {
+        const edge = inset === 0.75 ? cone : this.conePath(this.sightCone!, o.x, o.y / k, z, inset);
+        if (!edge) continue;
+        const out = new Path2D();
+        out.rect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+        out.addPath(edge);
+        ctx.save();
+        ctx.clip(out, 'evenodd');
+        ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+        ctx.restore();
+      }
     }
 
     // Build ghost (over fog so it is always readable).
