@@ -72,7 +72,8 @@ const FAKE_CLAUDE = `(cfg) => {
       const names = ['獵鷹', '山貓', '烏鴉'].filter((n) => w.includes(n));
       const to = names.length ? names : 'all';
       const sw = /#(\\d+) switch/.exec(_input);
-      const order = w.includes('開關') && sw ? { do: 'work', spot: Number(sw[1]) } : w.includes('跟') ? { do: 'follow' } : w.includes('自由') ? { do: 'free' } : { do: 'wait' };
+      const at = /pointing at \\(([\\d.]+), ([\\d.]+)\\)/.exec(_input);
+      const order = w.includes('手榴彈') && at ? { do: 'throw', x: Number(at[1]), y: Number(at[2]) } : w.includes('開關') && sw ? { do: 'work', spot: Number(sw[1]) } : w.includes('跟') ? { do: 'follow' } : w.includes('自由') ? { do: 'free' } : { do: 'wait' };
       return { text: JSON.stringify({ orders: [{ to, ...order, reply: '收到！' }] }), truncated: false };
     }
     const tool = (n) => (o.tools || []).find((t) => t.name === n);

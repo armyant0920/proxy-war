@@ -73,6 +73,21 @@ describe('squad orders (M7 stage 6)', () => {
     expect(cmds).toEqual([{ type: 'guard', unitIds: [hero(s, 1).id], x: bomb.x, y: bomb.y }]);
   });
 
+  it('throw a grenade: walks into reach, throws once, then back to its post', () => {
+    const { s, bots, run } = game();
+    const h = hero(s, 1);
+    const post = { x: h.x, y: h.y };
+    const at = { x: h.x + 14, y: h.y };
+    bots[0]!.action = { kind: 'throw', ...at };
+    const used = () => s.players[1]!.hero!.readyAt[2]! > s.tick;
+    let thrown = -1;
+    for (let i = 0; i < 200 && thrown < 0; i++) { run(1); if (used()) thrown = s.tick; }
+    expect(thrown).toBeGreaterThan(0);
+    expect(bots[0]!.action).toBeNull();
+    run(200);
+    expect(dist(hero(s, 1), post)).toBeLessThan(1.5);
+  });
+
   it('left to its own judgement, a teammate starts the mission and goes to work', () => {
     const { s, bots, run } = game();
     bots[0]!.order = { kind: 'free' };

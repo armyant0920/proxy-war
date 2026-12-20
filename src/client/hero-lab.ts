@@ -225,6 +225,7 @@ export class HeroLab {
       obs: () => this.obs,
       order: (seat) => this.squadBot(seat)?.order,
       setOrder: (seat, order) => { const b = this.squadBot(seat); if (b) b.order = order; },
+      setAction: (seat, action) => { const b = this.squadBot(seat); if (b) b.action = { ...action }; },
       aim: () => this.talkAim(),
       say: (seat, text) => this.mateSays(seat, text),
       startMission: () => this.queue.push({ type: 'startMission' }),
@@ -1175,9 +1176,10 @@ export class HeroLab {
       return sws.length > 1 ? `${o.x < Math.max(...sws.map((x) => x.x)) ? '左邊' : '右邊'}的開關` : '開關';
     };
     const roster = rosterHtml((seat) => {
-      const o = this.squadBot(seat)?.order;
+      const b = this.squadBot(seat);
+      const o = b?.order;
       const ret = m.returning.find((r) => r.player === seat);
-      return (o ? orderText(this.obs, o, spot) : '—') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
+      return (o ? orderText(this.obs, o, spot) : '—') + (b?.action ? '・丟手榴彈' : '') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
     }, (seat) => SQUAD_COLORS[seat]!);
     const html = `<b>任務</b> ${line}${back}${hunt}${wait}<div class="roster">${roster}</div>`;
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
@@ -1282,14 +1284,23 @@ export class HeroLab {
       const x = pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = pu ? pu.y + (u.y - pu.y) * alpha : u.y;
       const p = this.toScreen(x, y);
       const top = p.y - this.h3d.heightOf(u) * z * cosE - z * 0.35 - 30;
-      const w = ctx.measureText(b.text).width + 16;
+      // Long answers wrap (at most ~13 characters a line) instead of running across the screen.
+      const lines: string[] = [];
+      let cur = '';
+      for (const ch of b.text) {
+        if (cur && ctx.measureText(cur + ch).width > 190) { lines.push(cur); cur = ''; }
+        cur += ch;
+      }
+      if (cur) lines.push(cur);
+      const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
+      const lh = 17, hgt = 8 + lines.length * lh;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.beginPath();
-      ctx.roundRect(p.x - w / 2, top - 16, w, 24, 8);
+      ctx.roundRect(p.x - w / 2, top + 8 - hgt, w, hgt, 8);
       ctx.fill();
       ctx.beginPath(); ctx.moveTo(p.x - 5, top + 8); ctx.lineTo(p.x + 5, top + 8); ctx.lineTo(p.x, top + 14); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#1d2230';
-      ctx.fillText(b.text, p.x, top + 1);
+      lines.forEach((l, i) => ctx.fillText(l, p.x, top + 8 - hgt + 4 + lh * (i + 1) - 4));
     }
     ctx.restore();
   }
