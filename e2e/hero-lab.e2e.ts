@@ -210,6 +210,9 @@ describe('英雄測試區', () => {
     const cdp = await phone.context().newCDPSession(phone);
     const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
     // Left thumb walks, right thumb pushes the aim stick backwards (down): fires at once, no turning needed.
+    // (The shotgun: the rifle's countdown is too short to catch reliably.)
+    await phone.tap('#hlHud [data-weapon="1"]');
+    await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="1"].on'));
     await touch('touchStart', [{ x: 150, y: 250, id: 1 }]);
     await touch('touchMove', [{ x: 150, y: 200, id: 1 }]);
     await touch('touchStart', [{ x: 150, y: 200, id: 1 }, { x: 560, y: 200, id: 2 }]);
@@ -217,7 +220,7 @@ describe('英雄測試區', () => {
       await touch('touchMove', [{ x: 150, y: 200, id: 1 }, { x: 560, y: 200 + i * 12, id: 2 }]);
       await phone.waitForTimeout(40);
     }
-    await cooling(phone, 0);
+    await cooling(phone, 1);
     await touch('touchEnd', []);
     // Grenade: push and let go.
     await phone.tap('#hlHud [data-weapon="2"]');

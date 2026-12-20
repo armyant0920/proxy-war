@@ -35,12 +35,12 @@ describe('layout', () => {
       await p2.waitForTimeout(300);
       const n = await p2.locator('#commands button').count();
       expect(n).toBeGreaterThan(0);
-      for (let i = 0; i < n; i++) {
-        const b = p2.locator('#commands button').nth(i);
-        await b.scrollIntoViewIfNeeded();
-        const box = await b.boundingBox();
-        expect(box && box.y + box.height <= vp.height + 0.5).toBe(true);
-      }
+      // Measured in one go in the page: the buttons are redrawn as the game runs, so holding on to one can go stale.
+      const below = await p2.evaluate((h) => [...document.querySelectorAll('#commands button')].filter((b) => {
+        b.scrollIntoView({ block: 'nearest' });
+        return b.getBoundingClientRect().bottom > h + 0.5;
+      }).length, vp.height);
+      expect(below).toBe(0);
       expect(await onScreen(p2, '#topbar [data-action=gameMenu]')).toBe(true);
       // When the buttons do not all fit, a clear badge says there are more below.
       const overflow = await p2.evaluate(() => { const c = document.querySelector('#commands')!; return c.scrollHeight - c.clientHeight; });
