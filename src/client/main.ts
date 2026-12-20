@@ -354,14 +354,14 @@ class App {
   }
 
   /** 更多 → 測試中 → 英雄測試區. */
-  async openHeroLab(): Promise<void> {
+  async openHeroLab(scene: 'lab' | 'squad' = 'lab'): Promise<void> {
     if (!this.heroLab) {
       const { HeroLab } = await import('./hero-lab');
       this.heroLab = new HeroLab(() => { this.paused = this.pausedBeforeEditor; }, (msg) => this.toast(msg));
     }
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
-    this.heroLab.open();
+    this.heroLab.open(scene);
   }
 
   openEditor(): void {
@@ -2572,6 +2572,9 @@ class App {
         return;
       case 'mmHeroLab':
         void this.openHeroLab();
+        return;
+      case 'mmSquad':
+        void this.openHeroLab('squad');
         return;
       case 'artStart':
         void this.startArtTest();

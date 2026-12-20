@@ -8,8 +8,16 @@ export const PLAYER_NAMES = ['藍軍', '紅軍', '黃軍', '綠軍'];
 export const NEUTRAL_COLOR = '#b9b9b9';
 export const SELECT_COLOR = '#8dff7a';
 
+/** Colours by seat for the screen showing now (a squad mission: four friends and the creatures). */
+let palette: string[] = PLAYER_COLORS;
+export function setPalette(colors: string[] | null): void {
+  palette = colors ?? PLAYER_COLORS;
+}
+/** A squad mission's seats 0–3 (friends: blues and greens) and 4 (the creatures). */
+export const SQUAD_COLORS = ['#4da3ff', '#45d1c4', '#8fd66b', '#b9a6ff', '#e0503a'];
+
 export function playerColor(pid: number | null): string {
-  return pid === null ? NEUTRAL_COLOR : PLAYER_COLORS[pid % PLAYER_COLORS.length]!;
+  return pid === null ? NEUTRAL_COLOR : palette[pid % palette.length]!;
 }
 
 /** Screen-space camera over world tiles. */

@@ -318,4 +318,22 @@ describe('英雄測試區', () => {
     void s;
     await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="1"].on'));
   }, 120_000);
+
+  it('squad mission: opens from the menu in plain words; teammates work the switches and the door opens', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    const errors: string[] = [];
+    phone.on('pageerror', (e) => errors.push(e.message));
+    await phone.click('[data-action=mmMore]');
+    await phone.click('#mmPanel [data-action=mmSquad]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    const help = await shown(phone, '#hlHelp');
+    expect(help).toContain('同時');
+    expect(JARGON.exec(help)).toBeNull();
+    await phone.tap('#hlHelp [data-hl=help]');
+    expect(await phone.textContent('#hlMission')).toContain('開關');
+    // Nobody touches anything: the teammates go to the two switches by themselves and the door opens.
+    await phone.waitForFunction(() => document.querySelector('#hlMission')?.textContent?.includes('炸彈'), undefined, { timeout: 60_000 });
+    expect(JARGON.exec(await shown(phone, '#herolab'))).toBeNull();
+    expect(errors).toEqual([]);
+  }, 120_000);
 });
