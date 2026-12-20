@@ -1388,6 +1388,10 @@ class App {
 
   // ---- main loop ----
   frame = (now: number): void => {
+    // The hero test area / squad mission covers the whole screen: the battle behind it is
+    // paused, and drawing it every frame anyway (the field, the minimap, the panels) only took
+    // time from the frame that is seen.
+    if (this.heroLab?.isOpen && !this.remote) { this.last = now; requestAnimationFrame(this.frame); return; }
     const dt = Math.min(250, now - this.last);
     this.last = now;
     if (this.remote) {

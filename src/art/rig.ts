@@ -198,6 +198,133 @@ function inkMaterial(w: number): THREE.Material {
   return m;
 }
 
+/**
+ * A model that never bends (an obstacle) as two meshes instead of two per part: one with each
+ * part's colour in its corners, one for the ink line. Parts stay in their order, so `upTo(n)`
+ * still shows only the first n (an obstacle losing pieces) by drawing less of each mesh.
+ * The parts' own meshes are freed; the materials are shared with the rest of the model's look.
+ */
+export function mergeStatic(model: THREE.Group): { group: THREE.Group; parts: number; upTo: (n: number) => void } {
+  model.updateMatrixWorld(true);
+  const inv = model.matrixWorld.clone().invert();
+  const parts: THREE.Mesh[] = [];
+  model.traverse((o) => { if (typeof o.userData.part === 'number') parts.push(o as THREE.Mesh); });
+  parts.sort((a, b) => (a.userData.part as number) - (b.userData.part as number));
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], ipos: number[] = [], inor: number[] = [];
+  const ends: number[] = [], inkEnds: number[] = [];
+  let toonMat: THREE.MeshToonMaterial | null = null, inkMat: THREE.Material | null = null;
+  const take = (mesh: THREE.Mesh, P: number[], N: number[], C: number[] | null) => {
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
+    const p = g.getAttribute('position'), n = g.getAttribute('normal');
+    const c = C ? ((mesh.material as THREE.MeshToonMaterial).color ?? new THREE.Color(1, 1, 1)) : null;
+    for (let i = 0; i < p.count; i++) {
+      P.push(p.getX(i), p.getY(i), p.getZ(i));
+      N.push(n.getX(i), n.getY(i), n.getZ(i));
+      if (C && c) C.push(c.r, c.g, c.b);
+    }
+    g.dispose();
+  };
+  for (const m of parts) {
+    toonMat ??= (m.material as THREE.MeshToonMaterial).isMeshToonMaterial ? (m.material as THREE.MeshToonMaterial) : null;
+    take(m, pos, nor, col);
+    ends.push(pos.length / 3);
+    for (const ch of m.children) {
+      const inkMesh = ch as THREE.Mesh;
+      if (!inkMesh.isMesh) continue;
+      inkMat ??= inkMesh.material as THREE.Material;
+      take(inkMesh, ipos, inor, null);
+    }
+    inkEnds.push(ipos.length / 3);
+  }
+  const group = new THREE.Group();
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  body.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  body.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const bodyMesh = new THREE.Mesh(body, new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: toonMat?.gradientMap ?? null }));
+  group.add(bodyMesh);
+  let inkMesh: THREE.Mesh | null = null;
+  if (inkMat && ipos.length) {
+    const ink = new THREE.BufferGeometry();
+    ink.setAttribute('position', new THREE.Float32BufferAttribute(ipos, 3));
+    ink.setAttribute('normal', new THREE.Float32BufferAttribute(inor, 3));
+    inkMesh = new THREE.Mesh(ink, inkMat);
+    group.add(inkMesh);
+  }
+  // The originals' shapes are no longer drawn (their materials live on in the merged meshes).
+  for (const m of parts) { m.geometry.dispose(); for (const ch of m.children) (ch as THREE.Mesh).geometry?.dispose(); }
+  const upTo = (n: number) => {
+    const k = Math.max(0, Math.min(parts.length, n));
+    body.setDrawRange(0, k ? ends[k - 1]! : 0);
+    inkMesh?.geometry.setDrawRange(0, k ? inkEnds[k - 1]! : 0);
+  };
+  return { group, parts: parts.length, upTo };
+}
+
+/**
+ * Fewer meshes for a model that moves by its bones (a hero): the parts hanging on each bone are
+ * joined into one mesh per kind (shaded, glowing, ink line), with each part's colour in its
+ * corners. The bones still move them exactly as before; only parts that are changed one by one
+ * (none are, for now) would need to stay apart. A hero went from ~170 meshes to ~60.
+ */
+export function mergeByBone(model: THREE.Group): void {
+  const bones = model.userData.bones as Record<string, THREE.Object3D>;
+  // One shaded and one glowing material for the whole model (each part's colour is in its mesh).
+  let toon: THREE.MeshToonMaterial | null = null, glow: THREE.MeshBasicMaterial | null = null;
+  for (const bone of Object.values(bones)) {
+    const parts = bone.children.filter((o) => typeof o.userData.part === 'number') as THREE.Mesh[];
+    if (parts.length < 2) continue;
+    const groups = new Map<string, { mat: THREE.Material; meshes: THREE.Mesh[]; colour: boolean }>();
+    const put = (key: string, mat: THREE.Material, m: THREE.Mesh, colour: boolean) => {
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { mat, meshes: [], colour }));
+      g.meshes.push(m);
+    };
+    for (const m of parts) {
+      const mat = m.material as THREE.Material & { color?: THREE.Color; gradientMap?: THREE.Texture | null };
+      put(mat.type, mat, m, true);
+      for (const ch of m.children) if ((ch as THREE.Mesh).isMesh) put('ink', (ch as THREE.Mesh).material as THREE.Material, ch as THREE.Mesh, false);
+    }
+    bone.updateMatrixWorld(true);
+    const inv = bone.matrixWorld.clone().invert();
+    for (const [key, g] of groups) {
+      const P: number[] = [], N: number[] = [], C: number[] = [];
+      for (const m of g.meshes) {
+        const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+        const p = geo.getAttribute('position'), n = geo.getAttribute('normal');
+        const c = (m.material as THREE.MeshToonMaterial).color;
+        for (let i = 0; i < p.count; i++) {
+          P.push(p.getX(i), p.getY(i), p.getZ(i));
+          N.push(n.getX(i), n.getY(i), n.getZ(i));
+          if (g.colour && c) C.push(c.r, c.g, c.b);
+        }
+        geo.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+      let mat = g.mat;
+      if (g.colour) {
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+        const src = g.mat as THREE.MeshToonMaterial;
+        mat = key === 'MeshToonMaterial'
+          ? (toon ??= new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: src.gradientMap ?? null }))
+          : (glow ??= new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
+      }
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.merged = true;
+      bone.add(mesh);
+    }
+    for (const m of parts) {
+      bone.remove(m);
+      m.geometry.dispose();
+      for (const ch of m.children) (ch as THREE.Mesh).geometry?.dispose();
+    }
+  }
+}
+
 /** Free a model's GPU memory. */
 export function dispose(model: THREE.Object3D): void {
   model.traverse((o) => {

@@ -435,27 +435,39 @@ export class Renderer {
     return c;
   }
 
-  private fogKey: { vision: Uint8Array | null; reveal: boolean; explored: number } = { vision: null, reveal: false, explored: -1 };
+  /** What the fog was last built from (a copy: each observation brings a new vision array). */
+  private fogSeen: Uint8Array | null = null;
+  private fogKey = { reveal: false, explored: -1 };
+  private fogBuf: { a: Float32Array; b: Float32Array; img: ImageData } | null = null;
+  /** How many times the fog was rebuilt (the hero test area's frame meter shows it per second). */
+  fogBuilds = 0;
   private updateFog(obs: Observation, revealAll: boolean): void {
     // Fog is drawn at 2 px per tile and softened, so its edge follows the
     // sight circles instead of a tile staircase. Purely visual: anything
     // outside vision is not in the observation in the first place.
-    // Vision changes once a game step (20 times a second), not every frame: rebuild only then
-    // (rebuilding every frame made garbage that the browser had to stop and clear now and then).
-    const k = this.fogKey;
-    if (k.vision === obs.vision && k.reveal === revealAll && k.explored === this.fogExplored) return;
-    this.fogKey = { vision: obs.vision, reveal: revealAll, explored: this.fogExplored };
+    // Rebuilt only when what is seen changed (compared tile by tile: a 48×30 map is 1,440
+    // bytes), into buffers made once (rebuilding into new ones made garbage to clear).
+    const v = obs.vision, seen = this.fogSeen, k = this.fogKey;
+    let same = !!seen && seen.length === v.length && k.reveal === revealAll && k.explored === this.fogExplored;
+    if (same) for (let i = 0; i < v.length; i++) if (seen![i] !== v[i]) { same = false; break; }
+    if (same) return;
+    if (!seen || seen.length !== v.length) this.fogSeen = new Uint8Array(v.length);
+    this.fogSeen!.set(v);
+    this.fogKey = { reveal: revealAll, explored: this.fogExplored };
+    this.fogBuilds++;
     const { width, height } = obs.map;
     const W2 = width * 2, H2 = height * 2;
     if (this.fogCanvas.width !== W2) this.fogCanvas.width = W2;
     if (this.fogCanvas.height !== H2) this.fogCanvas.height = H2;
-    let a = new Float32Array(W2 * H2);
+    const g = this.fogCanvas.getContext('2d')!;
+    if (!this.fogBuf || this.fogBuf.a.length !== W2 * H2) this.fogBuf = { a: new Float32Array(W2 * H2), b: new Float32Array(W2 * H2), img: g.createImageData(W2, H2) };
+    const { a, b, img } = this.fogBuf;
     for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
-      const v = obs.vision[(y >> 1) * width + (x >> 1)];
-      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : this.fogExplored;
+      const t = v[(y >> 1) * width + (x >> 1)];
+      a[y * W2 + x] = revealAll ? 0 : t === VISIBLE ? 0 : t === UNEXPLORED ? 240 : this.fogExplored;
     }
+    let out = a;
     if (!revealAll) {
-      const b = new Float32Array(W2 * H2);
       for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
         let sum = 0, n = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -464,13 +476,12 @@ export class Renderer {
         }
         b[y * W2 + x] = sum / n;
       }
-      a = b;
+      out = b;
     }
-    const g = this.fogCanvas.getContext('2d')!;
-    const img = g.createImageData(W2, H2);
+    const d = img.data;
     for (let i = 0; i < W2 * H2; i++) {
-      img.data[i * 4] = C.fog[0]; img.data[i * 4 + 1] = C.fog[1]; img.data[i * 4 + 2] = C.fog[2];
-      img.data[i * 4 + 3] = a[i]!;
+      d[i * 4] = C.fog[0]; d[i * 4 + 1] = C.fog[1]; d[i * 4 + 2] = C.fog[2];
+      d[i * 4 + 3] = out[i]!;
     }
     g.putImageData(img, 0, 0);
   }
@@ -514,6 +525,47 @@ export class Renderer {
     }
     p.closePath();
     return p;
+  }
+
+  /** Pixels per tile of the sight-cone picture (see coneMask). */
+  static CONE_PX = 16;
+  private coneCanvas = document.createElement('canvas');
+
+  /**
+   * The fog as seen by a cone-sighted unit, in a small picture of the map (CONE_PX per tile)
+   * that is then stretched over the field once: the tile fog inside the cone, and outside it
+   * three layers of dark, each a little further out, adding up to the fog's darkness (a soft
+   * edge). Cutting these shapes on the whole screen each frame was slow on the graphics card.
+   */
+  private coneMask(c: NonNullable<Renderer['sightCone']>, obs: Observation): HTMLCanvasElement | null {
+    const P = Renderer.CONE_PX;
+    const W = obs.map.width * P, H = obs.map.height * P;
+    const inner = this.conePath(c, 0, 0, P, 0.75);
+    if (!inner) return null;
+    const cv = this.coneCanvas;
+    if (cv.width !== W) cv.width = W;
+    if (cv.height !== H) cv.height = H;
+    const g = cv.getContext('2d')!;
+    g.clearRect(0, 0, W, H);
+    g.imageSmoothingEnabled = true;
+    g.save();
+    g.clip(inner);
+    g.drawImage(this.fogCanvas, 0, 0, W, H);
+    g.restore();
+    const a = 1 - Math.cbrt(1 - this.fogExplored / 255);
+    g.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${a})`;
+    for (const inset of [0.75, 0.5, 0.25]) {
+      const edge = inset === 0.75 ? inner : this.conePath(c, 0, 0, P, inset);
+      if (!edge) continue;
+      const out = new Path2D();
+      out.rect(0, 0, W, H);
+      out.addPath(edge);
+      g.save();
+      g.clip(out, 'evenodd');
+      g.fillRect(0, 0, W, H);
+      g.restore();
+    }
+    return cv;
   }
 
   /** Layers switched off from the hero test area's frame meter, to find what makes a frame slow. */
@@ -636,28 +688,8 @@ export class Renderer {
     if (!this.off.fog) {
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
-    const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z, 0.75) : null;
-    if (!cone) ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-    else {
-      ctx.save();
-      ctx.clip(cone);
-      ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-      ctx.restore();
-      // A soft edge: three layers of dark, each a little further out, add up to the fog's darkness.
-      const a = 1 - Math.cbrt(1 - this.fogExplored / 255);
-      ctx.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${a})`;
-      for (const inset of [0.75, 0.5, 0.25]) {
-        const edge = inset === 0.75 ? cone : this.conePath(this.sightCone!, o.x, o.y / k, z, inset);
-        if (!edge) continue;
-        const out = new Path2D();
-        out.rect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-        out.addPath(edge);
-        ctx.save();
-        ctx.clip(out, 'evenodd');
-        ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-        ctx.restore();
-      }
-    }
+    const mask = !r.debugRevealAll && this.sightCone ? this.coneMask(this.sightCone, obs) : null;
+    ctx.drawImage(mask ?? this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
     }
 
     // Build ghost (over fog so it is always readable).
@@ -1341,29 +1373,44 @@ function flag(ctx: CanvasRenderingContext2D, x: number, y: number, col: string):
 }
 
 /** Minimap: terrain, fog, points, buildings, units and the camera frame. */
+/** A minimap's ground and fog, kept until they change (they were redone every frame before). */
+const minimapBase = new WeakMap<HTMLCanvasElement, { cv: HTMLCanvasElement; img: ImageData; px: Uint32Array; vision: Uint8Array; terrain: Uint8Array | number[]; reveal: boolean }>();
+
 export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: Camera, revealAll: boolean): void {
   const g = canvas.getContext('2d')!;
   const { width, height, terrain } = obs.map;
   const sx = canvas.width / width;
   const sy = canvas.height / height;
-  const img = g.createImageData(canvas.width, canvas.height);
-  for (let py = 0; py < canvas.height; py++)
-    for (let px = 0; px < canvas.width; px++) {
-      const tx = Math.floor(px / sx);
-      const ty = Math.floor(py / sy);
-      const i = ty * width + tx;
-      const v = revealAll ? VISIBLE : obs.vision[i];
-      let r = 203, gg = 187, b = 145;
-      if (terrain[i] === 1) [r, gg, b] = [118, 109, 94];
-      if (v === UNEXPLORED) [r, gg, b] = [18, 20, 28];
-      else if (v !== VISIBLE) [r, gg, b] = [r * 0.5, gg * 0.5, b * 0.55];
-      const k = (py * canvas.width + px) * 4;
-      img.data[k] = r;
-      img.data[k + 1] = gg;
-      img.data[k + 2] = b;
-      img.data[k + 3] = 255;
+  let base = minimapBase.get(canvas);
+  const v = obs.vision;
+  let same = !!base && base.img.width === canvas.width && base.img.height === canvas.height && base.terrain === terrain && base.reveal === revealAll && base.vision.length === v.length;
+  if (same) for (let i = 0; i < v.length; i++) if (base!.vision[i] !== v[i]) { same = false; break; }
+  if (!same) {
+    if (!base || base.img.width !== canvas.width || base.img.height !== canvas.height || base.vision.length !== v.length) {
+      const img = g.createImageData(canvas.width, canvas.height);
+      const cv = document.createElement('canvas');
+      cv.width = canvas.width; cv.height = canvas.height;
+      base = { cv, img, px: new Uint32Array(img.data.buffer), vision: new Uint8Array(v.length), terrain, reveal: revealAll };
+      minimapBase.set(canvas, base);
     }
-  g.putImageData(img, 0, 0);
+    base.vision.set(v); base.terrain = terrain; base.reveal = revealAll;
+    const le = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+    const pack = (r: number, gg: number, b: number) => (le ? (255 << 24) | (b << 16) | (gg << 8) | r : (r << 24) | (gg << 16) | (b << 8) | 255) >>> 0;
+    for (let py = 0; py < canvas.height; py++)
+      for (let px = 0; px < canvas.width; px++) {
+        const tx = Math.floor(px / sx);
+        const ty = Math.floor(py / sy);
+        const i = ty * width + tx;
+        const t = revealAll ? VISIBLE : v[i];
+        let r = 203, gg = 187, b = 145;
+        if (terrain[i] === 1) { r = 118; gg = 109; b = 94; }
+        if (t === UNEXPLORED) { r = 18; gg = 20; b = 28; }
+        else if (t !== VISIBLE) { r = Math.round(r * 0.5); gg = Math.round(gg * 0.5); b = Math.round(b * 0.55); }
+        base.px[py * canvas.width + px] = pack(r, gg, b);
+      }
+    base.cv.getContext('2d')!.putImageData(base.img, 0, 0);
+  }
+  g.drawImage(base!.cv, 0, 0);
   g.font = '700 10px system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';

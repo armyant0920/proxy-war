@@ -2,7 +2,7 @@
 // person plays up close is drawn live instead: it turns smoothly toward where it aims, its legs
 // run while its arms play a skill, it flinches when hit and sways when stunned. Obstacles stand
 // up as 3D models too. Reads observations only (and events, for when to play a clip).
-import { build, dispose, layer, pose, THREE, type ModelDef } from '../art/rig';
+import { build, dispose, layer, mergeByBone, mergeStatic, pose, THREE, type ModelDef } from '../art/rig';
 import { defaultModels } from '../art/bake';
 import trooperModel from '../art/models/heroes/trooper.json';
 import dummyModel from '../art/models/heroes/dummy.json';
@@ -65,13 +65,6 @@ interface Body {
 
 const DEG = Math.PI / 180;
 
-/** A model's part meshes in the order they were defined (their ink outlines are children, not listed). */
-function partMeshes(g: THREE.Object3D): THREE.Object3D[] {
-  const out: THREE.Object3D[] = [];
-  g.traverse((o) => { if (typeof o.userData.part === 'number') out.push(o); });
-  return out.sort((a, b) => (a.userData.part as number) - (b.userData.part as number));
-}
-
 function shade(hex: string, k: number): string {
   const n = parseInt(hex.slice(1), 16);
   const c = (s: number) => Math.round(((n >> s) & 255) * k).toString(16).padStart(2, '0');
@@ -79,7 +72,7 @@ function shade(hex: string, k: number): string {
 }
 
 export class Hero3D {
-  readonly canvas = document.createElement('canvas');
+  canvas = document.createElement('canvas');
   private gl: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
@@ -102,11 +95,35 @@ export class Hero3D {
     try {
       // Shown as its own layer over the field (the browser blends it on the graphics card), so
       // nothing copies it each frame and its picture need not be kept after showing it.
-      this.gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
-      this.gl.setClearColor(0x000000, 0);
+      this.gl = this.makeRenderer(true);
     } catch {
       this.failed = true;
     }
+  }
+
+  private makeRenderer(antialias: boolean): THREE.WebGLRenderer {
+    const gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+    gl.setClearColor(0x000000, 0);
+    return gl;
+  }
+
+  /**
+   * Smoothed edges on or off (the frame meter's switch). A drawing surface keeps the setting it
+   * was made with, so this makes a new one in the old one's place.
+   */
+  setAntialias(on: boolean): void {
+    if (this.failed || !this.gl) return;
+    const old = this.canvas;
+    this.gl.dispose();
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = old.className;
+    old.replaceWith(this.canvas);
+    this.gl = this.makeRenderer(on);
+  }
+
+  /** How many batches the graphics card was given for the last frame (the frame meter). */
+  calls(): number {
+    return this.gl?.info.render.calls ?? 0;
   }
 
   /** This unit's body is drawn here (the 2D renderer then only draws its ground marks). */
@@ -222,8 +239,11 @@ export class Hero3D {
         const def = PROP_MODELS[p.type];
         if (!def) continue;
         g = new THREE.Group();
-        const m = build(def, ['#888888', '#555555'], 'toon');
-        g.add(m);
+        // Obstacles never bend: two meshes each instead of two per part (far fewer batches for
+        // the graphics card each frame), pieces still falling off in the same order.
+        const merged = mergeStatic(build(def, ['#888888', '#555555'], 'toon'));
+        g.add(merged.group);
+        g.userData.merged = merged;
         g.position.set(p.tx + p.w / 2, 0, p.ty + p.h / 2);
         g.rotation.y = p.w >= p.h ? 0 : Math.PI / 2;
         if (p.type === 'rocks') g.rotation.y = ((p.tx * 7 + p.ty * 13) % 6) * 0.5;
@@ -233,9 +253,9 @@ export class Hero3D {
       // Worn down: pieces fall off (the last parts of the model first), it sinks and leans;
       // a fresh hit jolts it.
       const k = p.maxHp > 0 ? Math.max(0, p.hp / p.maxHp) : 1;
-      const meshes = g.userData.meshes as THREE.Object3D[] | undefined ?? (g.userData.meshes = partMeshes(g));
-      const keep = Math.max(1, Math.ceil(meshes.length * (0.35 + 0.65 * k)));
-      meshes.forEach((m, i) => (m.visible = i < keep));
+      const merged = g.userData.merged as ReturnType<typeof mergeStatic>;
+      const keep = Math.max(1, Math.ceil(merged.parts * (0.35 + 0.65 * k)));
+      if (g.userData.keep !== keep) { merged.upTo(keep); g.userData.keep = keep; }
       const last = g.userData.hp as number | undefined;
       if (last !== undefined && p.hp < last) g.userData.hitAt = now;
       g.userData.hp = p.hp;
@@ -256,6 +276,7 @@ export class Hero3D {
       let b = this.bodies.get(u.id);
       if (!b) {
         const model = build(def, [playerColor(u.owner), shade(playerColor(u.owner), 0.6)], 'toon');
+        mergeByBone(model); // far fewer meshes for the graphics card; the bones move them as before
         const root = new THREE.Group();
         root.add(model);
         const r = unitDef(obs, u.type).radius;
