@@ -108,6 +108,8 @@ export function voiceTrouble(code: string): string {
       return '詢問視窗被關掉了。再按一次語音鍵，出現詢問時按「允許」。';
     case 'preparing':
       return '語音還在準備中（剛打開遊戲時平台要一點時間），過幾秒再按一次；也可以先打字下令。';
+    case 'not_here':
+      return '這個畫面沒有提供語音輸入（安裝成應用程式的視窗、嵌在對話旁的面板都沒有）。請在電腦的 Chrome 或 Edge 一般分頁打開遊戲網址，或用 Claude 桌面版；也可以直接打字下令。';
     case 'unavailable':
       return '這裡不能用語音輸入（需要電腦上的 Chrome、Edge 或 Claude 桌面版）。可以打字下令；手機可以用鍵盤上的麥克風說話輸入。';
     case 'rate_limited':
@@ -139,6 +141,8 @@ export class Voice {
   private finding = true;
   /** How voice was found here, for problem reports: 'dictation', 'browser' or 'none', and how long it took. */
   how = '';
+  /** Why there is no voice, when we know better than "unavailable". */
+  private whyNot = 'unavailable';
   /** Resolves once we know whether voice exists here. */
   readonly ready: Promise<boolean>;
 
@@ -166,6 +170,12 @@ export class Voice {
       // null when this view has none). Waiting only 15 s gave up too early (v0.42.1).
       const d = await Promise.race([rt.use('dictation').catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 120_000))]);
       if (d && typeof (d as Dictation).start === 'function') { this.how = 'dictation'; return dictationEar(d as Dictation); }
+      // Claude has no dictation in this view (an installed-app window, the panel beside a chat): the browser's own
+      // recognition cannot have the microphone inside Claude's frame either, and trying it only
+      // said "you did not allow the microphone" (v0.42.1). Say where voice works instead.
+      this.how = 'none-in-claude';
+      this.whyNot = 'not_here';
+      return null;
     }
     // Outside Claude, or Claude has no dictation in this view: the browser's own speech
     // recognition if it has one (it may still be refused the microphone inside a frame).
@@ -186,7 +196,7 @@ export class Voice {
   /** Call straight from the key press or click (nothing awaited before it). */
   begin(): void {
     if (this.holding) return;
-    if (!this.ear) return this.ev.onTrouble(voiceTrouble(this.finding ? 'preparing' : 'unavailable'));
+    if (!this.ear) return this.ev.onTrouble(voiceTrouble(this.finding ? 'preparing' : this.whyNot));
     if (this.failedFor === 'not_granted' || this.failedFor === 'unavailable') return this.ev.onTrouble(voiceTrouble(this.failedFor));
     this.holding = true;
     this.cancelled = false;
