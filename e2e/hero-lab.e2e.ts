@@ -1,7 +1,7 @@
 // 測試中 → 英雄測試區: open it from the menu, use every skill with mouse and keys, switch the
 // control style, level up and take a talent, send enemies, and on a phone use a skill button.
 import { afterAll, describe, expect, it } from 'vitest';
-import { closeBrowser, JARGON, openGame } from './helpers';
+import { closeBrowser, JARGON, openGame, toastOnTop } from './helpers';
 import type { Page } from 'playwright';
 
 afterAll(closeBrowser);
@@ -40,6 +40,12 @@ describe('英雄測試區', () => {
     expect(JARGON.exec(help)).toBeNull();
     await page.click('#hlHelp [data-hl=help]');
     await page.waitForSelector('#hlHelp', { state: 'hidden' });
+    // H opens and closes this area's own instructions (#74).
+    await page.keyboard.press('h');
+    await page.waitForSelector('#hlHelp:not([hidden])');
+    expect(await shown(page, '#hlHelp')).toContain('英雄測試區');
+    await page.keyboard.press('h');
+    await page.waitForSelector('#hlHelp', { state: 'hidden' });
 
     // Direct control: walk, left click = rifle, right click = shotgun, hold and let go of 3 = grenade.
     await page.mouse.move(900, 330);
@@ -59,6 +65,8 @@ describe('英雄測試區', () => {
     // Click-to-move style: Q W E R.
     await page.click('#herolab [data-hl="mode:moba"]');
     expect(await shown(page, '#herolab .hl-top')).toContain('點地移動');
+    // Its message shows over the test area, not under it (#60).
+    expect(await toastOnTop(page, '點地移動：')).toBe(true);
     await page.mouse.click(700, 420, { button: 'right' });
     await page.keyboard.down('r');
     await page.keyboard.up('r');

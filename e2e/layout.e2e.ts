@@ -51,4 +51,24 @@ describe('layout', () => {
       }
       await p2.context().close();
     });
+
+  // #65: on a phone every button of the hero test area's top bar can be reached, and the field keeps most of the screen.
+  for (const vp of [{ width: 844, height: 390 }, { width: 390, height: 844 }])
+    it(`${vp.width}×${vp.height}: every button on the hero test area's top bar is on screen`, async () => {
+      const page = await openGame({ viewport: vp, touch: true });
+      await page.tap('[data-action=mmMore]');
+      await page.tap('#mmPanel [data-action=mmHeroLab]');
+      await page.waitForSelector('#herolab:not([hidden])');
+      const n = await page.locator('#herolab .hl-top button').count();
+      expect(n).toBeGreaterThan(8);
+      const off = await page.evaluate(() => [...document.querySelectorAll('#herolab .hl-top button')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return !(r.width > 0 && r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5); })
+        .map((el) => el.textContent));
+      expect(off).toEqual([]);
+      const stage = await page.evaluate(() => document.querySelector('#herolab .hl-stage')!.getBoundingClientRect().height);
+      expect(stage).toBeGreaterThan(vp.height * 0.6);
+      await page.tap('#herolab [data-hl=close]');
+      await page.waitForSelector('#herolab', { state: 'hidden' });
+      await page.context().close();
+    });
 });

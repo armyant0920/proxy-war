@@ -90,3 +90,22 @@ export async function clickText(page: Page, scope: string, text: string): Promis
 
 /** Words an everyday player should never see on screen (developer terms). */
 export const JARGON = /LLM|\bAPI\b|token|endpoint|端點|\bMCP\b|npm|ws:\/\/|localhost|JSON|\bseat\b|\bagent\b|AI 代理|\btick\b|\bbot\b|伺服器|腳本|artifact|stdout|undefined|null|NaN|\[object/i;
+
+/**
+ * Wait for a toast with this text and say whether it is really seen: nothing (a full-screen
+ * area or editor) is drawn over its middle. Toasts let clicks through, so the check lets them
+ * catch the hit test for a moment.
+ */
+export async function toastOnTop(page: Page, text: string): Promise<boolean> {
+  await page.waitForFunction((t) => [...document.querySelectorAll('#toasts div')].some((d) => d.textContent?.includes(t)), text);
+  return page.evaluate((t) => {
+    const box = document.querySelector('#toasts') as HTMLElement;
+    const d = [...box.querySelectorAll('div')].find((e) => e.textContent?.includes(t))!;
+    const was = box.style.pointerEvents;
+    box.style.pointerEvents = 'auto';
+    const r = d.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    box.style.pointerEvents = was;
+    return !!hit && box.contains(hit);
+  }, text);
+}

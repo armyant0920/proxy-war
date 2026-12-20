@@ -6,7 +6,7 @@
 // The game runs locally (the same simulation as matches); everything here sends commands.
 import { LAB_CONTENT } from '../content/lab';
 import { observe, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
-import { createSandbox, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
+import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
 import type { Effect, SkillDef } from '../content/types';
 import { Renderer } from './render';
 import { Camera, playerColor } from './view';
@@ -130,7 +130,7 @@ export class HeroLab {
         <button data-hl="reset">重設靶子和障礙</button>
         <button data-hl="level" title="測試用：直接升一級，看天賦">英雄升一級</button>
         <span class="grow"></span>
-        <button data-hl="help">操作說明</button>
+        <button data-hl="help" title="快捷鍵 H">操作說明</button>
         <button data-hl="close">返回</button>
       </div>
       <div class="hl-stage">
@@ -339,6 +339,12 @@ export class HeroLab {
         return;
       }
       if (e.repeat) return;
+      // H (or ?) opens and closes this area's own instructions, like 「操作說明」 on top.
+      if (k === 'h' || k === '?') {
+        this.helpOpen = !this.helpOpen;
+        this.renderHelp();
+        return;
+      }
       this.held.add(k);
       if (MANUAL(this.mode)) {
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
@@ -1082,7 +1088,7 @@ export class HeroLab {
       <p>不會自動攻擊：右手瞄準就開火，往後推就能馬上朝後打，不用轉畫面。三種武器的射擊間隔不同。</p>
       <ul>${twin}</ul>
       <p class="dim">和「跟隨視角」比比看：同一個英雄、同樣只看得到前方，差別只在畫面轉不轉、怎麼轉身。</p>
-      <p><button data-hl="help">開始</button></p>`;
+      ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`;
       return;
     }
     el.innerHTML = this.mode === 'follow'
@@ -1091,13 +1097,13 @@ export class HeroLab {
       <p>不會自動攻擊，要自己開火。三種武器的射擊間隔不同：突擊步槍連射、霰彈槍要上膛、手榴彈冷卻最長。</p>
       <ul>${follow}</ul>
       <p class="dim">敵人可以從上方「現在派一波」叫出來，試試從背後被偷襲的感覺。</p>
-      <p><button data-hl="help">開始</button></p>`
+      ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`
       : `<h3>英雄測試區</h3>
       <p>試試看操作一個英雄的手感。地上有石堆、掩體和木箱：會擋路，也會擋住步槍和散彈，打久了會壞；手榴彈可以丟過牆。</p>
       <p><b>現在的操作：${this.mode === 'arpg' ? '直接操控' : '點地移動'}</b>（上方可以切換；「跟隨視角」是另一種玩法）</p>
       <ul>${this.mode === 'arpg' ? arpg : moba}</ul>
       <p class="dim">技能：精準步槍（打到第一個擋路的東西）、散彈槍（前方扇形、會擊退和緩速）、手榴彈（拋過障礙、延遲爆炸）、震盪衝擊（短暫蓄力，把前方敵人推遠並暈眩）。</p>
-      <p><button data-hl="help">開始</button></p>`;
+      ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`;
   }
 
   private onClick(e: Event): void {
@@ -1139,16 +1145,10 @@ export class HeroLab {
         resetProps(this.state);
         this.obs = observe(this.state, 0);
         return;
-      case 'level': {
-        const h = this.state.players[0]!.hero;
-        const lv = this.state.content.heroRules.levels;
-        if (h && h.level < lv.length) {
-          h.level++;
-          h.xp = Math.max(h.xp, lv[h.level - 1]!);
-          this.obs = observe(this.state, 0);
-        } else this.toast('已經是最高等級了');
+      case 'level':
+        if (levelUp(this.state)) this.obs = observe(this.state, 0);
+        else this.toast('已經是最高等級了');
         return;
-      }
       case 'talent':
         this.queue.push({ type: 'chooseTalent', option: Number(v) });
         return;

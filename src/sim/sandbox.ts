@@ -8,7 +8,7 @@ import { TICK_RATE } from './config';
 import { createUnit } from './entities';
 import { placeProp } from './effects';
 import { createGame, step, type QueuedCommand } from './game';
-import { maxHp } from './heroes';
+import { gainXp, maxHp } from './heroes';
 import { nearestFreeSpot } from './map';
 import { updateFog } from './fog';
 import type { CommandResult } from './commands';
@@ -191,4 +191,23 @@ export function resetProps(state: GameState): void {
     if (!blocked) placeProp(state, p.type, p.tx, p.ty);
   }
   state.props.sort((a, b) => a.id - b.id);
+}
+
+/**
+ * The test area's 「英雄升一級」: give the hero just enough experience for the next level, the
+ * same way kills do (so the hp the level adds comes with it). False when already at the top.
+ */
+export function levelUp(state: GameState, pid = 0): boolean {
+  const h = state.players[pid]?.hero;
+  const lv = state.content.heroRules.levels;
+  if (!h || h.level >= lv.length) return false;
+  const need = lv[h.level]! - h.xp;
+  const u = h.unitId != null ? state.units.find((x) => x.id === h.unitId) : undefined;
+  if (u) gainXp(state, h, u, Math.max(1, need));
+  else {
+    // Down and waiting to come back: it returns at full health anyway.
+    h.xp = Math.max(h.xp, lv[h.level]!);
+    h.level++;
+  }
+  return true;
 }
