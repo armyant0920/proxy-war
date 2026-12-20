@@ -60,7 +60,7 @@ function parse(level: Level): Parsed {
 }
 
 /** A fresh mission: the level, four heroes, the creatures placed. */
-export function createMission(level: Level, content: Content, seed = 1): GameState {
+export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
   const { map, starts, switches, bomb, exit, props, creatures } = parse(level);
   if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
   // createGame puts an HQ and start units on each start; a mission has neither.
@@ -88,6 +88,7 @@ export function createMission(level: Level, content: Content, seed = 1): GameSta
     bombTimer: Math.round(level.bombTimer * TICK_RATE),
     bombAt: null,
     doors: 'door',
+    humans: [...humans],
   };
   state.mission = mission;
   SQUAD_SEATS.forEach((pid, i) => {

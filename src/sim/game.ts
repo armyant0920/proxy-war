@@ -12,6 +12,7 @@ import { updateStructures } from './structures';
 import { awardXp, heroDied, updateHeroes } from './heroes';
 import { clearProps, updateEffects } from './effects';
 import { updateMission } from './mission';
+import { updateInstincts } from './instincts';
 
 export interface GameOptions {
   seed: number;
@@ -99,6 +100,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateProduction(state);
   updateHeroes(state);
   updateEffects(state);
+  updateInstincts(state);
   updateUnits(state);
   updateStructures(state);
   separateUnits(state);
