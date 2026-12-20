@@ -24,6 +24,8 @@ export interface RoomOptions {
   tickMs?: number;
   /** Allow the "reveal all" debug view. */
   debug?: boolean;
+  /** Rooms made in the lobby: whoever may control the game (see mayControl) may also see the whole map. */
+  practiceReveal?: boolean;
   /** Start without waiting for every seat (tests, agent-only runs). */
   autoStart?: boolean;
   /**
@@ -82,6 +84,7 @@ export class Room {
   private stopped = false;
   readonly tickMs: number;
   readonly debug: boolean;
+  private readonly practiceReveal: boolean;
   private autoStart: boolean;
   readonly windowTicks: number;
   readonly windowTimeoutMs: number;
@@ -98,6 +101,7 @@ export class Room {
     this.map = opts.map;
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
+    this.practiceReveal = !!opts.practiceReveal;
     this.autoStart = !!opts.autoStart;
     this.windowTicks = Math.round((opts.window ?? 0) * TICK_RATE);
     this.windowTimeoutMs = opts.windowTimeoutMs ?? 60_000;
@@ -166,6 +170,22 @@ export class Room {
     return this.seats.filter((s) => s.kind === 'human').length;
   }
 
+  /**
+   * Pause, speed, restart: the one human of a practice room (playing against computers or AI),
+   * anyone in a room with no human players (watching AIs), everyone only on a --debug server.
+   * Spectators never control a game someone is playing (issue #71).
+   */
+  private mayControl(c: Client): boolean {
+    if (this.debug) return c.role === 'spectator' || (c.role === 'human' && !c.sub);
+    const humans = this.humanSeats();
+    return (c.role === 'human' && !c.sub && humans < 2) || (c.role === 'spectator' && humans === 0);
+  }
+
+  /** The whole map: as for match controls (seeing everything only spoils your own practice). */
+  private mayReveal(c: Client): boolean {
+    return (this.debug || this.practiceReveal) && this.mayControl(c);
+  }
+
   /** Everyone connected (players, agents, spectators). */
   get clientCount(): number {
     return this.clients.size;
@@ -185,7 +205,7 @@ export class Room {
       content: st.content.hash === DEFAULT_CONTENT.hash ? null : st.content.name,
       window: this.windowTicks / TICK_RATE,
       spectators: [...this.clients.values()].filter((c) => c.role === 'spectator').length,
-      debug: this.debug,
+      debug: this.debug || (this.practiceReveal && this.humanSeats() < 2),
     };
   }
 
@@ -206,7 +226,7 @@ export class Room {
       map: mapToWire(this.state.map, this.state.content),
       seats: this.seats.map((s, i) => ({ kind: s.kind, style: s.kind === 'bot' ? s.style : undefined, connected: s.kind === 'bot' || this.seatTaken(i) })),
       budget: this.gateway.budget(c.ctrl),
-      debug: this.debug,
+      debug: this.mayReveal(c),
       started: this.started,
       window: this.windowTicks / TICK_RATE,
       ...(c.role === 'spectator' ? { spectator: true } : {}),
@@ -242,6 +262,8 @@ export class Room {
       case 'hello': {
         if (typeof msg.name === 'string') c.name = msg.name.slice(0, 40);
         if (msg.role === 'spectator') {
+          // Two people playing each other: watching one side would tell the other where things are.
+          if (!this.debug && this.humanSeats() >= 2) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'games between two players cannot be watched (yet)' });
           const seat = typeof msg.seat === 'number' && msg.seat >= 0 && msg.seat < this.seats.length ? msg.seat : 0;
           Object.assign(c, { seat, role: 'spectator', ctrl: seat, sub: false });
           this.welcome(conn, c);
@@ -316,13 +338,12 @@ export class Room {
       case 'control': {
         // Match controls are for human seats only (local play and debugging); with two or
         // more human players nobody may pause, speed up or restart the others' game.
-        const may = ((c.role === 'human' && !c.sub && (this.debug || this.humanSeats() < 2)) || (c.role === 'spectator' && this.debug));
-        if (!may || c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
+        if (!this.mayControl(c) || c.seat < 0) return conn.send({ t: 'error', reason: 'NOT_ALLOWED' });
         if (msg.action === 'pause') this.paused = true;
         else if (msg.action === 'resume') this.paused = false;
         else if (msg.action === 'speed' && typeof msg.value === 'number') this.speed = Math.max(0.25, Math.min(8, msg.value));
         else if (msg.action === 'reveal') {
-          if (!this.debug) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'server not in --debug mode' });
+          if (!this.mayReveal(c)) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'only the player of a practice game (or a --debug server) may see the whole map' });
           c.reveal = !c.reveal;
         } else if (msg.action === 'restart') {
           this.newGame(typeof msg.value === 'number' ? msg.value : (Math.random() * 1e9) | 0);
@@ -444,8 +465,8 @@ export class Room {
   }
 
   private pushObservation(conn: Conn, c: Client): void {
-    const o = c.reveal && this.debug ? debugRevealObservation(this.state, c.seat) : observe(this.state, c.seat);
-    conn.send({ t: 'obs', obs: obsToWire(o), paused: this.paused, speed: this.speed, reveal: c.reveal && this.debug });
+    const o = c.reveal && this.mayReveal(c) ? debugRevealObservation(this.state, c.seat) : observe(this.state, c.seat);
+    conn.send({ t: 'obs', obs: obsToWire(o), paused: this.paused, speed: this.speed, reveal: c.reveal && this.mayReveal(c) });
   }
 
   /** Humans get a fresh view every tick (agents must ask, and pay), plus their side's new log entries. */
@@ -453,7 +474,7 @@ export class Room {
     for (const [k, v] of this.clients) {
       if ((v.role !== 'human' && v.role !== 'spectator') || v.seat < 0) continue;
       this.pushObservation(k, v);
-      const n = this.gateway.notesFor(v.reveal && this.debug ? 'all' : v.seat, v.notesNext);
+      const n = this.gateway.notesFor(v.reveal && this.mayReveal(v) ? 'all' : v.seat, v.notesNext);
       v.notesNext = n.next;
       if (n.entries.length) k.send({ t: 'notes', entries: n.entries });
     }

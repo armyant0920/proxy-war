@@ -1,3 +1,5 @@
+import type { Duplex } from 'node:stream';
+import { Bucket, LIMITS, originAllowed } from './guard';
 /**
  * Authoritative game server.
  *   npm run server -- [--port 8787] [--seed N] [--p0 human] [--p1 bot:balanced] [--tick-ms 50] [--debug]
@@ -49,6 +51,11 @@ export interface ServerOptions {
   maxRooms?: number;
   /** Who runs this server, for the page's wording: the Claude desktop extension, the host program or the command line. */
   kind?: 'extension' | 'host' | 'cli';
+  /**
+   * Web pages allowed besides the host's own and local-network ones (see guard.ts): exact
+   * origins, "null" for a page opened from disk, "*" for any. Developer option (--allow-origin).
+   */
+  allowOrigins?: string[];
 }
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -95,8 +102,15 @@ export function serve(opts: ServerOptions): Promise<Server> {
     lobby.add(main, '主房間', MAIN_ROOM, true);
   }
   const root = resolve(opts.staticDir ?? 'dist');
+  const extra = opts.allowOrigins ?? [];
+  // Answer a browser page only if its origin may use this server (it then reads the reply).
+  const cors = (origin: string | undefined): Record<string, string> =>
+    !origin ? { ...CORS } : originAllowed(origin, extra) ? { ...CORS, 'access-control-allow-origin': origin, vary: 'Origin' } : {};
+  // Each reply's CORS headers (a room's body arrives later, after other requests may have come in).
+  const corsOf = new WeakMap<ServerResponse, Record<string, string>>();
+  const roomsBy = new Map<string, Bucket>();
   const json = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...CORS });
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...(corsOf.get(res) ?? {}) });
     res.end(JSON.stringify(body));
   };
   const http = createServer((req, res) => {
@@ -107,9 +121,13 @@ export function serve(opts: ServerOptions): Promise<Server> {
       return;
     }
     if (url.pathname.startsWith('/api/')) {
-      // The single-file client may be opened from disk or another address: the API answers any origin.
+      // Pages from other addresses on this network may use the API (a client served by another
+      // host); public web sites may not (they could otherwise drive a host on the visitor's computer).
+      const origin = req.headers.origin;
+      corsOf.set(res, cors(origin));
+      if (!originAllowed(origin, extra)) return json(res, 403, { error: 'this page may not use this server (open the game from the host\'s own address)' });
       if (req.method === 'OPTIONS') {
-        res.writeHead(204, CORS);
+        res.writeHead(204, corsOf.get(res));
         res.end();
         return;
       }
@@ -130,6 +148,10 @@ export function serve(opts: ServerOptions): Promise<Server> {
         });
       }
       if (url.pathname === '/api/rooms' && req.method === 'POST') {
+        const who = req.socket.remoteAddress ?? '?';
+        let b = roomsBy.get(who);
+        if (!b) roomsBy.set(who, (b = new Bucket(LIMITS.roomsPerMinute / 60, LIMITS.roomsPerMinute)));
+        if (!b.take()) return json(res, 429, { error: 'too many rooms created; wait a minute' });
         let body = '';
         let size = 0;
         req.on('data', (chunk: Buffer) => {
@@ -176,9 +198,23 @@ export function serve(opts: ServerOptions): Promise<Server> {
     createReadStream(file).pipe(res);
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
+  const perAddress = new Map<string, number>();
+  const refuse = (socket: Duplex, status: string) => {
+    socket.write(`HTTP/1.1 ${status}\r\nconnection: close\r\n\r\n`);
+    socket.destroy();
+  };
   http.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname !== '/ws') return socket.destroy();
+    if (!originAllowed(req.headers.origin, extra)) return refuse(socket, '403 Forbidden');
+    const who = req.socket.remoteAddress ?? '?';
+    if (wss.clients.size >= LIMITS.connections || (perAddress.get(who) ?? 0) >= LIMITS.perAddress) return refuse(socket, '503 Service Unavailable');
+    perAddress.set(who, (perAddress.get(who) ?? 0) + 1);
+    socket.once('close', () => {
+      const n = (perAddress.get(who) ?? 1) - 1;
+      if (n > 0) perAddress.set(who, n);
+      else perAddress.delete(who);
+    });
     const code = url.searchParams.get('room');
     const target = code ? lobby.get(code) : main ? lobby.get(MAIN_ROOM) : undefined;
     wss.handleUpgrade(req, socket, head, (ws) => {
@@ -198,7 +234,19 @@ export function serve(opts: ServerOptions): Promise<Server> {
     // A socket error (a message over MAX_MESSAGE, a broken frame) closes this connection; without a
     // listener Node would treat it as an uncaught error and end the whole server.
     ws.on('error', () => ws.terminate());
+    // Per second of game time: a server run faster (tests, quick matches) lets agents keep up.
+    const speed = opts.tickMs === undefined ? 1 : opts.tickMs <= 0 ? 1000 : Math.max(1, 50 / opts.tickMs);
+    const rate = new Bucket(LIMITS.messagesPerSecond * speed, LIMITS.messageBurst * speed);
+    // Dropped messages draw on a second allowance: a connection that keeps sending at well over
+    // the limit (not one that slips over now and then) runs it dry and is closed.
+    const strikes = new Bucket(LIMITS.messagesPerSecond * speed, 2 * LIMITS.messageBurst * speed);
+    let dropped = 0;
     ws.on('message', (data) => {
+      if (!rate.take()) {
+        if (!strikes.take()) return void ws.terminate();
+        if (dropped++ % 50 === 0) conn.send({ t: 'error', reason: 'RATE_LIMIT' });
+        return;
+      }
       let msg: ClientMessage;
       try {
         msg = JSON.parse(String(data));
@@ -264,6 +312,7 @@ if (process.argv[1] && /main\.ts$/.test(process.argv[1])) {
     window: arg('window') ? Number(arg('window')) : undefined,
     windowTimeoutMs: arg('window-timeout') ? Number(arg('window-timeout')) * 1000 : undefined,
     content: arg('content') ? loadContentFile(arg('content')!) : undefined,
+    allowOrigins: arg('allow-origin')?.split(',').map((s) => s.trim()).filter(Boolean),
   };
   if (arg('map')) opts.map = loadMapFile(arg('map')!, opts.content ?? DEFAULT_CONTENT);
   serve(opts).then(({ port, room }) => {

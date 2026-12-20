@@ -89,9 +89,9 @@ export class Lobby {
     if (typeof window !== 'number' || !(window === 0 || (window >= 2 && window <= 60))) throw new LobbyError('window must be 0 (real time) or 2–60 seconds');
     const seed = req.seed === undefined ? undefined : Number(req.seed);
     if (seed !== undefined && !Number.isInteger(seed)) throw new LobbyError('seed must be an integer');
-    // Pause, speed, reveal and restart only when at most one human plays (practice against bots or AI).
-    const humans = seats.filter((s) => s.kind === 'human').length;
-    const room = new Room({ seats, seed, content, map, window: window || undefined, tickMs: this.opts.tickMs, debug: humans < 2 });
+    // Not a --debug room: who may pause, speed up, restart or see the whole map is the room's
+    // own rule (the player of a practice game; nobody else while someone plays). See Room.mayControl.
+    const room = new Room({ seats, seed, content, map, window: window || undefined, tickMs: this.opts.tickMs, practiceReveal: true });
     const code = this.newCode();
     return this.add(room, name || `房間 ${code}`, code);
   }

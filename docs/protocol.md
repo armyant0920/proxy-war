@@ -6,14 +6,25 @@
 
 ## 大廳（v0.18 起）
 
-一台伺服器可以同時開多個房間。HTTP API 允許任何來源（CORS），所以從硬碟打開的單檔 HTML 也能用：
+一台伺服器可以同時開多個房間。
+
+**誰能連（v0.41.5 起，issue #71）**：主機跑在玩家自己的電腦上，任何網頁都可能試著連 `localhost`，所以 HTTP API 與 WebSocket 會檢查 `Origin`：
+
+- 沒有 `Origin`（程式：擴充套件、命令列代理）：可以。
+- 本機或區網位址的網頁（`localhost`、`127.x`、`10.x`、`192.168.x`、`172.16–31.x`、`*.local`、IPv6 私有位址）：可以。也就是主機自己的網頁，或同網路另一台主機的網頁。
+- 其他網站、從硬碟打開的頁面（`Origin: null`）：HTTP 回 `403`（不帶 CORS 標頭），WebSocket 握手回 `403`。開發者可以用 `--allow-origin <來源,…>` 放行（`null` 是從硬碟打開，`*` 是全部）。
+- 上限：全部連線 64 條、同一位址 16 條；每條連線每秒 40 則訊息（瞬間 120 則，遊戲加速時等比放寬），超過的訊息丟掉並回 `error`（`RATE_LIMIT`），持續超過就斷線；同一位址每分鐘最多建立 10 個房間（超過回 `429`）。單則訊息上限 256 KB。
+
+API：
 
 - `GET /api/info` → `{ server, build, rooms: [房間摘要…], maxRooms, mainRoom, styles, addresses }`。`addresses` 是主機在區網的 `位址:埠`，邀請朋友用。有命令列房間時另外帶 `seats, started, waitingFor, debug`（舊版客戶端讀這些）。
 - `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content? }` → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
 - `GET /api/rooms/<房號>` → 房間摘要，或 404。
 - 房間摘要：`{ code, name, seats: [{ kind, style?, taken }], started, over, winner, tick, seed, map, content, window, spectators, debug }`。`/api/info` 另有 `kind`：`extension`（Claude 桌面版擴充套件開的）、`host`（主機程式）、`cli`（命令列）。
 - 沒有人連著的房間 10 分鐘後移除（已結束的 2 分鐘）。
-- **兩位以上人類玩家的房間**：任何人都不能暫停、改速度、重新開始或開全圖（`control` 回 `NOT_ALLOWED`）。只有一位人類（對 bot 或 AI）時照舊。命令列用 `--debug` 開的房間例外。
+- **兩位以上人類玩家的房間**：任何人都不能暫停、改速度、重新開始或開全圖（`control` 回 `NOT_ALLOWED`），也不能觀戰（`hello` 觀戰回 `NOT_ALLOWED`，避免從對手那一方看）。
+- **練習房**（一位人類對 bot 或 AI）：只有那位玩家能暫停、改速度、重新開始、開全圖；觀戰者都不行。沒有人類玩家的房間（看 AI 對打），觀戰者可以。摘要的 `debug` 表示「這間的玩家能開全圖」。
+- 命令列用 `--debug` 開的房間例外：玩家與觀戰者都能用。
 
 ## 座位
 
@@ -27,7 +38,7 @@
 
 所有 human／agent 座位都有人接上後才開始（`start`）。
 
-觀戰（v0.15 起）：`hello` 帶 `role: "spectator"`，從 `seat` 那一方的視角看（預設 0）。不佔座位、不能下令或 `observe`（觀察每 tick 推送），`welcome` 會帶 `spectator: true`。只有 `--debug` 的伺服器允許觀戰者用 `control`（暫停、速度、全圖）。
+觀戰（v0.15 起）：`hello` 帶 `role: "spectator"`，從 `seat` 那一方的視角看（預設 0）。不佔座位、不能下令或 `observe`（觀察每 tick 推送），`welcome` 會帶 `spectator: true`。觀戰者能不能用 `control`（暫停、速度、全圖）見上面「大廳」的規則；兩位人類的對戰不能觀戰。
 
 ## 主代理、子代理與分隊
 
@@ -61,7 +72,7 @@
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
 { "t": "report", "text": "目前判斷與計畫…" }  // 代理：寫進己方的思考紀錄（不扣預算；最多 1000 字、每 2 秒遊戲時間一則）
 { "t": "hello", "role": "spectator", "seat": 0 }                    // 觀戰（v0.15）
-{ "t": "control", "action": "pause" }    // 只有 human（--debug 時觀戰者也可以）：pause | resume | speed(value) | reveal | restart(value=seed) | export
+{ "t": "control", "action": "pause" }    // 誰可以見「大廳」：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
 
 據點建設（v0.9 起，取代 v0.8 的 `fortify`）：一律用 `build`，`buildingType` 是內容包裡可建造的建築 id（預設：`barracks`、`collector`、`tower`；v0.13 移除 `medic`）。建築中心要在己方據點 7 格內（`ZONE_RADIUS`），或主堡 9 格內（採集點不行）；每個據點一座採集點，第二座回 `COLLECTOR_EXISTS`。對範圍內還有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。
