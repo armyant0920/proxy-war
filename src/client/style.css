@@ -445,7 +445,7 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-talent[hidden] { display: none; }
 #herolab .hl-talent button { display: flex; flex-direction: column; text-align: left; max-width: 200px; }
 #herolab .hl-talent small { color: #b9bda8; white-space: normal; }
-#herolab .hl-help { position: absolute; top: 16px; left: 16px; max-width: 420px; max-height: calc(100% - 32px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: rgba(20,24,16,0.94); border: 1px solid #4b5640; border-radius: 10px; padding: 4px 16px 10px; color: #e9e4d0; line-height: 1.55; }
+#herolab .hl-help { z-index: 6; position: absolute; top: 16px; left: 16px; max-width: 420px; max-height: calc(100% - 32px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: rgba(20,24,16,0.94); border: 1px solid #4b5640; border-radius: 10px; padding: 4px 16px 10px; color: #e9e4d0; line-height: 1.55; }
 #herolab .hl-help[hidden] { display: none; }
 #herolab .hl-help h3 { margin: 10px 0 4px; }
 #herolab .hl-help ul { padding-left: 20px; margin: 6px 0; }

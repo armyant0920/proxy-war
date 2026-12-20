@@ -9,6 +9,11 @@ import type { Observation } from '../sim/index';
 import { esc } from './html';
 import { Voice } from './voice';
 
+/** Keys that move or fight: pressed in the empty order box, they go to the game. */
+const GAME_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', '1', '2', '3', 'f', 'x', ' ']);
+/** Voice-typed words are sent after this long without new words (ms). */
+const VOICE_PAUSE_MS = 1200;
+
 export interface SquadCommandHost {
   obs(): Observation;
   /** Each teammate seat's current order (read and set). */
@@ -34,6 +39,9 @@ export class SquadCommand {
   private since = 0;
   /** Orders given so far (tests read it). */
   given = 0;
+  /** When a key last typed a character into the box, and the pending send of voice-typed words. */
+  private typedAt = -1e9;
+  private voiceSend: ReturnType<typeof setTimeout> | 0 = 0;
 
   constructor(private host: SquadCommandHost, touch: boolean) {
     this.el = document.createElement('div');
@@ -54,9 +62,28 @@ export class SquadCommand {
     mic.addEventListener('pointercancel', up);
     this.el.querySelector('[data-talk=send]')!.addEventListener('click', () => this.sendTyped());
     this.input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); this.sendTyped(); }
+      if (e.key.length === 1 && !e.isComposing && e.key !== 'Process') this.typedAt = performance.now();
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.sendTyped(); }
       else if (e.key === 'Escape') this.input.blur();
+      else if (!this.input.value && !e.isComposing && GAME_KEYS.has(e.key.toLowerCase())) {
+        // An empty box and a movement or weapon key: the player meant the game, not the box.
+        e.preventDefault();
+        this.input.blur();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: e.key }));
+        return;
+      }
       e.stopPropagation();
+    });
+    // Words from the system's voice typing (Windows Win+H, a phone keyboard's mic) arrive
+    // without key presses: once they stop for a moment they are sent, and the game gets the
+    // keys back (no Enter needed, no WASD typed into the box).
+    this.input.addEventListener('input', () => {
+      if (this.voiceSend) clearTimeout(this.voiceSend);
+      if (performance.now() - this.typedAt < 600) return;
+      this.voiceSend = setTimeout(() => {
+        this.voiceSend = 0;
+        if (this.input.value.trim() && performance.now() - this.typedAt > 600) this.sendTyped();
+      }, VOICE_PAUSE_MS);
     });
     // Taps on the bar are not the field's (no walking or firing through it).
     this.el.addEventListener('pointerdown', (e) => e.stopPropagation());

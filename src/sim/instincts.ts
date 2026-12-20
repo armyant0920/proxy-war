@@ -9,7 +9,9 @@ import { useSkill, maxHp } from './heroes';
 import { allied } from './teams';
 import { pointVisibleTo } from './fog';
 import { tileWalkable } from './map';
-import type { GameState, Mission, PlayerId, Unit, Vec } from './types';
+import { secsToTicks } from './effects';
+import type { Effect } from '../content/types';
+import type { GameState, Mission, Order, PlayerId, Unit, Vec } from './types';
 
 /** How hurt (share of hp) before falling back behind a teammate. */
 const HURT = 0.35;
@@ -20,6 +22,12 @@ const GUARD_RADIUS = 3;
 const THINK_EVERY = 5;
 /** Turning while on watch (share of the way per tick). */
 const LOOK_TURN = 0.25;
+/** Ticks: a blast this close to going off is worth stepping out of (one seen further ahead can wait). */
+const DODGE_AHEAD = 40;
+/** Tiles of margin outside a blast's edge for a safe spot. */
+const DODGE_MARGIN = 0.8;
+/** Ticks after being hurt by something it cannot see that it turns to look for it. */
+const LOOK_FOR_ATTACKER = 40;
 
 /** 16 directions, unit vectors (built with sqrt only). */
 const DIRS: Vec[] = (() => {
@@ -50,6 +58,14 @@ export function updateInstincts(state: GameState): void {
   followers.forEach((u, k) => {
     if (state.tick % THINK_EVERY === (u.id % THINK_EVERY)) place(state, u, leader, squad, enemies, k);
   });
+  // Whatever its order, a hero nobody plays steps out of a blast it sees coming (and out of
+  // an acid pool), and turns to look for whatever hurts it from out of sight.
+  const zones = dangers(state, squad[0]!.owner);
+  for (const u of squad) {
+    if (m.humans.includes(u.owner)) continue;
+    if (zones.length) dodge(state, u, zones);
+    lookForAttacker(state, u, enemies);
+  }
   // Every hero nobody plays covers its teammates and uses its weapons, whatever its job
   // (walking somewhere, holding a post) — except while working a mission spot.
   for (const u of squad) {
@@ -59,6 +75,92 @@ export function updateInstincts(state: GameState): void {
     shoot(state, u, enemies);
     if (posted && u.targetId === null && !u.path) watch(state, u, squad);
   }
+}
+
+/** A place about to be hit, or still burning: where, how far, from when to when (ticks). */
+interface Zone { x: number; y: number; r: number; from: number; until: number }
+
+/** The biggest area in a list of effects (a grenade's blast, an acid splash), and how long it lingers (ticks). */
+function blastOf(effects: Effect[]): { r: number; lingers: number } {
+  let r = 0, lingers = 0;
+  for (const e of effects)
+    if (e.do === 'area') {
+      r = Math.max(r, Number(e.radius ?? 0));
+      const rep = Math.floor(Number(e.repeat ?? 1));
+      if (rep > 1) lingers = Math.max(lingers, (rep - 1) * Math.max(1, secsToTicks(Number(e.every ?? 0.5))));
+    }
+  return { r, lingers };
+}
+
+/**
+ * The enemy's blasts the squad can see coming (each shows a warning, or is a lob in the air
+ * whose landing spot is shown) and the pools still burning. Only what the squad sees: the
+ * same warnings a player gets.
+ */
+function dangers(state: GameState, squadOwner: PlayerId): Zone[] {
+  const out: Zone[] = [];
+  for (const p of state.pending) {
+    if ((p.kind !== 'area' && p.kind !== 'lob') || allied(state, p.owner, squadOwner)) continue;
+    const seen = pointVisibleTo(state, p.x, p.y, squadOwner) || (p.fromX !== undefined && pointVisibleTo(state, p.fromX, p.fromY!, squadOwner));
+    if (!seen) continue;
+    const b = blastOf(p.effects);
+    const r = p.kind === 'area' ? Math.max(p.shape?.radius ?? 0, b.r) : b.r || 1.5;
+    if (r <= 0) continue;
+    out.push({ x: p.x, y: p.y, r, from: p.at, until: p.at + b.lingers + 1 });
+  }
+  for (const s of state.strikes) {
+    if (allied(state, s.owner, squadOwner) || !pointVisibleTo(state, s.x, s.y, squadOwner)) continue;
+    out.push({ x: s.x, y: s.y, r: s.radius, from: s.at, until: s.at + 1 });
+  }
+  return out;
+}
+
+const inZone = (z: Zone, p: Vec, pad: number) => d2(z, p) < (z.r + pad) * (z.r + pad);
+
+/** In a blast about to go off (or a pool): step to the nearest safe spot, then go back to what it was doing. */
+function dodge(state: GameState, u: Unit, zones: Zone[]): void {
+  const now = state.tick;
+  const threats = zones.filter((z) => z.until > now && z.from - now <= DODGE_AHEAD && inZone(z, u, u.radius + 0.2));
+  if (u.order.type === 'dodge') {
+    // Already out of the way: only move again if its spot is now in danger too.
+    const o = u.order;
+    if (!zones.some((z) => z.until > now && z.from - now <= DODGE_AHEAD && inZone(z, o, u.radius + 0.2))) return;
+  } else if (!threats.length) return;
+  const all = zones.filter((z) => z.until > now);
+  // Nearest open ground clear of every blast; away from the nearest threat breaks ties.
+  const t0 = threats[0] ?? all[0]!;
+  const away = norm(u.x - t0.x, u.y - t0.y) ?? { x: -u.fx, y: -u.fy };
+  let best: Vec | null = null, bestScore = Infinity;
+  for (let k = 1; k <= 6; k++) {
+    const step = k * 0.75;
+    for (const dv of DIRS) {
+      const p = { x: u.x + dv.x * step, y: u.y + dv.y * step };
+      if (!tileWalkable(state, Math.floor(p.x), Math.floor(p.y))) continue;
+      if (all.some((z) => inZone(z, p, u.radius + DODGE_MARGIN))) continue;
+      const score = step - 0.4 * (dv.x * away.x + dv.y * away.y);
+      if (score < bestScore - 1e-9) { bestScore = score; best = p; }
+    }
+    if (best) break;
+  }
+  if (!best) return;
+  const until = Math.max(...(threats.length ? threats : all).map((z) => z.until));
+  const resume: Order | null = u.order.type === 'dodge' ? u.order.resume : u.order;
+  u.order = { type: 'dodge', x: best.x, y: best.y, until, resume };
+  u.path = null;
+  u.pathGoal = null;
+}
+
+/** Hurt by something it cannot see (a spitter beyond its cone): turn toward where the hit came from. */
+function lookForAttacker(state: GameState, u: Unit, enemies: Unit[]): void {
+  const h = u.hurtBy;
+  if (!h || state.tick - h.tick > LOOK_FOR_ATTACKER) return;
+  // Already looking at something it can shoot: no need.
+  if (u.targetId !== null && enemies.some((e) => e.id === u.targetId && pointVisibleTo(state, e.x, e.y, u.owner))) return;
+  const n = norm(h.x - u.x, h.y - u.y);
+  if (!n) return;
+  const t = norm(u.fx + (n.x - u.fx) * 0.5, u.fy + (n.y - u.fy) * 0.5) ?? n;
+  u.fx = t.x;
+  u.fy = t.y;
 }
 
 /** Where to stand: a spot behind the leader; badly hurt, behind the healthiest teammate, away from danger. */

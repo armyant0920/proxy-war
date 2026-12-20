@@ -326,6 +326,24 @@ export function updateUnits(state: GameState): void {
       continue;
     }
 
+    if (u.order.type === 'dodge') {
+      const o = u.order;
+      if (state.tick >= o.until) {
+        // The danger is over: back to what it was doing.
+        u.order = o.resume ?? { type: 'idle' };
+        u.targetId = null;
+        resetMotion(u);
+      } else {
+        // Get to the safe spot and wait there (its weapons still fire: instincts).
+        u.targetId = null;
+        if (dist(u.x, u.y, o.x, o.y) > 0.3 && moveToward(state, u, o)) {
+          o.x = u.x;
+          o.y = u.y;
+          resetMotion(u);
+        }
+        continue;
+      }
+    }
     maybeRetreat(state, u, st.maxHp);
     if (u.order.type === 'retreat') {
       const o = u.order;

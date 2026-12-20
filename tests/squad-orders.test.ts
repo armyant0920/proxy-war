@@ -1,6 +1,6 @@
 // M7 stage 6 (first part): teammates carry out the captain's orders as given.
 import { describe, expect, it } from 'vitest';
-import { createMission, observe, step, type GameState, type Unit } from '../src/sim/index';
+import { applyCommand, createMission, observe, step, type GameState, type Unit } from '../src/sim/index';
 import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
 import { LocalAgents } from '../src/bots/local';
 import { orderCommands, SquadBot, type SquadOrder } from '../src/bots/squad-orders';
@@ -63,6 +63,26 @@ describe('squad orders (M7 stage 6)', () => {
     cap.order = { type: 'move', x: cap.x + 5, y: cap.y } as Unit['order'];
     run(200);
     expect(dist(hero(s, 3), hero(s, 0))).toBeLessThan(4);
+  });
+
+  it('following is not standing by: the captain takes a switch, a follower goes and takes the other, the door opens', () => {
+    const { s, bots, run } = game();
+    const [a, b] = s.mission!.objectives.filter((o) => o.kind === 'switch');
+    const cap = hero(s, 0);
+    cap.x = a!.x; cap.y = a!.y;
+    bots[0]!.order = { kind: 'follow' };
+    bots[1]!.order = { kind: 'follow' };
+    applyCommand(s, 0, { type: 'interact', objectiveId: a!.id });
+    const went = new Set<number>();
+    for (let i = 0; i < 20 * 40 && s.mission!.phase === 'door'; i++) {
+      run(1);
+      for (const p of [1, 2]) if (hero(s, p).order.type === 'interact') went.add(p);
+    }
+    expect(s.mission!.phase).not.toBe('door');
+    // Only one of the two followers went; once the door is open it follows again.
+    expect(went.size).toBe(1);
+    run(20 * 5);
+    expect(hero(s, [...went][0]!).order.type).not.toBe('interact');
   });
 
   it('the bomb before the doors are open: the teammate goes to the spot and waits there', () => {

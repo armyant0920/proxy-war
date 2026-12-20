@@ -235,6 +235,8 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.push) o.pushed = true;
     if (u.busyUntil > state.tick) o.casting = u.busyUntil - state.tick;
+    // A squad mission: teammates know what each other is doing (as over the radio).
+    if (u.owner !== pid && state.mission && allied(state, u.owner, pid)) o.order = { ...u.order };
     if (u.owner === pid) {
       o.order = { ...u.order };
       o.targetId = u.targetId;

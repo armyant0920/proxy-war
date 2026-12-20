@@ -102,6 +102,7 @@ export function applyDamage(state: GameState, target: Unit | Building, amount: n
     target.lastCombat = state.tick;
   }
   target.hp -= dealt;
+  if (attacker && !('tx' in target)) target.hurtBy = { x: attacker.x, y: attacker.y, tick: state.tick };
   if (attacker && attacker.hp > 0) {
     const ls = unitDef(state, attacker.type).hero ? unitStats(state, attacker).lifesteal : 0;
     if (ls > 0) attacker.hp = Math.min(maxHp(state, attacker), attacker.hp + dealt * ls);
