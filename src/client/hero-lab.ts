@@ -100,10 +100,10 @@ export class HeroLab {
   /** Which way the hero faces (radians on the ground, x right, y down): the view turns with it. */
   private heading = -Math.PI / 2;
   private weapon = 0;
-  private firing: { id: number } | null = null;
+  private firing: { id: number; t0?: number; moved?: boolean } | null = null;
   private turnDrag: { id: number; x: number; y0: number; turned: boolean } | null = null;
   /** Two sticks: the right thumb's aim stick, and how far a throw goes (tiles). */
-  private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number } | null = null;
+  private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
   private aimDist = 0;
   private aiming = false;
   /** What is left of a quick turn (radians), swung round over a few frames. */
@@ -286,6 +286,13 @@ export class HeroLab {
       if (!this.aiming) this.heading = Math.atan2(h.fy, h.fx);
       this.h3d.aim = this.aiming ? { id: h.id, x: h.x + Math.cos(this.heading) * 3, y: h.y + Math.sin(this.heading) * 3 } : null;
     }
+    // The sight cone, smooth while walking (the tile fog only changes each game step).
+    const cone = h ? this.obs.content.units[h.type]?.cone : undefined;
+    if (MANUAL(this.mode) && h && cone) {
+      const p = this.prev?.units.find((u) => u.id === h.id);
+      const lp = (a: number, b: number) => (p ? a + (b - a) * alpha : b);
+      this.renderer.sightCone = { x: lp(p?.x ?? h.x, h.x), y: lp(p?.y ?? h.y, h.y), fx: lp(p?.fx ?? h.fx, h.fx), fy: lp(p?.fy ?? h.fy, h.fy), ...cone };
+    } else this.renderer.sightCone = null;
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     this.shake *= 0.86;
@@ -302,7 +309,15 @@ export class HeroLab {
     const cmds = this.queue.splice(0).map((command) => ({ player: 0, command }));
     const res = stepSandbox(this.state, cmds, this.settings);
     res.forEach((r, i) => {
-      if (!r.ok && cmds[i]!.command.type === 'useSkill') this.toast(SKILL_NO[r.reason] ?? '現在不能用這個技能');
+      if (cmds[i]!.command.type !== 'useSkill') return;
+      // Counts for tests (and for problem reports): skills the game took and refused.
+      const d = this.root.dataset;
+      if (r.ok) d.casts = String(Number(d.casts ?? 0) + 1);
+      else {
+        d.refused = String(Number(d.refused ?? 0) + 1);
+        d.refusedWhy = r.reason;
+        this.toast(SKILL_NO[r.reason] ?? '現在不能用這個技能');
+      }
     });
     this.prev = this.obs;
     this.obs = observe(this.state, 0);
@@ -431,7 +446,6 @@ export class HeroLab {
     const up = (e: PointerEvent) => {
       if (this.stick?.id === e.pointerId) this.stick = null;
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
-      if (this.firing?.id === e.pointerId) this.firing = null;
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
@@ -439,6 +453,19 @@ export class HeroLab {
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
     hud.addEventListener('pointerdown', (e) => {
       const t = e.target as HTMLElement;
+      if (this.mode === 'twin') {
+        // Two sticks: every button is also a stick, so a thumb that lands on one still aims.
+        // A weapon button takes that weapon (a tap only takes it); the skill button aims the
+        // skill and uses it on letting go (a tap: where the hero faces).
+        const w = t.closest('[data-weapon]') as HTMLElement | null;
+        const sk = t.closest('[data-slot]');
+        if (!w && !sk) return;
+        e.preventDefault();
+        this.touch ||= e.pointerType === 'touch';
+        if (w) this.selectWeapon(Number(w.dataset.weapon));
+        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w ? 'button' : 'skill' };
+        return;
+      }
       if (MANUAL(this.mode)) {
         const fire = t.closest('[data-fire]');
         const w = t.closest('[data-weapon]') as HTMLElement | null;
@@ -452,7 +479,14 @@ export class HeroLab {
           this.turnDrag = { id: e.pointerId, x: e.clientX, y0: e.clientY, turned: false };
           (fire as HTMLElement).classList.add('held');
         }
-        else if (w) { e.preventDefault(); this.selectWeapon(Number(w.dataset.weapon)); }
+        else if (w) {
+          // A weapon button is also a trigger: hold it to fire that weapon (and slide to turn),
+          // so changing weapons does not mean letting go of the fire button first.
+          e.preventDefault();
+          this.selectWeapon(Number(w.dataset.weapon));
+          this.firing = { id: e.pointerId, t0: performance.now(), moved: false };
+          this.turnDrag = { id: e.pointerId, x: e.clientX, y0: e.clientY, turned: false };
+        }
         else if (t.closest('[data-next]')) { e.preventDefault(); this.selectWeapon(this.weapon + 1); }
         else if (sk) { e.preventDefault(); this.followSkill(); }
         return;
@@ -477,6 +511,7 @@ export class HeroLab {
       // Turning: a drag on the right side of the field, the right mouse button, or the fire button.
       if (this.turnDrag?.id === e.pointerId) {
         const dx = e.clientX - this.turnDrag.x;
+        if (this.firing?.id === e.pointerId && (Math.abs(dx) > 2 || Math.abs(e.clientY - this.turnDrag.y0) > 8)) this.firing.moved = true;
         this.heading += dx * TURN_DRAG * (1 + Math.min(TURN_ACCEL_MAX, Math.abs(dx) * TURN_ACCEL));
         this.turnDrag.x = e.clientX;
         // A slide down on a touch screen: turn round (once per press; slide back up to arm it again).
@@ -490,7 +525,15 @@ export class HeroLab {
     const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
     window.addEventListener('pointerup', (e) => {
       if (this.aimStick?.id === e.pointerId) this.releaseAim();
-      if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
+      if (this.firing?.id === e.pointerId) {
+        // A thrown weapon goes when the trigger is let go: press, turn (even right round), let go.
+        // (A quick tap on a weapon button only takes that weapon.)
+        const f = this.firing;
+        const tapped = f.t0 !== undefined && !f.moved && performance.now() - f.t0 < 250;
+        if (this.throwing() && !tapped) this.shotUntil = performance.now() + 300;
+        this.firing = null;
+        releaseFire();
+      }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
       if (this.armed?.touch?.id !== e.pointerId) return;
       this.cast(this.armed.slot);
@@ -696,7 +739,7 @@ export class HeroLab {
     // Holding the trigger: fire the weapon in hand each time it is ready (once per game step).
     const H = this.obs.hero;
     const slot = this.weapons()[this.weapon];
-    const wants = this.firing || this.held.has(' ') || performance.now() < this.shotUntil;
+    const wants = (this.firing && !this.throwing()) || this.held.has(' ') || performance.now() < this.shotUntil;
     if (wants && H && slot !== undefined && H.skills[slot]!.readyIn === 0 && this.firedTick !== this.obs.tick) {
       const at = this.ahead(slot);
       if (at) {
@@ -732,8 +775,11 @@ export class HeroLab {
     if (!a) return;
     const v = this.aimVector();
     const tap = !v && performance.now() - a.t0 < 250;
-    if ((v && this.throwing()) || tap) this.shotUntil = performance.now() + 300;
     this.aimStick = null;
+    // The skill button: used on letting go, where it was aimed (a tap: where the hero faces).
+    if (a.from === 'skill') { this.followSkill(); return; }
+    // A weapon button tapped only takes that weapon; a tap on the field fires once.
+    if ((v && this.throwing()) || (tap && a.from !== 'button')) this.shotUntil = performance.now() + 300;
   }
 
   /**
@@ -781,7 +827,7 @@ export class HeroLab {
     }
     // Fire: holding the mouse button or space, or the aim stick pushed (not for throws: they go on release).
     const H = this.obs.hero;
-    const wants = this.firing || this.held.has(' ') || performance.now() < this.shotUntil || (!!v && !this.throwing());
+    const wants = (this.firing && !this.throwing()) || this.held.has(' ') || performance.now() < this.shotUntil || (!!v && this.aimStick?.from !== 'skill' && !this.throwing());
     if (wants && H && slot !== undefined && H.skills[slot]!.readyIn === 0 && this.firedTick !== this.obs.tick) {
       const at = this.ahead(slot);
       if (at) {
@@ -1078,11 +1124,11 @@ export class HeroLab {
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
       : '<li><b>右鍵</b>點地面走過去，點敵人攻擊；<b>S</b> 停下</li><li><b>Q W E R</b>：按住看範圍，放開往滑鼠方向施放</li>';
     const follow = this.touch
-      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>點武器按鈕換武器；震盪衝擊點一下就往前施放</li>'
-      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉</li>';
+      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li>'
+      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li>';
     const twin = this.touch
-      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>點武器按鈕換武器；震盪衝擊點一下就往瞄準的方向施放</li>'
-      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火（手榴彈丟到滑鼠的位置），<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li>';
+      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li>'
+      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火（手榴彈放開左鍵才丟，丟到滑鼠的位置），<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li>';
     if (this.mode === 'twin') {
       el.innerHTML = `<h3>雙搖桿（測試中）</h3>
       <p>畫面不轉、北方永遠朝上。英雄只看得到瞄準方向的扇形和身邊一小圈，岩石會擋住視線；沒在瞄準時看向走路的方向。</p>

@@ -249,4 +249,73 @@ describe('英雄測試區', () => {
     await page.mouse.up();
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
   }, 120_000);
+
+  it('two sticks on a phone: wherever a resting right thumb lands, pushing it fires; a grenade pushed off its button is thrown', async () => {
+    const W = 844, H = 390;
+    const phone = await openGame({ viewport: { width: W, height: H }, touch: true });
+    const errors: string[] = [];
+    phone.on('pageerror', (e) => errors.push(e.message));
+    await phone.click('[data-action=mmMore]');
+    await phone.click('#mmPanel [data-action=mmHeroLab]');
+    await phone.waitForSelector('#herolab:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#herolab [data-hl="mode:twin"]');
+    await phone.tap('#hlHelp [data-hl=help]');
+    const cdp = await phone.context().newCDPSession(phone);
+    const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
+    const casts = () => phone.evaluate(() => Number((document.querySelector('#herolab') as HTMLElement).dataset.casts ?? 0));
+    // Where a right thumb rests holding a phone sideways: 60–160 px from the right edge, 50–140 px
+    // from the bottom (much of it on the weapon buttons). Each spot: put the thumb down, push, hold.
+    const missed: string[] = [];
+    for (const [ox, oy] of [[150, 130], [120, 100], [95, 70], [75, 55], [140, 60], [65, 120], [110, 140], [85, 95]]) {
+      const x = W - ox!, y = H - oy!;
+      await phone.tap('#hlHud [data-weapon="0"]');
+      const before = await casts();
+      await touch('touchStart', [{ x, y, id: 7 }]);
+      for (let i = 1; i <= 6; i++) { await touch('touchMove', [{ x: x - i * 10, y: y - i * 6, id: 7 }]); await phone.waitForTimeout(30); }
+      await phone.waitForTimeout(400);
+      await touch('touchEnd', []);
+      if ((await casts()) <= before) missed.push(`${x},${y}`);
+    }
+    expect(missed).toEqual([]);
+    // Grenade: push straight off its own button and let go: thrown (its countdown starts).
+    const g = await phone.locator('#hlHud [data-weapon="2"]').boundingBox();
+    const gx = g!.x + g!.width / 2, gy = g!.y + g!.height / 2;
+    await touch('touchStart', [{ x: gx, y: gy, id: 8 }]);
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', [{ x: gx - i * 14, y: gy - i * 8, id: 8 }]); await phone.waitForTimeout(30); }
+    expect(await cooldown(phone, 2)).toBe(0); // not before letting go
+    await touch('touchEnd', []);
+    await cooling(phone, 2);
+    expect(errors).toEqual([]);
+  }, 120_000);
+
+  it('follow view on a phone: grenade goes on letting go, so press, slide down to turn round, let go throws it behind', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await phone.click('[data-action=mmMore]');
+    await phone.click('#mmPanel [data-action=mmHeroLab]');
+    await phone.waitForSelector('#herolab:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#herolab [data-hl="mode:follow"]');
+    await phone.tap('#hlHelp [data-hl=help]');
+    const cdp = await phone.context().newCDPSession(phone);
+    const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
+    const heading = async () => Number(await phone.getAttribute('#herolab', 'data-heading'));
+    // Hold the grenade button itself (no need to pick it first and let go), slide down, let go.
+    const g = await phone.locator('#hlHud [data-weapon="2"]').boundingBox();
+    const gx = g!.x + g!.width / 2, gy = g!.y + g!.height / 2;
+    const h0 = await heading();
+    await touch('touchStart', [{ x: gx, y: gy, id: 9 }]);
+    for (let i = 1; i <= 6; i++) { await touch('touchMove', [{ x: gx, y: gy + i * 14, id: 9 }]); await phone.waitForTimeout(30); }
+    await phone.waitForTimeout(500);
+    expect(Math.abs(Math.abs((await heading()) - h0) - Math.PI)).toBeLessThan(0.35);
+    expect(await cooldown(phone, 2)).toBe(0); // held: not thrown yet
+    await touch('touchEnd', []);
+    await cooling(phone, 2);
+    // A quick tap on a weapon button only picks it.
+    await phone.waitForTimeout(200);
+    const s = await phone.locator('#hlHud [data-weapon="1"]').boundingBox();
+    await phone.tap('#hlHud [data-weapon="1"]');
+    void s;
+    await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="1"].on'));
+  }, 120_000);
 });
