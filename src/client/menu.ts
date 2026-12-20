@@ -4,6 +4,7 @@
 // needs and everything else sits behind 選單 (F10, or Esc when nothing is selected).
 // Buttons carry data-action and are handled by the App like every other HUD button.
 import { LOGO_HTML } from './logo';
+import { esc } from './html';
 
 export interface Settings {
   /** Scroll the map when the mouse is pushed to a screen edge. */
@@ -32,9 +33,6 @@ export function saveSettings(s: Settings): void {
   }
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 
 /** The title screen's frame: logo, the main choices, version. The right panel is filled per choice. */
 export function mainMenuHtml(version: string): string {
@@ -238,7 +236,7 @@ export interface ArtTestChoices {
 
 /** 美術測試區: the battlefield with model-based units and buildings (a test, not the game's final look). */
 export function artTestHtml(c: ArtTestChoices & { looks: { id: string; name: string }[]; sets: { id: string; name: string }[]; progress: number | null }): string {
-  const pickSet = (id: string, v: string) => `<select id="${id}">${c.sets.map((m) => `<option value="${m.id}"${m.id === v ? ' selected' : ''}>${m.name}</option>`).join('')}</select>`;
+  const pickSet = (id: string, v: string) => `<select id="${id}">${c.sets.map((m) => `<option value="${esc(m.id)}"${m.id === v ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
   const radio = (name: string, v: string, label: string, on: boolean) => `<label class="mm-side"><input type="radio" name="${name}" value="${v}"${on ? ' checked' : ''}> ${label}</label>`;
   return `<h2>美術測試區 <span class="mm-test">測試中</span></h2>
     <p class="dim">單位和建築換成用角色編輯器做的模型。兵種和玩法都不變；外觀只是測試，世界觀還沒決定。兩邊可以選不同的套組，就像不同種族對戰。「未來戰爭」是同一種風格的一整套；「廢土拾荒」「外星蟲族」照設定稿做；「混搭」是第一版的各種參考圖。</p>

@@ -35,6 +35,7 @@ import { aiMatchHtml, artTestHtml, desktopHtml, gameMenuHtml, loadSettings, main
 import type { CharEditor } from './char-editor';
 import type { Look } from '../art/rig';
 import { allSets } from '../art/sets';
+import { esc } from './html';
 import { mapFromSource } from '../maps/format';
 import { ContentEditor } from '../editor/content-editor';
 import { Commander } from '../llm/commander';
@@ -317,7 +318,7 @@ class App {
     const bar = $<HTMLDivElement>('arttest');
     bar.hidden = !this.artOn || this.inMenu;
     if (bar.hidden) return;
-    const sel = (id: string, opts: [string, string][], v: string) => `<select id="${id}"${this.artProgress !== null ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    const sel = (id: string, opts: [string, string][], v: string) => `<select id="${id}"${this.artProgress !== null ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
     const sets = allSets().map((m) => [m.id, m.short] as [string, string]);
     bar.innerHTML = `<b>測試</b> 藍軍 ${sel('atBarSet0', sets, this.artChoice.sides[0])} 紅軍 ${sel('atBarSet1', sets, this.artChoice.sides[1])} 風格 ${sel('atBarLook', ART_LOOKS.map((l) => [l.id, l.name]), this.artChoice.look)}
       視角 ${sel('atBarView', [['top', '正上方'], ['tilt', '斜角']], this.artChoice.view)}
@@ -728,17 +729,17 @@ class App {
     }
     const i = this.lobbyInfo;
     const blocked = this.lobbyBase && mixedContentBlocked(this.lobbyBase);
-    const seatName = (s: RoomSummary['seats'][number]) => (s.kind === 'bot' ? `電腦（${STYLES[s.style ?? '']?.name ?? s.style}）` : s.kind === 'agent' ? 'Claude 或其他 AI' : '玩家') + (s.kind !== 'bot' && !s.taken ? '<span class="dim">（空位）</span>' : '');
+    const seatName = (s: RoomSummary['seats'][number]) => (s.kind === 'bot' ? `電腦（${esc(STYLES[s.style ?? '']?.name ?? s.style ?? '')}）` : s.kind === 'agent' ? 'Claude 或其他 AI' : '玩家') + (s.kind !== 'bot' && !s.taken ? '<span class="dim">（空位）</span>' : '');
     const status = (r: RoomSummary) => (r.over ? `已結束${r.winner !== null ? `（${PLAYER_NAMES[r.winner]}勝）` : ''}` : r.started ? `進行中 ${fmtTime(r.tick)}` : '等待玩家');
     const rooms = i
       ? i.rooms.length
-        ? i.rooms.map((r) => `<div class="lobby-room"><div><b>${esc(r.name)}</b> <code>${r.code}</code> <span class="dim">${status(r)}${r.map ? `・地圖 ${esc(r.map)}` : ''}${r.content ? `・內容 ${esc(r.content)}` : ''}${r.window ? `・決策窗口 ${r.window} 秒` : ''}${r.spectators ? `・${r.spectators} 人觀戰` : ''}</span></div>
+        ? i.rooms.map((r) => `<div class="lobby-room"><div><b>${esc(r.name)}</b> <code>${esc(r.code)}</code> <span class="dim">${status(r)}${r.map ? `・地圖 ${esc(r.map)}` : ''}${r.content ? `・內容 ${esc(r.content)}` : ''}${r.window ? `・決策窗口 ${r.window} 秒` : ''}${r.spectators ? `・${r.spectators} 人觀戰` : ''}</span></div>
             <div>${r.seats.map((s, k) => `<span style="color:${playerColor(k)}">${PLAYER_NAMES[k]}</span> ${seatName(s)}`).join(' vs ')}</div>
-            <div>${r.seats.map((s, k) => (s.kind === 'human' && !s.taken && !r.over ? `<button data-action="onlineJoin" data-code="${r.code}" data-seat="${k}">加入${PLAYER_NAMES[k]}</button>` : '')).join(' ')}
-              ${r.seats.map((_, k) => `<button data-action="onlineWatch" data-code="${r.code}" data-seat="${k}">觀戰（${PLAYER_NAMES[k]}視角）</button>`).join(' ')}</div></div>`).join('')
+            <div>${r.seats.map((s, k) => (s.kind === 'human' && !s.taken && !r.over ? `<button data-action="onlineJoin" data-code="${esc(r.code)}" data-seat="${k}">加入${PLAYER_NAMES[k]}</button>` : '')).join(' ')}
+              ${r.seats.map((_, k) => `<button data-action="onlineWatch" data-code="${esc(r.code)}" data-seat="${k}">觀戰（${PLAYER_NAMES[k]}視角）</button>`).join(' ')}</div></div>`).join('')
         : '<p class="dim">這台主機還沒有房間，在下面建立一個。</p>'
       : '';
-    const kinds = (def: string) => [['you', '你'], ['human', '人類（等朋友加入）'], ...((i?.styles ?? ['balanced', 'rush']).map((st) => [`bot:${st}`, `電腦（${STYLES[st]?.name ?? st}）`])), ['agent', 'Claude 或其他 AI（從 Claude 桌面版加入）']]
+    const kinds = (def: string) => [['you', '你'], ['human', '人類（等朋友加入）'], ...((i?.styles ?? ['balanced', 'rush']).map((st) => [esc(`bot:${st}`), `電腦（${esc(STYLES[st]?.name ?? st)}）`])), ['agent', 'Claude 或其他 AI（從 Claude 桌面版加入）']]
       .map(([v, t]) => `<option value="${v}" ${v === def ? 'selected' : ''}>${t}</option>`).join('');
     const mapOpt = this.customMap?.file ? `<option value="current">目前的地圖「${esc(this.customMap.file.name)}」</option>` : '';
     const contentOpt = this.customContent ? `<option value="current" selected>目前的內容「${esc(this.customContent.source.id === 'default' ? '已修改' : this.customContent.name)}」</option>` : '';
@@ -2035,7 +2036,7 @@ class App {
     overlayCard.dataset.kind = 'report';
     overlayCard.innerHTML = `<h3>回報問題</h3>
       <p>按「複製」，貼給 Claude（或任何 AI），再用一兩句話說你遇到什麼狀況，它就能判斷原因、告訴你怎麼做。</p>
-      <textarea id="reportOut" readonly rows="8" style="width:100%">${escapeHtml(text)}</textarea>
+      <textarea id="reportOut" readonly rows="8" style="width:100%">${esc(text)}</textarea>
       <p><button data-action="copyReport" class="mm-go">複製</button> <button data-action="saveReport">存成檔案</button> <button data-action="closeOverlay">關閉</button></p>
       <p class="dim">${this.inMenu ? '內容是遊戲的版本與最近的訊息' : '內容是這一局的狀態與紀錄'}，不含你的帳號或個人資料。</p>`;
     overlay.classList.add('show');
@@ -2048,7 +2049,7 @@ class App {
       : `<h3>匯出這一局</h3>
       <p class="dim">種子 ${this.seed}・遊戲時間 ${fmtTime(this.state.tick)}・${this.log.length} 個指令・版本 ${BUILD}<br>
       內容是種子＋這一局到目前為止的所有指令。遇到問題時複製貼給 Claude，就能精確重建到這一刻。</p>
-      <textarea id="replayOut" readonly rows="4" style="width:100%">${escapeHtml(this.replayJson())}</textarea>
+      <textarea id="replayOut" readonly rows="4" style="width:100%">${esc(this.replayJson())}</textarea>
       <p><button data-action="copyReplay">複製這一局</button> <button data-action="saveReplay">存成檔案</button> <button data-action="copySeed">只複製種子</button></p>`;
     if (!this.inMenu && !this.paused) this.togglePause();
     overlayCard.innerHTML = `${exportPart}
@@ -2158,15 +2159,15 @@ class App {
     const key = `${list.length}:${this.spectate}:${this.revealAll}:${this.pid}`;
     if (key === this.notesKey) return;
     this.notesKey = key;
-    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${escapeHtml(n.detachment ?? '?')}` : n.role === 'lead' ? '指揮官' : '玩家');
+    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${esc(n.detachment ?? '?')}` : n.role === 'lead' ? '指揮官' : '玩家');
     const rows = list
       .slice(-80)
       .reverse()
       .map(
         (n) => `<div class="note ${n.kind}">
           <div class="meta"><span style="color:${playerColor(n.pid)}">●</span> ${fmtTime(n.tick)}　${PLAYER_NAMES[n.pid]}・${who(n)}　<span class="kind">${n.kind === 'report' ? '判斷摘要' : '指令理由'}</span></div>
-          ${n.order ? `<div class="order">${escapeHtml(n.order)}</div>` : ''}
-          <div class="text">${escapeHtml(n.text)}</div>
+          ${n.order ? `<div class="order">${esc(n.order)}</div>` : ''}
+          <div class="text">${esc(n.text)}</div>
         </div>`,
       )
       .join('');
@@ -2179,12 +2180,12 @@ class App {
     const name = (i: number) => {
       const st = r.seats[i];
       if (!st) return '?';
-      return st.kind === 'bot' ? `電腦（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI' : '玩家';
+      return st.kind === 'bot' ? `電腦（${esc(STYLES[st.style ?? '']?.name ?? st.style ?? '')}）` : st.kind === 'agent' ? 'AI' : '玩家';
     };
     if (this.online) {
       const name = (i: number) => {
         const st = r.seats[i];
-        return !st ? '?' : st.kind === 'bot' ? `電腦（${STYLES[st.style ?? '']?.name ?? st.style}）` : st.kind === 'agent' ? 'AI' : i === this.pid && !r.spectator ? '你' : '玩家';
+        return !st ? '?' : st.kind === 'bot' ? `電腦（${esc(STYLES[st.style ?? '']?.name ?? st.style ?? '')}）` : st.kind === 'agent' ? 'AI' : i === this.pid && !r.spectator ? '你' : '玩家';
       };
       return `<span class="dim" title="房號，朋友在主選單「線上對戰」輸入主機位址後加入">房間 <b>${esc(this.online.code)}</b>${r.spectator ? '・觀戰' : ''}：${r.seats.map((_, i) => `${PLAYER_NAMES[i]} ${name(i)}`).join(' vs ')}</span>`;
     }
@@ -2260,7 +2261,7 @@ class App {
     }
     overlayCard.dataset.kind = 'lobby';
     const waits = r.waitingFor.map((i) => ({ i, st: r.seats[i] ? seatStatus({ ...r.seats[i]!, connected: false }, { mine: false, sinceMs: 0, windowMode: false, over: false }) : null }));
-    overlayCard.innerHTML = `<h3>等${waits.map((w) => w.st?.who ?? '對手').join('、')}加入</h3>
+    overlayCard.innerHTML = `<h3>等${esc(waits.map((w) => w.st?.who ?? '對手').join('、'))}加入</h3>
       <p>你是 <b style="color:${playerColor(this.pid)}">${PLAYER_NAMES[this.pid]}</b>。對手一加入，遊戲就會自動開始。</p>
       ${waits.map((w) => (w.st?.action ? `<p><b style="color:${playerColor(w.i)}">${PLAYER_NAMES[w.i]}</b>：${esc(w.st.action)}</p>` : '')).join('')}`;
     overlay.classList.add('show');
@@ -2269,9 +2270,9 @@ class App {
   showExport(r: ReplayFile): void {
     overlayCard.dataset.kind = 'export';
     overlayCard.innerHTML = `<h3>匯出這一局（伺服器記錄）</h3>
-      <p class="dim">種子 ${r.seed}・遊戲時間 ${fmtTime(r.tick)}・${r.commands.length} 個指令・版本 ${r.build}<br>
+      <p class="dim">種子 ${r.seed}・遊戲時間 ${fmtTime(r.tick)}・${r.commands.length} 個指令・版本 ${esc(String(r.build))}<br>
       要從頭觀看：在 Claude 裡打開遊戲，主選單選「觀看重播」，貼上這段。</p>
-      <textarea id="replayOut" readonly rows="5" style="width:100%">${escapeHtml(JSON.stringify(r))}</textarea>
+      <textarea id="replayOut" readonly rows="5" style="width:100%">${esc(JSON.stringify(r))}</textarea>
       <p><button data-action="copyReplay">複製這一局</button> <button data-action="saveReplay">存成檔案</button> <button data-action="closeOverlay">關閉（Esc）</button></p>`;
     overlay.classList.add('show');
     this.helpShown = true;
@@ -2323,7 +2324,7 @@ class App {
       <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
       <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
-      ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${unitDef(this.obs, o.hero.id).name} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
+      ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${esc(unitDef(this.obs, o.hero.id).name)} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
       <span class="stat" title="有收入的據點（已蓋好採集點）／總數">據點 <b>${o.points.filter((p) => p.owner === this.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（另有 ${n} 個還沒蓋採集點）</span>` : ''))(o.points.filter((p) => p.owner === this.pid && !p.paying).length)}</span>`;
     // In a match the top bar keeps what the battle needs; the rest is behind 選單 (F10).
     const controls = `
@@ -2378,12 +2379,12 @@ class App {
     if (b) {
       const def = buildingDef(this.obs, b.type);
       const own = b.owner === this.pid;
-      let h = `<h4 style="color:${playerColor(b.owner)}">${def.name}${own ? '' : `（${PLAYER_NAMES[b.owner]}）`}</h4>`;
+      let h = `<h4 style="color:${playerColor(b.owner)}">${esc(def.name)}${own ? '' : `（${PLAYER_NAMES[b.owner]}）`}</h4>`;
       h += `<div class="row">耐久 ${Math.ceil(b.hp ?? 0)} / ${def.hp}</div>`;
       if (b.complete === false) h += `<div class="row">建造中 ${Math.floor((b.buildProgress ?? 0) * 100)}%<span class="bar"><i data-bar style="width:${(b.buildProgress ?? 0) * 100}%"></i></span></div>`;
       if (own && b.queue) {
         if (b.queue.length) {
-          h += `<div class="row queue">排隊生產：${b.queue.map((t) => `<span>${unitDef(this.obs, t).name}</span>`).join('')}
+          h += `<div class="row queue">排隊生產：${b.queue.map((t) => `<span>${esc(unitDef(this.obs, t).name)}</span>`).join('')}
             <span class="bar"><i data-bar style="width:${(b.produceProgress ?? 0) * 100}%"></i></span></div>`;
         } else if (b.complete) h += `<div class="row dim">目前沒有排隊生產。右鍵點地面可以設定新兵集合的地方。</div>`;
       }
@@ -2393,20 +2394,20 @@ class App {
     if (units.length === 1) {
       const u = units[0]!;
       const def = unitDef(this.obs, u.type);
-      return `<h4 style="color:${playerColor(u.owner)}">${def.name}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
+      return `<h4 style="color:${playerColor(u.owner)}">${esc(def.name)}${u.owner === this.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
         ${u.heroLevel ? `<div class="row">英雄 ${u.heroLevel} 級</div>` : ''}
-        <div class="row">生命 ${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${STANCE_TEXT[u.stance ?? 'defensive']!.name}` : ''}${u.detachment ? `　分隊 ${escapeHtml(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
+        <div class="row">生命 ${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}　狀態 ${u.owner === this.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.pid ? `　姿態 ${esc(STANCE_TEXT[u.stance ?? 'defensive']!.name)}` : ''}${u.detachment ? `　分隊 ${esc(this.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
         <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>`;
     }
     if (units.length > 1) {
       const counts = new Map<UnitType, number>();
       for (const u of units) counts.set(u.type, (counts.get(u.type) ?? 0) + 1);
-      return `<h4>已選取 ${units.length} 個單位</h4>${[...counts].map(([t, n]) => `<span class="chip">${unitDef(this.obs, t).name} × ${n}</span>`).join('')}`;
+      return `<h4>已選取 ${units.length} 個單位</h4>${[...counts].map(([t, n]) => `<span class="chip">${esc(unitDef(this.obs, t).name)} × ${n}</span>`).join('')}`;
     }
     const dets = this.visibleDetachments();
     const detHtml = dets.length
       ? `<div class="row" style="margin-top:4px">分隊${this.revealAll ? '（除錯：含敵方）' : ''}：${dets
-          .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${escapeHtml(d.mission)}">${escapeHtml(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
+          .map((d) => `<span class="chip" style="border-color:${playerColor(d.owner)}" title="${esc(d.mission)}">${esc(d.name)}・${d.unitIds.length} 單位・預算 ${d.share}%</span>`)
           .join('')}</div>`
       : '';
     if (this.remote?.spectator)
@@ -2426,8 +2427,8 @@ class App {
     if (o.heroPick) {
       const left = Math.max(0, Math.ceil((o.heroPick.until - o.tick) / TICK_RATE));
       for (const id of o.heroPick.options) {
-        const skills = heroDef(this.obs, id).skills.map((s) => skillDef(this.obs, s).name).join('、');
-        out.push(`<button data-action="pickHero" data-t="${id}" class="hero">選英雄：${unitDef(this.obs, id).name}<br><small>${skills}・${left} 秒內</small></button>`);
+        const skills = esc(heroDef(this.obs, id).skills.map((s) => skillDef(this.obs, s).name).join('、'));
+        out.push(`<button data-action="pickHero" data-t="${esc(id)}" class="hero">選英雄：${esc(unitDef(this.obs, id).name)}<br><small>${skills}・${left} 秒內</small></button>`);
       }
       return out;
     }
@@ -2436,13 +2437,13 @@ class App {
     if (h.talentChoice)
       h.talentChoice.forEach((t, i) => {
         const d = this.obs.content.talents[t]!;
-        out.push(`<button data-action="talent" data-v="${i}" class="hero" title="${escapeHtml(d.text)}">天賦：${d.name}<br><small>${escapeHtml(TALENT_TEXT[t] ?? d.text)}</small></button>`);
+        out.push(`<button data-action="talent" data-v="${i}" class="hero" title="${esc(d.text)}">天賦：${esc(d.name)}<br><small>${esc(TALENT_TEXT[t] ?? d.text)}</small></button>`);
       });
     h.skills.forEach((s, i) => {
       const key = i === 0 ? 'E' : 'R';
       const state = h.unitId === null ? `復活 ${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒` : !s.unlocked ? `${skillDef(this.obs, s.id).unlock} 級解鎖` : s.readyIn > 0 ? `冷卻 ${Math.ceil(s.readyIn / TICK_RATE)} 秒` : '可用';
       const able = h.unitId !== null && s.unlocked && s.readyIn === 0;
-      out.push(`<button data-action="skill" data-v="${i}" class="hero ${this.mode.kind === 'skill' && this.mode.slot === i ? 'on' : ''}" title="${escapeHtml(SKILL_TEXT[s.id] ?? '')}" ${able ? '' : 'disabled'}>${s.name} <small>(${key})</small><br><small>${state}</small></button>`);
+      out.push(`<button data-action="skill" data-v="${i}" class="hero ${this.mode.kind === 'skill' && this.mode.slot === i ? 'on' : ''}" title="${esc(SKILL_TEXT[s.id] ?? '')}" ${able ? '' : 'disabled'}>${esc(s.name)} <small>(${key})</small><br><small>${state}</small></button>`);
     });
     return out;
   }
@@ -2459,8 +2460,8 @@ class App {
         const key = ['Q', 'W'][i];
         const queued = (b.queue ?? []).filter((q) => q === t).length;
         const making = b.queue?.[0] === t;
-        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${t}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="Shift＋點擊（或 Shift＋${key ?? ''}）一次排滿">
-          ${queued ? `<span class="qn">×${queued}</span>` : ''}${def.name}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small>
+        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${esc(t)}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="Shift＋點擊（或 Shift＋${key ?? ''}）一次排滿">
+          ${queued ? `<span class="qn">×${queued}</span>` : ''}${esc(def.name)}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small>
           ${making ? `<span class="qbar"><i style="width:${Math.round((b.produceProgress ?? 0) * 100)}%"></i></span>` : ''}</button>`);
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
@@ -2484,7 +2485,7 @@ class App {
       }
       const cur = new Set(sel.map((u) => u.stance ?? 'defensive'));
       for (const [k, v] of Object.entries(STANCE_TEXT))
-        parts.push(`<button data-action="stance" data-v="${k}" title="${v.tip}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${v.name}</button>`);
+        parts.push(`<button data-action="stance" data-v="${k}" title="${esc(v.tip)}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${esc(v.name)}</button>`);
     }
     const ownsPoint = o.points.some((p) => p.owner === this.pid);
     for (const [t, key, tip] of [
@@ -2496,7 +2497,7 @@ class App {
       const d = buildingDef(this.obs, t);
       const able = o.resources >= d.cost && (t !== 'collector' || ownsPoint);
       parts.push(`<button data-action="build" data-t="${t}" title="${tip}" class="${this.mode.kind === 'build' && this.mode.type === t ? 'on' : ''}" ${able ? '' : 'disabled'}>
-        ${d.name} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
+        ${esc(d.name)} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
     }
     return parts.join('');
   }
@@ -2840,9 +2841,6 @@ class App {
   }
 }
 
-function escapeHtml(t: string): string {
-  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
 
 function fmtTime(tick: number): string {
   const s = Math.floor(tick / TICK_RATE);
@@ -3064,7 +3062,7 @@ void detectServer().then((info) => {
         app.update = rel.tag_name;
         const note = document.createElement('div');
         note.id = 'mm-update';
-        note.innerHTML = `有新版本 ${escapeHtml(rel.tag_name)}：主選單「在 Claude 對話裡指揮」可以下載。`;
+        note.innerHTML = `有新版本 ${esc(rel.tag_name)}：主選單「在 Claude 對話裡指揮」可以下載。`;
         mainMenu.querySelector('.mm-foot')?.after(note);
         app.toast(`proxy-war 有新版本 ${rel.tag_name}，主選單「在 Claude 對話裡指揮」可以下載`, 8000);
       }
@@ -3075,9 +3073,6 @@ void detectServer().then((info) => {
   else app.openOnlineDialog(location.origin, info);
 });
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 
 type LlmSaved = Partial<Record<Provider, { baseUrl: string; model: string; apiKey?: string; maxTokens?: number; timeoutSec?: number; extra?: string; blueModel?: string; thinking?: string; language?: string }>> & {
   last?: Provider;

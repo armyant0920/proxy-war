@@ -247,9 +247,13 @@ export class Gateway {
    * next step. The budget is spent even if the simulation later rejects the
    * command, so probing with invalid commands is not free.
    */
-  submit(id: number, command: Command): { ok: true } | { ok: false; reason: GatewayReject; retryInTicks?: number } {
+  submit(id: number, command: Command): { ok: true } | { ok: false; reason: GatewayReject | 'BAD_ARGS'; retryInTicks?: number } {
     const c = this.controllers.get(id);
     if (!c) return { ok: false, reason: 'NOT_SEATED' };
+    // Commands arrive from the network as any JSON: anything that is not an object with a type is
+    // refused here (not charged), so nothing below can trip over it.
+    if (!command || typeof command !== 'object' || Array.isArray(command) || typeof (command as { type?: unknown }).type !== 'string')
+      return { ok: false, reason: 'BAD_ARGS' };
     const denied = this.permitted(c, command);
     if (denied) return { ok: false, reason: denied };
     this.sync(c);
@@ -259,7 +263,13 @@ export class Gateway {
     }
     this.queue.push({ player: c.pid, command });
     if (typeof command.note === 'string' && command.note.trim()) {
-      this.log(c, 'order', command.note.trim().slice(0, NOTES.maxOrderNote), describeCommand(command, this.state, c.pid));
+      let order: string;
+      try {
+        order = describeCommand(command, this.state, c.pid);
+      } catch {
+        order = String(command.type).slice(0, 40);
+      }
+      this.log(c, 'order', command.note.trim().slice(0, NOTES.maxOrderNote), order);
     }
     return { ok: true };
   }

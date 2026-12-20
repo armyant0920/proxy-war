@@ -3,6 +3,7 @@
 // Inputs (guideline, message) are built once per section and survive the
 // frequent log updates, so typing is never interrupted.
 import type { Commander } from '../llm/commander';
+import { esc } from './html';
 
 export interface PanelSection {
   key: string;
@@ -191,6 +192,3 @@ function set(el: HTMLElement, text: string, cls?: string): void {
   if (cls !== undefined && el.className !== cls) el.className = cls;
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
