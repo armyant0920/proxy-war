@@ -253,6 +253,16 @@ describe('英雄測試區', () => {
     await page.mouse.up({ button: 'right' });
     await cooling(page, 2);
     expect(await page.$eval('#hlHud .hl-skill.on', (e) => e.getAttribute('data-slot'))).toBe('1');
+    // The frame meter (P), and switching layers off to see which one is slow.
+    await page.keyboard.press('p');
+    await page.waitForFunction(() => /每秒 \d+ 張/.test(document.querySelector('#hlPerf')?.textContent ?? ''));
+    for (const k of ['gl', 'fog', 'fx']) await page.click(`#hlPerfOff [data-hl="perfoff:${k}"]`);
+    expect(await page.$$eval('#hlPerfOff button.on', (b) => b.length)).toBe(3);
+    await page.waitForTimeout(300);
+    expect(await page.$eval('canvas.hl-3d', (c) => (c as HTMLCanvasElement).hidden)).toBe(true);
+    for (const k of ['gl', 'fog', 'fx']) await page.click(`#hlPerfOff [data-hl="perfoff:${k}"]`);
+    await page.keyboard.press('p');
+    expect(await page.$eval('#hlPerfOff', (e) => (e as HTMLElement).hidden)).toBe(true);
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
   }, 120_000);
 
