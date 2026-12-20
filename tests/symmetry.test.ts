@@ -4,6 +4,10 @@ import { createGame, step } from '../src/sim/index';
 import { UNITS } from './defaults';
 import { generateMap } from '../src/sim/map';
 import { addUnit, run, testGame } from './helpers';
+import { LAB_CONTENT } from '../src/content/lab';
+import { createUnit } from '../src/sim/entities';
+import { updateFog, VISIBLE } from '../src/sim/fog';
+import type { GameMap } from '../src/sim/index';
 
 // Fairness between the two seats. The map is point-symmetric, so with the same
 // bot on both sides the game should stay a mirror image of itself. Floating
@@ -50,5 +54,56 @@ describe('seat fairness', () => {
     run(s, 1);
     expect(a.hp).toBeLessThanOrEqual(0);
     expect(b.hp).toBeLessThanOrEqual(0);
+  });
+
+  it('cone vision (follow view) is a mirror image for mirrored units behind mirrored rock (#63)', () => {
+    const W = 30;
+    const H = 30;
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    // Rock right next to the unit and the reported case: rocks at [12,13], [11,14], facing (√½, √½).
+    const cases: { rocks: [number, number][]; x: number; y: number; fx: number; fy: number }[] = [
+      { rocks: [[12, 13], [11, 14]], x: 10.5, y: 12.5, fx: Math.sqrt(0.5), fy: Math.sqrt(0.5) },
+    ];
+    for (let k = 0; k < 40; k++) {
+      const rocks: [number, number][] = [];
+      for (let i = 0; i < 25; i++) rocks.push([4 + Math.floor(rnd() * 22), 4 + Math.floor(rnd() * 22)]);
+      const ax = rnd() * 2 - 1;
+      const ay = rnd() * 2 - 1;
+      const len = Math.sqrt(ax * ax + ay * ay) || 1;
+      // Tile centres and half tiles: the lines cross tile corners exactly, where sampling used to differ.
+      cases.push({ rocks, x: 6 + Math.floor(rnd() * 18) + (k % 2 ? 0.5 : 0), y: 6 + Math.floor(rnd() * 18) + 0.5, fx: ax / len, fy: ay / len });
+    }
+    for (const [ci, c] of cases.entries()) {
+      const terrain = new Uint8Array(W * H);
+      for (const [x, y] of c.rocks) {
+        terrain[y * W + x] = 1;
+        terrain[(H - 1 - y) * W + (W - 1 - x)] = 1;
+      }
+      const map: GameMap = { width: W, height: H, terrain, starts: [{ x: 2, y: 2 }, { x: W - 2, y: H - 2 }], points: [] };
+      const s = createGame({ seed: 1, map, content: { ...LAB_CONTENT, startUnits: [] }, heroes: false });
+      s.units = [];
+      s.buildings = [];
+      if (terrain[Math.floor(c.y) * W + Math.floor(c.x)]) continue;
+      const a = createUnit(s, 0, 'trooper_follow', c.x, c.y);
+      const b = createUnit(s, 1, 'trooper_follow', W - c.x, H - c.y);
+      a.fx = c.fx;
+      a.fy = c.fy;
+      b.fx = -c.fx;
+      b.fy = -c.fy;
+      s.vision.forEach((v) => v.fill(0));
+      updateFog(s);
+      const diff: string[] = [];
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const p0 = s.vision[0]![y * W + x] === VISIBLE;
+          const p1 = s.vision[1]![(H - 1 - y) * W + (W - 1 - x)] === VISIBLE;
+          if (p0 !== p1) diff.push(`${x},${y}`);
+        }
+      expect(diff, `case ${ci}`).toEqual([]);
+    }
   });
 });
