@@ -34,6 +34,15 @@ const PROP_MODELS: Record<string, ModelDef> = {
       ...[-0.25, 0.25].map((x) => ({ shape: 'capsule' as const, size: [0.15, 0.2], at: [x, 0.72, 0.02] as [number, number, number], rot: [0, 0, 90] as [number, number, number], color: 'bag' })),
     ],
   },
+  gas: {
+    palette: { red: '#b8382a', band: '#f2c230', cap: '#8f8a80' },
+    parts: [
+      { shape: 'cyl', size: [0.26, 0.62], at: [0, 0.31, 0], color: 'red' },
+      { shape: 'cyl', size: [0.27, 0.1], at: [0, 0.42, 0], color: 'band' },
+      { shape: 'cyl', size: [0.27, 0.1], at: [0, 0.2, 0], color: 'band' },
+      { shape: 'cyl', size: [0.1, 0.12], at: [0, 0.67, 0], color: 'cap' },
+    ],
+  },
   crate: {
     palette: { wood: '#9a6a3a', dark: '#5a3a1e', metal: '#6b6f74' },
     parts: [
@@ -138,7 +147,7 @@ export class Hero3D {
 
   /** Height of an obstacle's model in tiles. */
   propHeight(type: string): number {
-    return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : 0.6;
+    return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : type === 'gas' ? 0.75 : 0.6;
   }
 
   /** Height of a unit's body in tiles (for bars and marks over its head). */

@@ -275,6 +275,10 @@ export interface CreatureDef {
    *  within `trigger` of it (its ability lands on the hero after a warning). With no unseen spot, it waits. */
   trigger?: number;
   sense?: number;
+  /** spitter-like: only uses its ability on a hero it has a clear straight line to (cover stops its shot). */
+  line?: boolean;
+  /** How it is drawn, if not as its kind (e.g. "stinger"). */
+  look?: string;
 }
 
 export interface PropDef {
@@ -284,4 +288,6 @@ export interface PropDef {
   hp: number;
   /** Takes no damage (a door that only opens by the mission, a wall piece). */
   unbreakable?: boolean;
+  /** Goes off when it breaks (a gas canister): effects at its middle; an area with who "all" hurts everyone. */
+  onBreak?: Effect[];
 }

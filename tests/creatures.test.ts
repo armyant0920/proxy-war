@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyCommand, createMission, observe, step, CREATURE_SEAT, type GameState, type Unit } from '../src/sim/index';
 import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
 import { createUnit } from '../src/sim/entities';
+import { placeProp } from '../src/sim/effects';
 
 /** The first level emptied of creatures, no waves or hunter unless a test turns them on. */
 function empty(): GameState {
@@ -63,17 +64,21 @@ describe('creatures', () => {
     const lk = creature(s, 'burrower', 20.5, 8.5);
     lk.burrowed = true;
     s.units.find((u) => u === lk)!.order = { type: 'idle' };
-    run(s, 2);
+    // Pinned where it is, a target dummy: otherwise it tunnels toward the hero (its sense
+    // reaches as far as a grenade), and whether the grenade lands on it depends on when it thinks.
+    const at = { x: lk.x, y: lk.y };
+    const pin = (ticks: number) => { for (let i = 0; i < ticks; i++) { if (lk.burrowed) { lk.x = at.x; lk.y = at.y; lk.order = { type: 'idle' }; } step(s); } };
+    pin(2);
     expect(observe(s, 0).units.find((u) => u.id === lk.id)?.burrowed).toBe(true);
     const hp0 = lk.hp;
     const slots = s.content.heroes[HIVE_LEVEL.hero]!.skills;
     const rifle = slots.findIndex((id) => s.content.skills[id]!.weapon && s.content.skills[id]!.target !== 'point' && s.content.skills[id]!.range > 6);
     const frag = slots.findIndex((id) => s.content.skills[id]!.weapon && s.content.skills[id]!.target === 'point');
     applyCommand(s, 0, { type: 'useSkill', slot: rifle, x: lk.x, y: lk.y });
-    run(s, 20);
+    pin(20);
     expect(lk.hp).toBe(hp0);
     applyCommand(s, 0, { type: 'useSkill', slot: frag, x: lk.x, y: lk.y });
-    run(s, 40);
+    pin(40);
     expect(lk.hp).toBeLessThan(hp0);
     expect(lk.burrowed).toBe(false);
   });
@@ -198,5 +203,61 @@ describe('creatures', () => {
     const b2 = s.units.find((u) => u.type === 'hunter')!;
     expect(b2.hp).toBeCloseTo(hp1 * 1.5, 0);
     expect(observe(s, 0).mission).toBeDefined();
+  });
+
+  // v0.43: cover is worth taking.
+  it('stinger: does not shoot at a hero behind cover; one in the open it aims at (a warning), then hits', () => {
+    const s = empty();
+    const h = only(s, { x: 4.5, y: 14.5 });
+    const st = creature(s, 'stinger', 11.5, 14.5);
+    // A wall of cover between them.
+    for (const y of [13, 14, 15]) placeProp(s, 'crate', 7, y);
+    run(s, 60);
+    expect(s.pending.some((p) => p.skill === 'spine')).toBe(false);
+    expect(h.hp).toBe(100000);
+    // Out in the open (and still in its sight): it winds up first (a warning), then the spine lands.
+    h.x = 4.5; h.y = 19.5;
+    st.x = 11.5; st.y = 19.5;
+    let warned = false;
+    for (let i = 0; i < 80 && h.hp === 100000; i++) { run(s, 1); if (s.pending.some((p) => p.skill === 'spine' && p.kind === 'cast')) warned = true; }
+    expect(warned).toBe(true);
+    expect(h.hp).toBeLessThan(100000);
+  });
+
+  it('gas canister: shooting it sets it off, hurting everyone near (bugs and heroes) and breaking cover; a canister next to it goes off too', () => {
+    const s = empty();
+    only(s, { x: 2.5, y: 2.5 });
+    expect(placeProp(s, 'gas', 6, 2)).toBeTruthy();
+    expect(placeProp(s, 'gas', 8, 2)).toBeTruthy();
+    expect(placeProp(s, 'crate', 6, 4)).toBeTruthy();
+    const bug = creature(s, 'swarmer', 7.5, 3.5);
+    const mate = hero(s, 1); mate.x = 9.5; mate.y = 3.5;
+    const hp = mate.hp;
+    s.props.find((p) => p.type === 'gas' && p.tx === 6)!.hp = 0;
+    run(s, 3);
+    expect(bug.hp).toBeLessThanOrEqual(0);
+    const at = (tx: number, ty: number) => s.props.some((p) => p.tx === tx && p.ty === ty);
+    expect(at(6, 4)).toBe(false); // the crate broke
+    expect(at(8, 2)).toBe(false); // the second canister went off too
+    expect(mate.hp).toBeLessThan(hp);
+  });
+
+  it('hunter: turns on a hero clearly closer than the one backing off; its heavy blow comes with a warning', () => {
+    const s = empty();
+    applyCommand(s, 0, { type: 'startMission' });
+    const a = only(s, { x: 20.5, y: 20.5 });
+    const b = hero(s, 1); b.x = 26.5; b.y = 20.5; b.hp = 100000;
+    b.order = { type: 'steer', dx: 0, dy: 0, autoFire: false };
+    const hu = creature(s, 'hunter', 22.5, 20.5);
+    hu.targetId = a.id;
+    run(s, 12);
+    // A backs off far; B is right there.
+    a.x = 4.5; a.y = 20.5;
+    hu.x = 25.0; hu.y = 20.5;
+    run(s, 12);
+    expect(hu.targetId).toBe(b.id);
+    let warned = false;
+    for (let i = 0; i < 80 && !warned; i++) { run(s, 1); warned = s.pending.some((p) => p.skill === 'rend' && p.kind === 'area'); }
+    expect(warned).toBe(true);
   });
 });

@@ -483,9 +483,10 @@ export function pushStep(state: GameState, u: Unit): boolean {
   return true;
 }
 
-/** Obstacles that fell this tick: free their tiles. */
+/** Obstacles that fell this tick: free their tiles; one that goes off when broken (gas) goes off. */
 export function clearProps(state: GameState): void {
   if (!state.props.some((p) => p.hp <= 0)) return;
+  const fell = state.props.filter((p) => p.hp <= 0);
   for (const p of state.props) {
     if (p.hp > 0) continue;
     for (let y = p.ty; y < p.ty + p.h; y++)
@@ -495,6 +496,13 @@ export function clearProps(state: GameState): void {
       }
   }
   state.props = state.props.filter((p) => p.hp > 0);
+  // After the tiles are free (its blast may break the next one: that goes off next tick).
+  for (const p of fell) {
+    const fx = state.content.props[p.type]?.onBreak;
+    if (!fx?.length) continue;
+    const x = p.tx + p.w / 2, y = p.ty + p.h / 2;
+    runEffects(state, { owner: -1, casterId: 0, skill: `prop:${p.type}`, x, y, dx: 1, dy: 0, px: x, py: y, range: 0 }, fx);
+  }
 }
 
 /** Place an obstacle (maps and scenarios). False if its tiles are not free. */

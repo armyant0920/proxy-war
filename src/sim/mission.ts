@@ -51,6 +51,7 @@ function parse(level: Level): Parsed {
       else if (ch === 'r') props.push({ type: 'rocks', tx: x, ty: y });
       else if (ch === 'c' && row[x - 1] !== 'c') props.push({ type: 'cover', tx: x, ty: y });
       else if (ch === 'x') props.push({ type: 'crate', tx: x, ty: y });
+      else if (ch === 'g') props.push({ type: 'gas', tx: x, ty: y });
       else if (ch === 'n') nests.push(c);
       else if (level.creatures[ch]) creatures.push({ type: level.creatures[ch]!, ...c });
     }

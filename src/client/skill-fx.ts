@@ -140,7 +140,8 @@ export class SkillFx {
         const at = u ? { x: u.x, y: u.y } : { x: p.x, y: p.y };
         const c = cam.toScreen(at.x, at.y);
         ctx.save();
-        ctx.strokeStyle = '#fff2b0';
+        // An enemy's wind-up is a warning (where its shot will go): red.
+        ctx.strokeStyle = obs.allies?.includes(p.owner) === false ? '#ff6a4a' : '#fff2b0';
         ctx.lineWidth = Math.max(2, z * 0.09);
         ctx.globalAlpha = 0.9;
         ctx.beginPath(); ctx.arc(c.x, c.y, z * (1.2 - 0.6 * k), 0, TAU); ctx.stroke();
@@ -423,6 +424,14 @@ function drawProp(ctx: CanvasRenderingContext2D, cam: Camera, p: NonNullable<Obs
     ctx.strokeRect(s.x + z * 0.08, s.y + z * 0.08, w - z * 0.16, h - z * 0.16);
     ctx.beginPath(); ctx.moveTo(s.x + z * 0.1, s.y + z * 0.1); ctx.lineTo(s.x + w - z * 0.1, s.y + h - z * 0.1);
     ctx.moveTo(s.x + w - z * 0.1, s.y + z * 0.1); ctx.lineTo(s.x + z * 0.1, s.y + h - z * 0.1); ctx.stroke();
+  } else if (p.type === 'gas') {
+    // A red canister with a yellow hazard band (it goes off when shot).
+    const cx = s.x + w / 2, cy = s.y + h / 2, r = Math.min(w, h) * 0.34;
+    ctx.fillStyle = '#b8382a'; ctx.strokeStyle = '#4a120c'; ctx.lineWidth = Math.max(1, z * 0.05);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#f2c230'; ctx.lineWidth = Math.max(1.5, z * 0.08);
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.62, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#d8d2c4'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.25, 0, TAU); ctx.fill();
   } else {
     ctx.fillStyle = '#7d776c';
     ctx.fillRect(s.x, s.y, w, h);

@@ -7,6 +7,28 @@
       "h": 1,
       "hp": 1000,
       "unbreakable": true
+    },
+    "gas": {
+      "name": "燃氣瓶",
+      "w": 1,
+      "h": 1,
+      "hp": 40,
+      "onBreak": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "here",
+          "radius": 2.8,
+          "who": "all",
+          "structures": 3,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": 220
+            }
+          ]
+        }
+      ]
     }
   },
   "units": {
@@ -68,7 +90,7 @@
     "hunter": {
       "name": "獵殺者",
       "hp": 3200,
-      "damage": 70,
+      "damage": 22,
       "range": 1,
       "cooldown": 1.1,
       "speed": 3.1,
@@ -78,7 +100,28 @@
       "buildTime": 0,
       "pop": 0,
       "creature": {
-        "kind": "hunter"
+        "kind": "hunter",
+        "ability": "rend"
+      }
+    },
+    "stinger": {
+      "name": "刺針蟲",
+      "hp": 140,
+      "damage": 6,
+      "range": 0.7,
+      "cooldown": 1,
+      "speed": 2.4,
+      "sight": 12,
+      "radius": 0.4,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "spitter",
+        "ability": "spine",
+        "keep": 8,
+        "line": true,
+        "look": "stinger"
       }
     }
   },
@@ -163,6 +206,68 @@
                   "time": 0.25
                 }
               ]
+            }
+          ]
+        }
+      ]
+    },
+    "spine": {
+      "name": "刺針",
+      "text": "aims for a moment (a line shows where it will go), then fires a fast spine straight ahead; it stops at the first thing in its way, so cover blocks it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 13,
+      "cooldown": 3.5,
+      "unlock": 1,
+      "windup": 0.8,
+      "p": {
+        "damage": 60,
+        "speed": 22
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.25,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "rend": {
+      "name": "重擊",
+      "text": "the hunter rears up: after a warning, everything around it is hit hard and thrown back (step out of the circle)",
+      "kind": "effects",
+      "target": "point",
+      "range": 2.2,
+      "cooldown": 3,
+      "unlock": 1,
+      "p": {
+        "damage": 130,
+        "radius": 2.4,
+        "delay": 0.7,
+        "distance": 2.5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
             }
           ]
         }

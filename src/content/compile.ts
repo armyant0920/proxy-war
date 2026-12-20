@@ -112,6 +112,8 @@ export function validateContent(src: unknown): ContentError[] {
         if (!['swarm', 'spitter', 'lurker', 'hunter'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker or hunter');
         if (c.ability !== undefined && (typeof c.ability !== 'string' || !isObj((s.skills as Record<string, unknown> | undefined)?.[c.ability]))) err(`${p}.creature.ability`, 'must be a skill id');
         for (const k of ['gather', 'near', 'keep', 'trigger', 'sense']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+        if (c.line !== undefined && typeof c.line !== 'boolean') err(`${p}.creature.line`, 'must be true or false');
+        if (c.look !== undefined && typeof c.look !== 'string') err(`${p}.creature.look`, 'must be a name');
       }
     }
     if (u.cone !== undefined) {
@@ -264,6 +266,9 @@ export function validateContent(src: unknown): ContentError[] {
       }
     });
   };
+
+  // Obstacles that go off when broken (a gas canister): plain numbers, no skill params.
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.onBreak !== undefined) effectsOk(`props.${k}.onBreak`, pr.onBreak, {}, 0);
 
   const KINDS = ['buff', 'strike', 'dash', 'effects'];
   const TARGETS = ['self', 'point', 'unit', 'direction'];
