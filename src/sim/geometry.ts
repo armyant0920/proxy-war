@@ -50,7 +50,7 @@ export function lineWalkable(state: GameState, ax: number, ay: number, bx: numbe
 }
 
 /** Slab test: does segment a→b intersect the closed box [minX,maxX]×[minY,maxY]? */
-function segmentHitsBox(
+export function segmentHitsBox(
   ax: number, ay: number, bx: number, by: number,
   minX: number, minY: number, maxX: number, maxY: number,
 ): boolean {
