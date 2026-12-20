@@ -2,6 +2,7 @@ import { unitDef, buildingDef } from './defs';
 
 import { buildingCenter, cosDeg, segmentHitsBox } from './geometry';
 import type { Building, GameState, PlayerId, Unit } from './types';
+import { allied } from './teams';
 
 export const UNEXPLORED = 0;
 export const EXPLORED = 1;
@@ -67,6 +68,22 @@ function revealCone(state: GameState, vis: Uint8Array, u: Unit, cone: { angle: n
 
 const EPS = 1e-7;
 
+/** Teammates see what each other sees (and have explored what each other explored). */
+function shareTeamVision(state: GameState): void {
+  const teams = new Map<number, number[]>();
+  for (const p of state.players) teams.set(p.team, [...(teams.get(p.team) ?? []), p.id]);
+  for (const ids of teams.values()) {
+    if (ids.length < 2) continue;
+    const all = ids.map((id) => state.vision[id]!);
+    const first = all[0]!;
+    for (let i = 0; i < first.length; i++) {
+      let v = 0;
+      for (const vis of all) if (vis[i]! > v) v = vis[i]!;
+      for (const vis of all) vis[i] = v;
+    }
+  }
+}
+
 /** Recompute every player's vision and update their memory of enemy buildings. */
 export function updateFog(state: GameState): void {
   const { width, height } = state.map;
@@ -85,11 +102,12 @@ export function updateFog(state: GameState): void {
     const c = buildingCenter(b);
     reveal(state.vision[b.owner]!, width, height, c.x, c.y, buildingDef(state, b.type).sight + Math.max(b.w, b.h) / 2);
   }
+  shareTeamVision(state);
   // Building memory: remember what is seen, forget what is seen to be gone.
   for (const p of state.players) {
     const mem = state.memory[p.id]!;
     for (const b of state.buildings) {
-      if (b.owner === p.id || b.hp <= 0) continue;
+      if (allied(state, b.owner, p.id) || b.hp <= 0) continue;
       if (buildingVisibleTo(state, b, p.id)) {
         mem.set(b.id, { id: b.id, type: b.type, owner: b.owner, tx: b.tx, ty: b.ty, w: b.w, h: b.h });
       }
@@ -110,7 +128,7 @@ function rectVisible(state: GameState, pid: PlayerId, tx: number, ty: number, w:
 }
 
 export function buildingVisibleTo(state: GameState, b: Building, pid: PlayerId): boolean {
-  if (b.owner === pid) return true;
+  if (allied(state, b.owner, pid)) return true;
   return rectVisible(state, pid, b.tx, b.ty, b.w, b.h);
 }
 
@@ -122,5 +140,5 @@ export function pointVisibleTo(state: GameState, x: number, y: number, pid: Play
 }
 
 export function unitVisibleTo(state: GameState, u: { owner: PlayerId; x: number; y: number }, pid: PlayerId): boolean {
-  return u.owner === pid || pointVisibleTo(state, u.x, u.y, pid);
+  return allied(state, u.owner, pid) || pointVisibleTo(state, u.x, u.y, pid);
 }

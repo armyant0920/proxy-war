@@ -22,6 +22,8 @@ export interface GameOptions {
   heroes?: boolean;
   /** Game content (default: content/default.json). */
   content?: Content;
+  /** Team per player (default: everyone on their own). Allies never hurt each other and share vision. */
+  teams?: number[];
 }
 
 export function createGame(opts: GameOptions): GameState {
@@ -40,7 +42,7 @@ export function createGame(opts: GameOptions): GameState {
     nextId: 1,
     map,
     occupancy: new Int32Array(n),
-    players: map.starts.map((_, id) => ({ id, resources: content.economy.startResources, alive: true, hero: null })),
+    players: map.starts.map((_, id) => ({ id, resources: content.economy.startResources, alive: true, hero: null, team: opts.teams?.[id] ?? id })),
     units: [],
     buildings: [],
     points: [],
