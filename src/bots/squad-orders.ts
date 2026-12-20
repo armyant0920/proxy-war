@@ -17,6 +17,14 @@ export type SquadOrder =
   /** Its own judgement: the scripted plan (who works which spot, who covers whom). */
   | { kind: 'free' };
 
+/**
+ * A one-off on top of the standing order: throw a grenade (the hero's thrown weapon) at a spot,
+ * walking closer first if it is out of reach; then back to the standing order. Given up after
+ * `ACTION_TICKS` if it cannot be done (the weapon not ready, the way blocked).
+ */
+export type SquadAction = { kind: 'throw'; x: number; y: number };
+const ACTION_TICKS = 8 * 20;
+
 const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
 function heroOf(obs: Observation, seat: number): ObsUnit | undefined {
@@ -68,8 +76,40 @@ export function orderText(obs: Observation | null, order: SquadOrder, spotName: 
 export class SquadBot implements Controller {
   readonly name = 'squad';
   order: SquadOrder = { kind: 'free' };
+  /** A one-off being carried out (see SquadAction), and the tick it is given up at. */
+  action: (SquadAction & { until?: number }) | null = null;
   constructor(private humans: number[] = []) {}
   decide(obs: Observation): Command[] {
+    const a = this.action;
+    if (a) {
+      a.until ??= obs.tick + ACTION_TICKS;
+      const step = actionCommands(obs, obs.playerId, a);
+      if (step.done || obs.tick >= a.until) this.action = null;
+      // While it lasts the standing order waits (it would walk the hero back out of reach).
+      if (step.commands.length || this.action) return step.commands;
+    }
     return orderCommands(obs, obs.playerId, this.order, this.humans);
   }
+}
+
+/**
+ * The next step of a one-off: commands to give now (none: on the way, or waiting for the weapon),
+ * and whether it is over (thrown, or it cannot be done at all).
+ */
+export function actionCommands(obs: Observation, seat: number, a: SquadAction): { commands: Command[]; done: boolean } {
+  const me = heroOf(obs, seat);
+  const skills = obs.hero?.skills ?? [];
+  const slot = skills.findIndex((s) => s.target === 'point' && s.unlocked);
+  if (!me || slot < 0) return { commands: [], done: true };
+  const sk = skills[slot]!;
+  const d = Math.sqrt(d2(me, a));
+  if (d > sk.range) {
+    // Out of reach: walk until it is (to a point on the way, a tile inside the reach).
+    const k = (d - sk.range + 1) / d;
+    const to = { x: me.x + (a.x - me.x) * k, y: me.y + (a.y - me.y) * k };
+    const o = me.order;
+    return { commands: o?.type === 'move' && d2(o, to) < 1 ? [] : [{ type: 'move', unitIds: [me.id], x: to.x, y: to.y }], done: false };
+  }
+  if (sk.readyIn > 0) return { commands: [], done: false };
+  return { commands: [{ type: 'useSkill', slot, x: a.x, y: a.y }], done: true };
 }

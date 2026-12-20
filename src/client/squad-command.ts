@@ -4,7 +4,7 @@
 // bar says so. What the teammates then do goes through their agents and the gateway.
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
 import { parseTalk, SQUAD_NAMES, talkPrompt, type SquadReply } from '../bots/squad-talk';
-import type { SquadOrder } from '../bots/squad-orders';
+import type { SquadAction, SquadOrder } from '../bots/squad-orders';
 import type { Observation } from '../sim/index';
 import { esc } from './html';
 import { Voice } from './voice';
@@ -14,6 +14,8 @@ export interface SquadCommandHost {
   /** Each teammate seat's current order (read and set). */
   order(seat: number): SquadOrder | undefined;
   setOrder(seat: number, order: SquadOrder): void;
+  /** A one-off on top of the standing order (throw a grenade there). */
+  setAction(seat: number, action: SquadAction): void;
   /** Where the captain points now (mouse, or ahead of the aim), if anywhere. */
   aim(): { x: number; y: number } | null;
   /** A teammate says something (speech bubble). */
@@ -142,9 +144,11 @@ export class SquadCommand {
     for (const r of replies) {
       // Waiting in place is an order too, but it does not start the mission.
       const u = obs.units.find((x) => x.owner === r.seat && obs.content.units[x.type]?.hero);
-      const stays = r.order.kind === 'hold' && !!u && Math.hypot(u.x - r.order.x, u.y - r.order.y) < 1.5;
+      const o = r.order;
+      const stays = !!o && o.kind === 'hold' && !!u && Math.hypot(u.x - o.x, u.y - o.y) < 1.5;
       if (!stays) starts = true;
-      this.host.setOrder(r.seat, r.order);
+      if (o) this.host.setOrder(r.seat, o);
+      if (r.action) this.host.setAction(r.seat, r.action);
       if (!said.has(r.seat)) { this.host.say(r.seat, r.reply); said.add(r.seat); }
       this.given++;
     }

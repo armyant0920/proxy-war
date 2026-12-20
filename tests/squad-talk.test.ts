@@ -27,8 +27,17 @@ describe('talking to the squad (M7 stage 6)', () => {
     const sw = s.obs.mission!.objectives.find((o) => o.kind === 'switch')!;
     const r = parseTalk(`好的：{"orders":[{"to":["獵鷹"],"do":"work","spot":${sw.id},"reply":"收到，去開關"},{"to":["綠色","小明"],"do":"follow","reply":"跟上"},{"to":"all","do":"wait","reply":"待命"}]}`, s);
     if ('error' in r) throw new Error(r.error);
-    expect(r.replies.map((x) => [x.seat, x.order.kind])).toEqual([[1, 'work'], [2, 'follow'], [1, 'hold'], [2, 'hold'], [3, 'hold']]);
+    expect(r.replies.map((x) => [x.seat, x.order?.kind])).toEqual([[1, 'work'], [2, 'follow'], [1, 'hold'], [2, 'hold'], [3, 'hold']]);
     expect(r.replies[0]!.reply).toBe('收到，去開關');
+  });
+
+  it('the prompt lists the squad\'s weapons (from the content); "throw" becomes a one-off, the standing order kept', () => {
+    const s = situation();
+    const p = talkPrompt('獵鷹往那邊丟手榴彈', s);
+    expect(p).toContain('手榴彈 (thrown at a spot up to 9 tiles away, ready again 6 s after use)');
+    const r = parseTalk('{"orders":[{"to":["獵鷹"],"do":"throw","x":20.5,"y":10.5,"reply":"丟了！"}]}', s);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.replies).toEqual([{ seat: 1, action: { kind: 'throw', x: 20.5, y: 10.5 }, reply: '丟了！' }]);
   });
 
   it('a place in rock is moved to the nearest floor; a spot that does not exist is dropped', () => {

@@ -3,7 +3,7 @@
 // each teammate it concerns. Claude only reads the words; the teammates' agents carry the
 // orders out through the gateway (squad-orders). Situation text for the AI is in English.
 import type { Observation } from '../sim/index';
-import type { SquadOrder } from './squad-orders';
+import type { SquadAction, SquadOrder } from './squad-orders';
 
 /** The teammates' call signs (seats 1–3) and their colours, as the captain sees them. */
 export const SQUAD_NAMES: { seat: number; name: string; colour: string }[] = [
@@ -12,10 +12,11 @@ export const SQUAD_NAMES: { seat: number; name: string; colour: string }[] = [
   { seat: 3, name: '烏鴉', colour: '紫色' },
 ];
 
-/** One teammate's part of the answer: its new order, and what it says back. */
+/** One teammate's part of the answer: its new standing order and/or a one-off, and what it says back. */
 export interface SquadReply {
   seat: number;
-  order: SquadOrder;
+  order?: SquadOrder;
+  action?: SquadAction;
   reply: string;
 }
 
@@ -72,11 +73,20 @@ export function talkPrompt(words: string, s: TalkSituation): string {
   const spots = (obs.mission?.objectives ?? []).map((o) =>
     `- #${o.id} ${SPOT_WORD[o.kind]} at (${o.x.toFixed(1)}, ${o.y.toFixed(1)})${o.done ? ', done' : o.active ? ', can be done now' : ', not yet'}${o.kind === 'switch' ? ' (both switches must be held at the same time to open the doors)' : ''}`).join('\n');
   const foes = obs.units.filter((u) => !obs.allies.includes(u.owner));
+  // Their weapons (all four carry the same as the captain, from the game's content).
+  const SEC = 20;
+  const gear = (obs.hero?.skills ?? []).map((sk) => {
+    const def = obs.content.skills[sk.id];
+    const cd = def && 'cooldown' in def ? Math.round(Number((def as { cooldown: number }).cooldown) / SEC) : 0;
+    return `${sk.name} (${sk.target === 'point' ? `thrown at a spot up to ${sk.range} tiles away` : `range ${sk.range}`}${cd >= 2 ? `, ready again ${cd} s after use` : ''})`;
+  }).join(', ');
   const phase = obs.mission ? { door: 'open the doors (hold both switches together)', bomb: 'plant the bomb', extract: 'get everyone to the way out before the bomb goes off', won: 'won', lost: 'lost' }[obs.mission.phase] : '';
   return `You relay a squad captain's spoken or typed orders to three AI teammates in a top-down co-op shooter (a squad of four against alien bugs). For this test the teammates obey every order exactly; your job is only to understand what the captain wants and turn it into orders.
 
 Teammates (the captain may use a name, a colour, or speak to everyone):
 ${mates}
+
+Every squad member carries: ${gear || 'their guns'}. Teammates fire their guns by themselves at enemies they see, and throw grenades into crowds by themselves when it is safe; on an order they throw one where told.
 
 The captain: ${me ? `at (${me.x.toFixed(1)}, ${me.y.toFixed(1)})` : 'down'}${s.aim ? `, pointing at (${s.aim.x.toFixed(1)}, ${s.aim.y.toFixed(1)})` : ''}.
 Mission: ${phase}${obs.mission && !obs.mission.begun ? ' — not started yet: the squad is waiting for the captain\'s first order' : ''}.
@@ -95,10 +105,11 @@ Orders you can give each teammate:
 - "wait": stay exactly where it is now.
 - "work" with "spot": go and do that mission spot (hold a switch, plant the bomb, or go to the way out).
 - "free": do the mission by its own judgement.
+- "throw" with "x","y": throw a grenade at that spot now (it walks closer first if the spot is out of reach), then go on with its current order. Can be given together with another order to the same teammate as a separate entry.
 
 Reply with ONLY one JSON object:
-{"orders": [{"to": ["<name>", ...] or "all", "do": "follow" | "hold" | "wait" | "work" | "free", "x": <number>, "y": <number>, "spot": <spot number>, "reply": "<what that teammate answers, a few words of spoken Traditional Chinese, e.g. 收到，去左邊開關>"}]}
-Teammates not mentioned keep their orders. If the words are not an order, give an empty "orders" list and put a short Traditional Chinese answer in "say". If you are unsure who or where, pick the most likely reading and say it in the reply.`;
+{"orders": [{"to": ["<name>", ...] or "all", "do": "follow" | "hold" | "wait" | "work" | "free" | "throw", "x": <number>, "y": <number>, "spot": <spot number>, "reply": "<what that teammate answers, a few words of spoken Traditional Chinese, e.g. 收到，去左邊開關>"}]}
+Teammates not mentioned keep their orders. If the words are not an order, give an empty "orders" list and put a short Traditional Chinese answer (at most about 20 characters) in "say". If you are unsure who or where, pick the most likely reading and say it in the reply. Replies are spoken out loud in a speech bubble: keep each one short.`;
 }
 
 /**
@@ -123,6 +134,10 @@ export function parseTalk(text: string, s: TalkSituation): { replies: SquadReply
     if (!to.length) continue;
     const reply = typeof raw.reply === 'string' ? raw.reply.slice(0, 40) : '收到';
     for (const seat of to) {
+      if (raw.do === 'throw') {
+        if (typeof raw.x === 'number' && typeof raw.y === 'number') replies.push({ seat, action: { kind: 'throw', x: Math.max(0, Math.min(W - 0.5, raw.x)), y: Math.max(0, Math.min(H - 0.5, raw.y)) }, reply });
+        continue;
+      }
       let order: SquadOrder | null = null;
       if (raw.do === 'follow') order = { kind: 'follow' };
       else if (raw.do === 'free') order = { kind: 'free' };

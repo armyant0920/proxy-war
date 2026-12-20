@@ -388,7 +388,14 @@ describe('英雄測試區', () => {
     await page.keyboard.up('v');
     await page.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('山貓：跟著隊長'));
     expect(await roster()).toContain('烏鴉：守在指定位置');
-    expect(await page.evaluate(() => (window as unknown as { __squadPrompts: number }).__squadPrompts)).toBe(2);
+    // A one-off on top of the standing order: a grenade where the mouse points.
+    await page.mouse.move(700, 380);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('烏鴉往那邊丟手榴彈');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => (window as unknown as { __squadPrompts: number }).__squadPrompts === 3);
+    await page.waitForFunction(() => document.querySelector('#hlHud') && !(document.querySelector('#hlTalkState')?.textContent ?? '').includes('在聽'));
+    expect(await roster()).toContain('烏鴉：守在指定位置');
     // The typed order was a real one: the mission's clock runs.
     expect(await roster()).not.toContain('等你下令');
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
