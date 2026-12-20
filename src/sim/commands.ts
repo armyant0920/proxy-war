@@ -8,6 +8,7 @@ import { chooseTalent, pendingTalents, pickHero, useSkill } from './heroes';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
+import { allied } from './teams';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -190,7 +191,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const units = ownUnits(state, pid, cmd.unitIds);
       if (!units.length) return reject('NO_UNITS');
       const target = isNum(cmd.targetId) ? getEntity(state, cmd.targetId) : undefined;
-      if (!target || target.owner === pid) return reject('TARGET_INVALID');
+      if (!target || allied(state, target.owner, pid)) return reject('TARGET_INVALID');
       const visible = 'tx' in target ? buildingVisibleTo(state, target, pid) : unitVisibleTo(state, target, pid);
       if (!visible) return reject('TARGET_INVALID');
       for (const u of units) {

@@ -5,6 +5,7 @@ import { dist, distToRect } from './geometry';
 import { nearestFreeSpot } from './map';
 import type { Building, EntityId, GameState, HeroState, PlayerId, Unit } from './types';
 import { castEffects, resolveEffects, stunned } from './effects';
+import { allied, hostile } from './teams';
 
 // Heroes are ordinary units whose numbers come from their player's HeroState:
 // level growth, talents and skill buffs. Everything here reads plain data from
@@ -202,7 +203,7 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
     });
   } else if (def.kind === 'dash') {
     const t = target.unitId !== undefined ? getUnit(state, target.unitId) : undefined;
-    if (!t || t.hp <= 0 || t.owner === pid) return 'TARGET_INVALID';
+    if (!t || t.hp <= 0 || allied(state, t.owner, pid)) return 'TARGET_INVALID';
     if (dist(u.x, u.y, t.x, t.y) - unitDef(state, t.type).radius > n.range) return 'OUT_OF_RANGE';
     u.dash = { targetId: t.id, damage: n.damage ?? 0, speedMult: n.speedMult ?? 1, until: state.tick + state.content.heroRules.dashMax };
     u.path = null;
@@ -228,8 +229,8 @@ export function updateHeroes(state: GameState): void {
   if (due.length) {
     state.strikes = state.strikes.filter((s) => s.at > state.tick);
     for (const s of due) {
-      const hitU = state.units.filter((u) => u.hp > 0 && (s.friendlyFire || u.owner !== s.owner) && dist(u.x, u.y, s.x, s.y) <= s.radius + unitDef(state, u.type).radius);
-      const hitB = state.buildings.filter((b) => b.hp > 0 && b.owner !== s.owner && distToRect(s.x, s.y, b) <= s.radius);
+      const hitU = state.units.filter((u) => u.hp > 0 && (s.friendlyFire || hostile(state, u.owner, s.owner)) && dist(u.x, u.y, s.x, s.y) <= s.radius + unitDef(state, u.type).radius);
+      const hitB = state.buildings.filter((b) => b.hp > 0 && hostile(state, b.owner, s.owner) && distToRect(s.x, s.y, b) <= s.radius);
       for (const u of hitU) applyDamage(state, u, s.damage);
       for (const b of hitB) applyDamage(state, b, s.damage * s.buildingMult);
       state.events.push({ shooterId: s.id, targetId: 0, x1: s.x, y1: s.y, x2: s.x, y2: s.y, melee: false, blast: s.radius });
@@ -244,7 +245,7 @@ export function updateHeroes(state: GameState): void {
       if (b.p.regen) u.hp = Math.min(maxHp(state, u), u.hp + b.p.regen / TICK_RATE);
       if (b.p.burnDps && b.p.burnRadius)
         for (const e of state.units)
-          if (e.hp > 0 && e.owner !== u.owner && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + unitDef(state, e.type).radius)
+          if (e.hp > 0 && hostile(state, e.owner, u.owner) && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + unitDef(state, e.type).radius)
             applyDamage(state, e, b.p.burnDps / TICK_RATE, u);
     }
   }

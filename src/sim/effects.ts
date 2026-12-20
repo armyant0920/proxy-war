@@ -12,6 +12,7 @@ import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, 
 
 export { cosDeg } from './geometry';
 import { cosDeg } from './geometry';
+import { allied, hostile } from './teams';
 
 const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
 
@@ -331,10 +332,10 @@ function area(state: GameState, ctx: EffectCtx, e: Extract<Effect, { do: 'area' 
     fx: 'area', skill: ctx.skill, shape: e.shape, r: R,
     ...(e.shape === 'cone' ? { angle: n(e.angle, 60) } : {}), ...(e.shape === 'line' ? { width: halfW * 2 } : {}),
   });
-  const side = (owner: PlayerId) => (who === 'all' ? true : who === 'allies' ? owner === ctx.owner : owner !== ctx.owner);
+  const side = (owner: PlayerId) => (who === 'all' ? true : who === 'allies' ? allied(state, owner, ctx.owner) : hostile(state, owner, ctx.owner));
   const hitUnits = state.units.filter((u) => u.hp > 0 && side(u.owner) && inShape(u.x, u.y, unitDef(state, u.type).radius) && (!e.blocked || clearShot(state, ox, oy, u.x, u.y)));
   const hitBuildings = structures > 0 && who !== 'allies'
-    ? state.buildings.filter((b) => b.hp > 0 && b.owner !== ctx.owner && rectInShape(b, inShape))
+    ? state.buildings.filter((b) => b.hp > 0 && hostile(state, b.owner, ctx.owner) && rectInShape(b, inShape))
     : [];
   const hitProps = structures > 0 ? state.props.filter((p) => p.hp > 0 && rectInShape(p, inShape)) : [];
   const base: EffectCtx = { ...ctx, x: ox, y: oy, structures };
@@ -382,9 +383,9 @@ export function updateEffects(state: GameState): void {
       if (t !== null) found.push({ t, kind, e });
     };
     for (const u of state.units)
-      if (u.hp > 0 && u.owner !== m.owner && !m.hit.includes(u.id)) consider(enterCircle(m.x, m.y, bx, by, u.x, u.y, unitDef(state, u.type).radius + m.width), 'unit', u);
+      if (u.hp > 0 && hostile(state, u.owner, m.owner) && !m.hit.includes(u.id)) consider(enterCircle(m.x, m.y, bx, by, u.x, u.y, unitDef(state, u.type).radius + m.width), 'unit', u);
     for (const b of state.buildings)
-      if (b.hp > 0 && b.owner !== m.owner) consider(enterBox(m.x, m.y, bx, by, b.tx - m.width, b.ty - m.width, b.tx + b.w + m.width, b.ty + b.h + m.width), 'building', b);
+      if (b.hp > 0 && hostile(state, b.owner, m.owner)) consider(enterBox(m.x, m.y, bx, by, b.tx - m.width, b.ty - m.width, b.tx + b.w + m.width, b.ty + b.h + m.width), 'building', b);
     for (const p of state.props) if (p.hp > 0) consider(enterBox(m.x, m.y, bx, by, p.tx, p.ty, p.tx + p.w, p.ty + p.h), 'prop', p);
     const wall = shotBlockedAt(state, m.x, m.y, bx, by);
     // An obstacle's own tiles count as the obstacle, not as a wall.

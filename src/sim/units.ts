@@ -8,6 +8,7 @@ import { findPath } from './pathfinding';
 import { applyDamage, dashStep, unitStats } from './heroes';
 import { pushStep, rooted, stunned } from './effects';
 import type { Building, GameState, Unit, Vec } from './types';
+import { allied } from './teams';
 
 const REPATH_COOLDOWN = 10;
 
@@ -65,7 +66,7 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
   let bestD = Infinity;
   const inPost = (p: Vec) => (!post || dist(p.x, p.y, post.x, post.y) <= post.r) && (!ahead || ahead(p));
   for (const e of state.units) {
-    if (e.hp <= 0 || e.owner === u.owner) continue;
+    if (e.hp <= 0 || allied(state, e.owner, u.owner)) continue;
     const d = edgeDistance(u, e);
     if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
     const group = d <= range && TACTICS.focusFire ? 0 : 1;
@@ -80,7 +81,7 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
   if (best) return best;
   let bestB: Building | undefined;
   for (const b of state.buildings) {
-    if (b.hp <= 0 || b.owner === u.owner) continue;
+    if (b.hp <= 0 || allied(state, b.owner, u.owner)) continue;
     const d = edgeDistance(u, b);
     if (d > radius || !inPost(buildingCenter(b)) || !buildingVisibleTo(state, b, u.owner)) continue;
     if (d < bestD) {

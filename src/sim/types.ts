@@ -219,6 +219,8 @@ export interface Player {
   resources: number;
   alive: boolean;
   hero: HeroState | null;
+  /** The side this player is on (head-to-head: its own id; a squad shares one). */
+  team: number;
 }
 
 /** What a player last saw of an enemy building (shown under fog). */

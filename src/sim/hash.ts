@@ -27,6 +27,7 @@ export function hashState(state: GameState): string {
     num(p.id);
     num(p.resources);
     num(p.alive ? 1 : 0);
+    if (p.team !== p.id) num(1000 + p.team); // (only squads: head-to-head hashes stay as they were)
     const h = p.hero;
     if (h) {
       str(h.id);
