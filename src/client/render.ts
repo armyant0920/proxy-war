@@ -435,10 +435,16 @@ export class Renderer {
     return c;
   }
 
+  private fogKey: { vision: Uint8Array | null; reveal: boolean; explored: number } = { vision: null, reveal: false, explored: -1 };
   private updateFog(obs: Observation, revealAll: boolean): void {
     // Fog is drawn at 2 px per tile and softened, so its edge follows the
     // sight circles instead of a tile staircase. Purely visual: anything
     // outside vision is not in the observation in the first place.
+    // Vision changes once a game step (20 times a second), not every frame: rebuild only then
+    // (rebuilding every frame made garbage that the browser had to stop and clear now and then).
+    const k = this.fogKey;
+    if (k.vision === obs.vision && k.reveal === revealAll && k.explored === this.fogExplored) return;
+    this.fogKey = { vision: obs.vision, reveal: revealAll, explored: this.fogExplored };
     const { width, height } = obs.map;
     const W2 = width * 2, H2 = height * 2;
     if (this.fogCanvas.width !== W2) this.fogCanvas.width = W2;
