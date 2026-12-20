@@ -9,6 +9,7 @@ import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
 import { allied } from './teams';
+import { startInteract } from './mission';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -21,6 +22,8 @@ export type CommandBody =
   | { type: 'stop'; unitIds: EntityId[] }
   /** Direct control (ARPG style): walk this way until told otherwise; (0, 0) stands still. Shoots what is in range, never chases. */
   | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
+  /** Squad mission: your hero goes to a mission spot and works it (see Mission). Moving or new orders stop it. */
+  | { type: 'interact'; objectiveId: EntityId }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
   | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
@@ -79,7 +82,10 @@ export type RejectReason =
   | 'STUNNED'
   | 'BUSY'
   | 'NO_TALENT_PENDING'
-  | 'FORTIFIED';
+  | 'FORTIFIED'
+  /** interact: no mission, no such mission spot, or it is not the time for it. */
+  | 'NO_MISSION'
+  | 'NOT_NOW';
 
 export type CommandResult = { ok: true } | { ok: false; reason: RejectReason };
 
@@ -296,6 +302,10 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (player.hero) return reject('ALREADY_PICKED');
       if (!hasDef(state.content.heroes, cmd.hero)) return reject('BAD_HERO');
       return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
+    }
+    case 'interact': {
+      const err = startInteract(state, pid, cmd.objectiveId);
+      return err ? reject(err) : { ok: true };
     }
     case 'useSkill': {
       if (!Number.isInteger(cmd.slot)) return reject('BAD_ARGS');

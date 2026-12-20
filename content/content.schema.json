@@ -792,6 +792,10 @@
           "type": "number",
           "minimum": 1,
           "description": "耐久"
+        },
+        "unbreakable": {
+          "type": "boolean",
+          "description": "打不壞（例如只有任務能打開的閘門）"
         }
       }
     },
