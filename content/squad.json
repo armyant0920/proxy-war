@@ -61,8 +61,8 @@
       "creature": {
         "kind": "lurker",
         "ability": "burrow_burst",
-        "trigger": 2.2,
-        "spot": 3.5
+        "trigger": 3.2,
+        "sense": 9
       }
     },
     "hunter": {
@@ -85,17 +85,19 @@
   "skills": {
     "acid_spit": {
       "name": "酸液",
-      "text": "a lob of acid that splashes after a short delay and slows",
+      "text": "a lob of acid: after a warning it splashes and leaves a pool that keeps hurting and slowing for a while",
       "kind": "effects",
       "target": "point",
       "range": 9,
       "cooldown": 4,
       "unlock": 1,
       "p": {
-        "damage": 45,
+        "damage": 28,
         "radius": 1.6,
         "delay": 0.6,
-        "slow": 2
+        "slow": 2,
+        "pool": 4,
+        "every": 0.75
       },
       "effects": [
         {
@@ -107,6 +109,8 @@
               "shape": "circle",
               "radius": "$radius",
               "delay": "$delay",
+              "repeat": "$pool",
+              "every": "$every",
               "onHit": [
                 {
                   "do": "damage",
@@ -121,36 +125,44 @@
             }
           ]
         }
-      ]
+      ],
+      "windup": 0.6
     },
     "burrow_burst": {
       "name": "破土",
-      "text": "bursts out of the ground, hurting and throwing back everyone around",
+      "text": "lunges out of the ground: after a warning, the spot it lunges at is hit hard and thrown back",
       "kind": "effects",
-      "target": "direction",
-      "range": 3,
+      "target": "point",
+      "range": 4.2,
       "cooldown": 8,
       "unlock": 1,
       "p": {
         "damage": 140,
-        "radius": 2.4,
-        "distance": 2
+        "radius": 1.6,
+        "distance": 2,
+        "delay": 0.6
       },
       "effects": [
         {
-          "do": "area",
-          "shape": "circle",
-          "at": "caster",
-          "radius": "$radius",
-          "onHit": [
+          "do": "lob",
+          "speed": 30,
+          "onLand": [
             {
-              "do": "damage",
-              "amount": "$damage"
-            },
-            {
-              "do": "knockback",
-              "distance": "$distance",
-              "time": 0.25
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$delay",
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                },
+                {
+                  "do": "knockback",
+                  "distance": "$distance",
+                  "time": 0.25
+                }
+              ]
             }
           ]
         }

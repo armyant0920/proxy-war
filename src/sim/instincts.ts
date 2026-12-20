@@ -113,10 +113,11 @@ function protect(state: GameState, m: Mission, u: Unit, squad: Unit[], enemies: 
 function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
   const h = state.players[u.owner]?.hero;
   if (!h) return;
-  let t = u.targetId !== null ? enemies.find((e) => e.id === u.targetId) : undefined;
+  let t = u.targetId !== null ? enemies.find((e) => e.id === u.targetId && !e.burrowed) : undefined;
   if (!t) {
-    // Nothing chosen yet: the nearest enemy it can see within reach of its longest weapon.
-    t = nearest(enemies.filter((e) => pointVisibleTo(state, e.x, e.y, u.owner)), u);
+    // Nothing chosen yet: the nearest enemy it can see. A buried one (a mound) only a grenade reaches.
+    const seenFoes = enemies.filter((e) => pointVisibleTo(state, e.x, e.y, u.owner));
+    t = nearest(seenFoes.filter((e) => !e.burrowed), u) ?? nearest(seenFoes, u);
   }
   if (!t) return;
   const d = Math.sqrt(d2(t, u));
@@ -134,8 +135,15 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
       const crowd = enemies.filter((e) => d2(e, t!) <= r * r).length;
       const safe = !state.units.some((a) => a.hp > 0 && allied(state, a.owner, u.owner) && d2(a, t!) <= (r + 0.5) * (r + 0.5));
       if (crowd >= 3 && d <= reach && safe) { pick = slot; at = { x: t!.x, y: t!.y }; }
-    } else if (reach < 6 && d <= reach * 0.85) pick = slot;
+    } else if (reach < 6 && d <= reach * 0.85 && !t!.burrowed) pick = slot;
   });
+  if (t.burrowed) {
+    // A mound: a grenade if one is ready and nobody of ours is close to it.
+    const g = skills.findIndex((id, slot) => state.content.skills[id]?.weapon && state.content.skills[id]!.target === 'point' && ready(slot) && d <= (state.content.skills[id]!.range ?? 0));
+    const safe = !state.units.some((a) => a.hp > 0 && allied(state, a.owner, u.owner) && d2(a, t!) <= 2.5 * 2.5);
+    if (g < 0 || !safe) return;
+    pick = g;
+  }
   if (pick < 0) {
     let longest = -1, len = 0;
     skills.forEach((id, slot) => {
