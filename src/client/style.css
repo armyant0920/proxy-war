@@ -35,7 +35,7 @@ a.btn:hover { background: #4a6b39; }
 #commands button { text-align: left; line-height: 1.2; padding: 4px 6px; font-size: 13px; }
 #commands small { color: #aab09f; }
 .dim { color: #8f957f; }
-#toasts { position: absolute; z-index: 45; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#toasts { position: absolute; z-index: 60; top: 10px; left: 50%; transform: translateX(-50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 #toasts div { background: rgba(23, 27, 20, 0.94); border: 1px solid #6b7a52; padding: 5px 12px; border-radius: 4px; }
 #overlay { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); }
 #overlay.show { display: flex; }
@@ -393,6 +393,21 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #chareditor #chSmall { width: 72px; height: 72px; }
   #chareditor .me-top button { padding: 3px 6px; font-size: 12px; }
 }
+/* Phone held sideways (short and wide): narrower side columns, a smaller toolbar, a longer parts list. */
+@media (max-height: 560px) and (min-width: 701px) {
+  #chareditor .ce-list { width: 132px; padding: 4px; }
+  #chareditor .ce-list button { padding: 2px 6px; font-size: 12px; }
+  #chareditor .ce-list .ch-note { display: none; }
+  #chareditor .ce-list select { max-width: 100%; }
+  #chareditor .me-side { width: 280px; padding: 6px 8px; }
+  #chareditor .ch-bar { top: 4px; left: 4px; right: 4px; gap: 3px 8px; font-size: 11px; }
+  #chareditor .ch-bar button { padding: 1px 5px; font-size: 11px; }
+  #chareditor .ch-hint { display: none; }
+  #chareditor #chSmall { width: 64px; height: 64px; }
+  #chareditor .ch-parts { max-height: calc(100vh - 170px); }
+  #chareditor .ch-parts button { padding: 1px 6px; font-size: 12px; }
+  #chareditor .ch-tabs button { padding: 3px 7px; font-size: 12px; }
+}
 #chareditor .ch-new { margin: 6px 0 0; text-align: left; border: 1px dashed #4e5a42 !important; }
 #chareditor .ch-spec { padding-left: 20px; line-height: 1.6; }
 #chareditor #chSpec { font-size: 12px; }
@@ -433,7 +448,11 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-help h3 { margin: 10px 0 4px; }
 #herolab .hl-help ul { padding-left: 20px; margin: 6px 0; }
 @media (max-width: 760px), (pointer: coarse) {
-  #herolab .hl-top { gap: 6px; font-size: 13px; }
+  /* Phone: every button stays on screen — the bar wraps onto more rows instead of scrolling sideways. */
+  #herolab .hl-top { gap: 4px 6px; font-size: 13px; flex-wrap: wrap; white-space: normal; overflow-x: visible; padding: 4px 6px; min-height: 0; }
+  #herolab .hl-top > b, #herolab .hl-top .ch-test, #herolab .hl-top .grow { display: none; }
+  #herolab .hl-top button { padding: 3px 7px; white-space: nowrap; min-height: 34px; } /* finger-sized from the start: no jump on the first touch */
+  #herolab .hl-group { gap: 3px; flex-wrap: nowrap; }
   #herolab .hl-hud { justify-content: space-between; }
   #herolab .hl-hero { width: 170px; padding: 6px 8px; }
   #herolab .hl-skills { display: grid; grid-template-columns: repeat(2, 64px); gap: 8px; }

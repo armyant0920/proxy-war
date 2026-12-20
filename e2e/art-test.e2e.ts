@@ -1,6 +1,6 @@
 // 測試中: the art test battlefield and the character editor, from the main menu, with no commands typed.
 import { afterAll, describe, expect, it } from 'vitest';
-import { closeBrowser, JARGON, openGame } from './helpers';
+import { closeBrowser, JARGON, openGame, toastOnTop } from './helpers';
 
 afterAll(closeBrowser);
 
@@ -118,6 +118,41 @@ describe('角色編輯器：依設定稿做一套', () => {
       await page.click('#mmPanel [data-action=mmArtTest]');
     });
     expect(await visibleText(page, '#mmPanel')).toContain('自訂：世界 B｜蟲');
+    await page.context().close();
+  });
+});
+
+describe('角色編輯器：手機橫拿', () => {
+  it('parts have plain names, the parts list and the model have room, messages show over the editor', async () => {
+    // Not inside Claude: asking Claude says why it cannot, and that message must be seen (#60).
+    const page = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmCharEditor]');
+    await page.waitForSelector('#chareditor:not([hidden])');
+    await page.waitForSelector('#chSide [data-part]');
+    // #75: what a part hangs on is in plain words, never the model's English ids.
+    const hangs = await page.$$eval('#chSide [data-part] small', (els) => els.map((e) => e.textContent ?? ''));
+    expect(hangs.length).toBeGreaterThan(10);
+    expect(hangs.filter((t) => /[a-z]/i.test(t))).toEqual([]);
+    // About eight or more parts in view at once, and the toolbar leaves the model mostly clear.
+    const room = await page.evaluate(() => {
+      const list = document.querySelector('#chSide .ch-parts')!.getBoundingClientRect().height;
+      const row = document.querySelector('#chSide [data-part]')!.getBoundingClientRect().height;
+      const st = document.querySelector('#chStage')!.getBoundingClientRect();
+      const bar = document.querySelector('#chareditor .ch-bar')!.getBoundingClientRect();
+      return { rows: list / row, bar: (bar.bottom - st.top) / st.height };
+    });
+    expect(room.rows).toBeGreaterThan(7);
+    expect(room.bar).toBeLessThan(0.2);
+    await page.click('[data-tab=spec]');
+    const spec = await visibleText(page, '#chSide');
+    expect(spec).not.toContain('rifleman');
+    expect(spec).not.toContain('`');
+    await page.click('[data-tab=claude]');
+    await page.fill('#chAsk', '頭上加一顆寶石');
+    await page.click('[data-ch=ask]');
+    expect(await toastOnTop(page, '要在 Claude 裡打開遊戲')).toBe(true);
+    expect(JARGON.exec(await visibleText(page, '#chareditor'))).toBeNull();
     await page.context().close();
   });
 });

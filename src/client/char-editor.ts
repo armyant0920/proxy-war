@@ -58,8 +58,34 @@ const NAMES: Record<string, string> = {
   ink: '墨', iron: '鐵', ironDark: '鐵（深）', leather: '皮革', leg: '腳', metal: '金屬', paper: '紙', paperDark: '紙（深）', red: '紅', rope: '繩子',
   skin: '皮膚', skinDark: '皮膚（深）', sock: '襪子', stone: '石頭', stoneDark: '石頭（深）', straw: '稻草', suit: '衣服', suitDark: '衣服（深）',
   wall: '牆', wood: '木頭', woodDark: '木頭（深）', wrap: '綁帶',
+  // more parts the shipped models use
+  abd: '腹部', abd2: '腹部（後段）', antenna: '天線', barrel: '砲管', barrels: '砲管組', beacon: '信標', blast: '爆炸火光', bulb: '球囊', burn: '火焰',
+  cannon: '大砲', cape: '披風', chest: '胸口', cloak: '斗篷', coil: '線圈', drill: '鑽頭', egg: '卵', fire: '火焰', foot: '腳掌', gun: '槍', hand: '手',
+  heart: '心臟', jaw: '顎', light: '燈', muzzle: '槍口', nade: '手榴彈', neck: '脖子', pack: '背包', post: '柱子', pump: '幫浦', s: '鐮刃', sac: '囊袋',
+  sail: '帆', shield: '盾', shin: '小腿', shock: '衝擊波', sword: '劍', tip: '尖端', tube: '管子', fore: '前臂',
+  // more colours the shipped models use
+  acid: '酸液', coal: '煤', coat: '外套', concrete: '水泥', dust: '塵土', flash: '火光', flesh: '肉', ground: '地面', gunmetal: '槍鐵', lens: '鏡片',
+  oil: '油', ore: '礦石', paint: '油漆', parchment: '羊皮紙', pouch: '小包', rust: '鏽', sack: '麻袋', scrap: '廢鐵', steel: '鋼', strap: '揹帶',
+  vent: '通風口', visor: '面罩',
 };
-const nm = (id: string) => NAMES[id] ?? id;
+/**
+ * A part or colour id in plain words: the table, or built from it (armR → 右 + 臂, ironDark → 鐵（深）,
+ * egg3 → 卵 3). Anything else (a model Claude made with its own ids) gets `fallback`; the ids
+ * themselves stay in 「完整資料」.
+ */
+function plainName(id: string, fallback: string): string {
+  const known = NAMES[id];
+  if (known) return known;
+  // A name the player typed (新增顏色) is already in their words.
+  if (/[^\x00-\x7f]/.test(id)) return id;
+  let m = /^(.+?)(Dark|Light)$/.exec(id);
+  if (m && NAMES[m[1]!]) return `${NAMES[m[1]!]}（${m[2] === 'Dark' ? '深' : '淺'}）`;
+  m = /^(.+?)([LR])$/.exec(id);
+  if (m && NAMES[m[1]!]) return `${m[2] === 'L' ? '左' : '右'}${NAMES[m[1]!]}`;
+  m = /^(.+?)(\d+)$/.exec(id);
+  if (m && NAMES[m[1]!]) return `${NAMES[m[1]!]} ${m[2]}`;
+  return fallback;
+}
 const CLIPS: [string, string][] = [['idle', '待命'], ['walk', '走路'], ['attack', '攻擊']];
 const LOOK_NAMES: [Look, string][] = [['toon', '卡通描邊'], ['lowpoly', '低多邊形'], ['pixel', '像素']];
 const TEAM: [string, string][] = [['#4da3ff', '#2e6299'], ['#ff6b57', '#994034']];
@@ -404,10 +430,19 @@ export class CharEditor {
     this.renderStatus();
   }
 
+  /** A part's bone in plain words; one with an id we cannot name is numbered (the id is in 「完整資料」). */
+  private boneName(id: string): string {
+    return plainName(id, `其他部位 ${(this.def.bones ?? []).findIndex((b) => b.id === id) + 1}`);
+  }
+
+  private colorName(id: string): string {
+    return plainName(id, `其他顏色 ${Object.keys(this.def.palette ?? {}).indexOf(id) + 1}`);
+  }
+
   private partsHtml(): string {
     const list = this.def.parts.map((p, i) => {
       const sh = SHAPES.find((s) => s.id === p.shape)?.name ?? p.shape;
-      return `<button data-part="${i}" class="${i === this.sel ? 'on' : ''}"><span class="ch-sw" style="background:${esc(this.colorHex(p.color ?? 'team'))}"></span>${i + 1}. ${esc(sh)} <small class="dim">${esc(p.bone ? nm(p.bone) : '本體')}${p.mirror ? '・左右對稱' : ''}</small></button>`;
+      return `<button data-part="${i}" class="${i === this.sel ? 'on' : ''}"><span class="ch-sw" style="background:${esc(this.colorHex(p.color ?? 'team'))}"></span>${i + 1}. ${esc(sh)} <small class="dim">${esc(p.bone ? this.boneName(p.bone) : '本體')}${p.mirror ? '・左右對稱' : ''}</small></button>`;
     }).join('');
     const p = this.def.parts[this.sel];
     let form = '<p class="dim">點一個零件來修改。預覽裡選中的零件會有綠框。</p>';
@@ -419,8 +454,8 @@ export class CharEditor {
         `<label>${label}<input type="number" step="${step}" data-f="${field}" data-i="${i}" value="${v ?? 0}"></label>`;
       form = `<div class="ch-form">
         <label>形狀<select data-f="shape">${SHAPES.map((s) => `<option value="${s.id}"${s.id === p.shape ? ' selected' : ''}>${s.name}</option>`).join('')}</select></label>
-        <label>掛在<select data-f="bone">${bones.map((b) => `<option value="${esc(b)}"${(p.bone ?? '') === b ? ' selected' : ''}>${b ? esc(nm(b)) : '本體'}</option>`).join('')}</select></label>
-        <label>顏色<select data-f="color">${colors.map((c) => `<option value="${esc(c)}"${(p.color ?? 'team') === c ? ' selected' : ''}>${c === 'team' ? '隊伍色' : c === 'teamDark' ? '隊伍色（深）' : esc(nm(c))}</option>`).join('')}</select></label>
+        <label>掛在<select data-f="bone">${bones.map((b) => `<option value="${esc(b)}"${(p.bone ?? '') === b ? ' selected' : ''}>${b ? esc(this.boneName(b)) : '本體'}</option>`).join('')}</select></label>
+        <label>顏色<select data-f="color">${colors.map((c) => `<option value="${esc(c)}"${(p.color ?? 'team') === c ? ' selected' : ''}>${c === 'team' ? '隊伍色' : c === 'teamDark' ? '隊伍色（深）' : esc(this.colorName(c))}</option>`).join('')}</select></label>
         ${sh?.size.length ? `<div class="ch-row"><b>大小</b>${sh.size.map((n, i) => num('size', i, n, p.size?.[i])).join('')}</div>` : '<p class="dim">這種形狀的輪廓點在「完整資料」裡改。</p>'}
         <div class="ch-row"><b>位置</b>${['左右', '上下', '前後'].map((n, i) => num('at', i, n, p.at?.[i])).join('')}</div>
         <div class="ch-row"><b>旋轉</b>${['前後傾', '左右轉', '側傾'].map((n, i) => num('rot', i, n, p.rot?.[i], 5)).join('')}</div>
@@ -434,7 +469,7 @@ export class CharEditor {
 
   private colorsHtml(): string {
     const rows = Object.entries(this.def.palette ?? {}).map(([k, v]) =>
-      `<label class="ch-color"><input type="color" data-pal="${esc(k)}" value="${esc(v)}"> ${esc(nm(k))}</label>`).join('');
+      `<label class="ch-color"><input type="color" data-pal="${esc(k)}" value="${esc(v)}"> ${esc(this.colorName(k))}</label>`).join('');
     return `<p class="dim">「隊伍色」由遊戲依玩家自動換成藍、紅等顏色，不在這裡設定。</p>${rows}
       <p><input id="chNewColor" placeholder="新顏色的名字，例如 金屬" size="16"> <button data-ch="addColor">新增</button></p>`;
   }
@@ -469,10 +504,10 @@ export class CharEditor {
       const st = run?.status[k] ?? (found.includes(k) ? '等待' : '設定稿裡沒有，沿用參考套組');
       return `<li><b>${esc(names[k]!)}</b> <span class="dim">${esc(st)}</span></li>`;
     }).join('');
-    return `<p>把設定稿貼進來：每個兵種和建築一段，段落標題寫出它是哪一個（例如「對應 \`rifleman\`」或「步槍兵」）。Claude 會照每一段做出模型，存成一個新的套組，用你的 Claude 訂閱；九個模型大約要幾分鐘。</p>
+    return `<p>把設定稿貼進來：每個兵種和建築一段，段落標題寫出它是哪一個（例如「步槍兵」）。Claude 會照每一段做出模型，存成一個新的套組，用你的 Claude 訂閱；九個模型大約要幾分鐘。</p>
       <textarea id="chSpec" rows="7" placeholder="貼上設定稿">${esc(this.specText)}</textarea>
       ${sets.length > 1 ? `<p>這份設定稿有 ${sets.length} 套，先做哪一套？<select id="chSpecSet">${sets.map((x, i) => `<option value="${i}"${i === this.specPick ? ' selected' : ''}>${esc(x.title)}（${x.sections.length} 段）</option>`).join('')}</select></p>` : ''}
-      ${this.specText && !sets.length ? '<p class="me-bad">沒找到兵種或建築的段落：段落標題要寫出是哪一個，例如「步槍兵」或「對應 `rifleman`」。</p>' : ''}
+      ${this.specText && !sets.length ? '<p class="me-bad">沒找到兵種或建築的段落：段落標題要寫出是哪一個，例如「步槍兵」。</p>' : ''}
       ${pick ? `<p class="dim">找到 ${found.length} 段${missing.length ? `，少了 ${missing.map((k) => names[k]).join('、')}（沿用參考套組）` : ''}。</p>` : ''}
       <p><label>參考 <select id="chSpecBase">${BUILTIN_SETS.map((b) => `<option value="${b.id}"${b.id === this.specBase ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
       <span class="dim">只借骨架、比例和動作的做法，不借外觀。</span></p>
