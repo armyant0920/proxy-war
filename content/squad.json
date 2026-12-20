@@ -1,0 +1,6 @@
+{
+  "notes": "Squad missions (M7): laid over content/hero-lab.json. The door only opens by the mission (switches held together).",
+  "props": {
+    "door": { "name": "閘門", "w": 1, "h": 1, "hp": 1000, "unbreakable": true }
+  }
+}

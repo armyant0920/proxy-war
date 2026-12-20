@@ -180,6 +180,7 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.w`, pr.w, 1, 8);
     num(`${p}.h`, pr.h, 1, 8);
     num(`${p}.hp`, pr.hp, 1);
+    if (pr.unbreakable !== undefined && typeof pr.unbreakable !== 'boolean') err(`${p}.unbreakable`, 'must be true or false');
   }
 
   /** An effect tree: known blocks, numbers or "$key" of the skill's p, known statuses. */

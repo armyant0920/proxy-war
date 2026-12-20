@@ -272,6 +272,17 @@ export function updateUnits(state: GameState): void {
     if (u.cooldown > 0) u.cooldown--;
     if (u.repathCooldown > 0) u.repathCooldown--;
 
+    if (u.order.type === 'interact') {
+      // Mission work: walk to the spot, then stand there working it (mission.ts); no shooting.
+      const o = u.order;
+      u.targetId = null;
+      const dx = u.x - o.x, dy = u.y - o.y;
+      if (dx * dx + dy * dy > o.reach * o.reach) {
+        if (moveToward(state, u, { x: o.x, y: o.y })) resetMotion(u);
+      } else if (u.path) resetMotion(u);
+      continue;
+    }
+
     if (u.order.type === 'steer') {
       // Direct control: walk the given way (sliding along walls) and shoot what is
       // already in range, never chasing.

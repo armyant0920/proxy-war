@@ -259,4 +259,6 @@ export interface PropDef {
   w: number;
   h: number;
   hp: number;
+  /** Takes no damage (a door that only opens by the mission, a wall piece). */
+  unbreakable?: boolean;
 }

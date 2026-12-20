@@ -6,6 +6,9 @@ import { incomePerSecond, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
 import type { EntityId, GameState, Order, PlayerId, ShotEvent, Vec } from './types';
+import { allied } from './teams';
+import { objectiveActive } from './mission';
+import { TICK_RATE } from './config';
 
 export interface ObsUnit {
   id: EntityId;
@@ -179,6 +182,35 @@ export interface Observation {
   props: ObsProp[];
   missiles: ObsMissile[];
   pending: ObsPending[];
+  /** Players on your side, you included (head-to-head: just you). */
+  allies: PlayerId[];
+  /** A squad mission: what is to be done and how it goes (public to the squad). */
+  mission?: ObsMission;
+}
+
+export interface ObsObjective {
+  id: EntityId;
+  kind: 'switch' | 'bomb' | 'extract';
+  x: number;
+  y: number;
+  radius: number;
+  /** 0..1 of the work done. */
+  progress: number;
+  /** The hero working it now (0: nobody). */
+  by: EntityId;
+  done: boolean;
+  /** Can be worked now. */
+  active: boolean;
+}
+
+export interface ObsMission {
+  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  objectives: ObsObjective[];
+  /** Seconds until the planted bomb goes off (null before planting). */
+  bombIn: number | null;
+  squad: PlayerId[];
+  /** Fallen squad heroes: seconds until each comes back. */
+  returning: { player: PlayerId; inSeconds: number }[];
 }
 
 /**
@@ -288,6 +320,26 @@ export function observe(state: GameState, pid: PlayerId): Observation {
         ...(p.fromX !== undefined ? { fromX: p.fromX, fromY: p.fromY } : {}),
         ...(p.shape ? { shape: { ...p.shape } } : {}),
       })),
+    allies: state.players.filter((p) => allied(state, p.id, pid)).map((p) => p.id),
+    ...(state.mission ? { mission: observeMission(state) } : {}),
+  };
+}
+
+function observeMission(state: GameState): ObsMission {
+  const m = state.mission!;
+  return {
+    phase: m.phase,
+    objectives: m.objectives.map((o) => ({
+      id: o.id, kind: o.kind, x: o.x, y: o.y, radius: o.radius,
+      progress: o.hold > 0 ? Math.min(1, o.progress / o.hold) : o.done ? 1 : 0,
+      by: o.by, done: o.done, active: objectiveActive(m, o),
+    })),
+    bombIn: m.bombAt !== null ? Math.max(0, (m.bombAt - state.tick) / TICK_RATE) : null,
+    squad: [...m.squad],
+    returning: m.squad
+      .map((pid) => ({ pid, h: state.players[pid]?.hero }))
+      .filter((x) => x.h && x.h.respawnAt !== null)
+      .map((x) => ({ player: x.pid, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
   };
 }
 

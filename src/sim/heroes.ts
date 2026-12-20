@@ -6,6 +6,7 @@ import { nearestFreeSpot } from './map';
 import type { Building, EntityId, GameState, HeroState, PlayerId, Unit } from './types';
 import { castEffects, resolveEffects, stunned } from './effects';
 import { allied, hostile } from './teams';
+import { missionSpawn } from './mission';
 
 // Heroes are ordinary units whose numbers come from their player's HeroState:
 // level growth, talents and skill buffs. Everything here reads plain data from
@@ -121,6 +122,7 @@ function spawnHero(state: GameState, pid: PlayerId): boolean {
   const hq = state.buildings.find((b) => b.owner === pid && b.type === state.content.hq && b.hp > 0);
   let p: { x: number; y: number } | null;
   if (hq) p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
+  else if (state.mission) p = missionSpawn(state, pid);
   else if (state.sandbox) p = nearestFreeSpot(state, state.map.starts[pid]!.x, state.map.starts[pid]!.y);
   else return false;
   if (!p) return false;
@@ -314,5 +316,5 @@ export function heroDied(state: GameState, u: Unit): void {
   const h = heroOf(state, u);
   if (!h) return;
   h.unitId = null;
-  h.respawnAt = state.tick + state.content.heroRules.respawnBase + state.content.heroRules.respawnPerLevel * h.level;
+  h.respawnAt = state.mission ? state.tick + state.mission.respawn : state.tick + state.content.heroRules.respawnBase + state.content.heroRules.respawnPerLevel * h.level;
 }

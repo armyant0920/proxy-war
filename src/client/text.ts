@@ -34,6 +34,8 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   BUSY: '正在施放另一個技能',
   NO_TALENT_PENDING: '現在沒有可選的天賦',
   FORTIFIED: '敵方在這個據點範圍內還有建築，要全部打掉才能佔',
+  NO_MISSION: '這裡沒有這個任務',
+  NOT_NOW: '現在還不能做這件事',
 };
 
 const GATEWAY_TEXT: Record<string, string> = {
@@ -74,6 +76,8 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
       return '駐守';
     case 'retreat':
       return '撤退回血';
+    case 'interact':
+      return '執行任務';
   }
 }
 

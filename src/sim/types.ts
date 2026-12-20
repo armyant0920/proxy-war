@@ -34,7 +34,9 @@ export type Order =
   /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
   | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
-  | { type: 'retreat'; x: number; y: number; resume: Order | null };
+  | { type: 'retreat'; x: number; y: number; resume: Order | null }
+  /** A squad mission: go to a mission spot and work it (flip a switch, plant the bomb). No shooting meanwhile. */
+  | { type: 'interact'; objectiveId: EntityId; x: number; y: number; reach: number };
 
 export interface Unit {
   id: EntityId;
@@ -257,6 +259,64 @@ export interface ShotEvent {
   width?: number;
 }
 
+/** One thing to do on a squad mission. */
+export interface MissionObjective {
+  id: EntityId;
+  /** switch: held together with the other switches to open the doors; bomb: plant it; extract: everyone gets here. */
+  kind: 'switch' | 'bomb' | 'extract';
+  x: number;
+  y: number;
+  /** How close a hero must stand. */
+  radius: number;
+  /** Ticks of work needed (switch, bomb). */
+  hold: number;
+  /** Ticks of work done. */
+  progress: number;
+  /** The hero working it now (0: nobody), and its hp then (taking damage stops the work). */
+  by: EntityId;
+  byHp: number;
+  done: boolean;
+}
+
+export interface Mission {
+  /** door: open the doors (switches); bomb: plant it; extract: get out before it goes off. */
+  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  objectives: MissionObjective[];
+  /** The squad's seats (one hero each) and the creatures' seat. */
+  squad: PlayerId[];
+  creatures: PlayerId;
+  hero: string;
+  /** Ticks a fallen hero waits before coming back next to a teammate. */
+  respawn: number;
+  /** Ticks from planting to the blast. */
+  bombTimer: number;
+  /** Tick the bomb goes off (once planted). */
+  bombAt: number | null;
+  /** Props that open when the switches are done. */
+  doors: string;
+}
+
+/**
+ * A hand-made squad mission level (levels/*.json), one character per tile:
+ * `#` rock, `.` floor, `1`–`4` the heroes' starts, `S` a switch, `D` a door tile, `B` the bomb
+ * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `m` a creature.
+ */
+export interface Level {
+  name: string;
+  /** The squad's hero (all four the same for now). */
+  hero: string;
+  /** Creature unit type for `m` (until creatures have their own kinds). */
+  creature: string;
+  /** Seconds. */
+  respawn: number;
+  switchHold: number;
+  bombHold: number;
+  bombTimer: number;
+  /** Tiles: how close to stand to a switch, the bomb site, the way out. */
+  reach: { switch: number; bomb: number; extract: number };
+  layout: string[];
+}
+
 export interface GameState {
   mode: string;
   /** The game's content (units, buildings, heroes, economy...), fixed for the whole game. */
@@ -284,6 +344,8 @@ export interface GameState {
   heroes: boolean;
   /** A test area (sandbox.ts): nobody wins or loses, heroes come back at their start. */
   sandbox?: boolean;
+  /** A squad mission (mission.ts): its objectives, and how it is won or lost. */
+  mission?: Mission;
   /** Per player: 0 unexplored, 1 explored, 2 visible now. */
   vision: Uint8Array[];
   memory: Map<EntityId, BuildingMemory>[];

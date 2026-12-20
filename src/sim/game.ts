@@ -11,6 +11,7 @@ import { separateUnits, updateUnits } from './units';
 import { updateStructures } from './structures';
 import { awardXp, heroDied, updateHeroes } from './heroes';
 import { clearProps, updateEffects } from './effects';
+import { updateMission } from './mission';
 
 export interface GameOptions {
   seed: number;
@@ -102,6 +103,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateStructures(state);
   separateUnits(state);
   updateCapture(state);
+  updateMission(state);
   cleanup(state);
   updateFog(state);
   return results;
@@ -129,7 +131,7 @@ function cleanup(state: GameState): void {
     }
   }
   state.buildings = state.buildings.filter((b) => b.hp > 0);
-  if (state.sandbox) return;
+  if (state.sandbox || state.mission) return; // (missions are won and lost in mission.ts)
   for (const p of state.players) {
     if (!p.alive) continue;
     const hasHq = state.buildings.some((b) => b.owner === p.id && b.type === state.content.hq);

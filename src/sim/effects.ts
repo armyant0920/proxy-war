@@ -230,7 +230,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         const c = caster(state, ctx);
         if (c) for (const b of c.buffs) amount *= b.p.damageMult ?? 1;
         if (isUnit(t)) applyDamage(state, t, amount, caster(state, ctx));
-        else if (isProp(state, t)) t.hp -= amount * (ctx.structures ?? 1);
+        else if (isProp(state, t)) { if (!state.content.props[t.type]?.unbreakable) t.hp -= amount * (ctx.structures ?? 1); }
         else applyDamage(state, t, amount * (ctx.structures ?? 1), caster(state, ctx));
         break;
       }
