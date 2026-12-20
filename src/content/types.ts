@@ -95,6 +95,8 @@ export type Effect =
       at?: 'caster' | 'here'; delay?: EffNum; who?: 'enemies' | 'allies' | 'all'; blocked?: boolean;
       /** Multiplier for buildings and obstacles in the area (default 1; 0 leaves them alone). */
       structures?: EffNum; onHit: Effect[];
+      /** Lingers: goes off this many times in all, `every` seconds apart, where it first went off (a pool). */
+      repeat?: EffNum; every?: EffNum;
     }
   | { do: 'damage'; amount: EffNum }
   | { do: 'heal'; amount: EffNum }
@@ -269,9 +271,10 @@ export interface CreatureDef {
   near?: number;
   /** spitter: the distance it keeps from heroes. */
   keep?: number;
-  /** lurker: an enemy this close makes it burst out; buried, it is seen only this close. */
+  /** lurker: comes after heroes this close (underground); bursts out from a spot no hero sees when one is
+   *  within `trigger` of it (its ability lands on the hero after a warning). With no unseen spot, it waits. */
   trigger?: number;
-  spot?: number;
+  sense?: number;
 }
 
 export interface PropDef {

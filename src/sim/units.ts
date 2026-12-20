@@ -66,7 +66,7 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
   let bestD = Infinity;
   const inPost = (p: Vec) => (!post || dist(p.x, p.y, post.x, post.y) <= post.r) && (!ahead || ahead(p));
   for (const e of state.units) {
-    if (e.hp <= 0 || allied(state, e.owner, u.owner)) continue;
+    if (e.hp <= 0 || e.burrowed || allied(state, e.owner, u.owner)) continue; // (buried: bullets cannot reach it)
     const d = edgeDistance(u, e);
     if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
     const group = d <= range && TACTICS.focusFire ? 0 : 1;
@@ -349,7 +349,7 @@ export function updateUnits(state: GameState): void {
     }
 
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
-    if (target && !visibleTo(state, target, u.owner)) target = undefined;
+    if (target && (!visibleTo(state, target, u.owner) || ('burrowed' in target && target.burrowed))) target = undefined;
     const guard = u.order.type === 'guard' ? u.order : null;
     const holding = u.order.type === 'idle' || u.order.type === 'capture' || u.order.type === 'retreat' || guard !== null;
     if (target && guard) {

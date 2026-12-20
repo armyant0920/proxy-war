@@ -4,7 +4,8 @@
 import { createUnit, getUnit } from './entities';
 import { unitDef } from './defs';
 import { castEffects, resolveEffects } from './effects';
-import { maxHp } from './heroes';
+import { maxHp, unitStats } from './heroes';
+import { TICK_RATE } from './config';
 import { nearestFreeSpot, tileWalkable } from './map';
 import { pointVisibleTo, unitVisibleTo } from './fog';
 import { allied } from './teams';
@@ -28,7 +29,7 @@ export function updateCreatures(state: GameState): void {
     if (u.hp <= 0 || u.owner !== m.creatures) continue;
     const c = unitDef(state, u.type).creature;
     if (!c) continue;
-    if (c.kind === 'lurker') lurker(state, u, heroes);
+    if (c.kind === 'lurker') lurker(state, m, u, heroes);
     if (state.tick % THINK !== u.id % THINK) continue;
     if (c.kind === 'swarm') swarm(state, m, u, heroes);
     else if (c.kind === 'spitter') spitter(state, u, heroes);
@@ -115,10 +116,25 @@ function swarm(state: GameState, m: Mission, u: Unit, heroes: Unit[]): void {
   order(u, { type: 'move', x: dest.x, y: dest.y });
 }
 
-/** Spitter: keeps its distance from the heroes and lobs its ability at them. */
+/** Standing still: working a mission spot, or not walking. */
+function still(u: Unit): boolean {
+  const o = u.order;
+  if (o.type === 'interact') return true;
+  if (o.type === 'steer') return o.dx === 0 && o.dy === 0;
+  return (o.type === 'idle' || o.type === 'guard') && !u.path;
+}
+
+/** Spitter: keeps its distance and lobs its ability, at whoever stands still above all (working a spot). */
 function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
   const c = unitDef(state, u.type).creature!;
-  const h = seen(state, u, heroes, 2);
+  const r = unitDef(state, u.type).sight + 2;
+  let h: Unit | undefined;
+  let best = Infinity;
+  for (const x of heroes) {
+    if (d2(x, u) > r * r || !unitVisibleTo(state, x, u.owner)) continue;
+    const score = Math.sqrt(d2(x, u)) - (still(x) ? 6 : 0) - (x.order.type === 'interact' ? 4 : 0);
+    if (score < best - 1e-9) { best = score; h = x; }
+  }
   if (!h) return;
   const keep = c.keep ?? 7;
   const d = Math.sqrt(d2(u, h));
@@ -130,17 +146,58 @@ function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
   if (c.ability) ability(state, u, c.ability, h);
 }
 
-/** Lurker: buried until an enemy comes close or it is hurt; then bursts out and fights. */
-function lurker(state: GameState, u: Unit, heroes: Unit[]): void {
+/**
+ * Lurker: moves underground toward heroes nearby, looking for a spot close to one that no hero
+ * sees, and bursts out only from there (its ability lands where that hero stands, after a
+ * warning). With no such spot (everyone's directions covered) it keeps its distance and waits.
+ * Hurt while buried (a grenade, a blast), it comes out at once.
+ */
+function lurker(state: GameState, m: Mission, u: Unit, heroes: Unit[]): void {
   if (!u.burrowed) return;
   const c = unitDef(state, u.type).creature!;
-  const r = c.trigger ?? 2;
-  const close = state.units.some((o) => o.hp > 0 && !allied(state, o.owner, u.owner) && d2(o, u) <= r * r);
-  if (!close && u.hp >= maxHp(state, u)) return;
-  u.burrowed = false;
+  const trig = c.trigger ?? 3;
   const h = nearest(heroes, u);
-  if (c.ability && h) ability(state, u, c.ability, h);
-  charge(state, u, h);
+  const hurt = u.hp < maxHp(state, u);
+  if (!h && !hurt) return;
+  const seenNow = pointVisibleTo(state, u.x, u.y, m.squad[0]!);
+  if (hurt || (h && d2(h, u) <= trig * trig && !seenNow)) {
+    u.burrowed = false;
+    if (c.ability && h) ability(state, u, c.ability, h);
+    // Climbing out takes a moment: the warned lunge is its first hit, not a bite before it.
+    u.busyUntil = Math.max(u.busyUntil, state.tick + Math.round(0.9 * TICK_RATE));
+    charge(state, u, h);
+    return;
+  }
+  const sense = c.sense ?? 9;
+  if (!h || d2(h, u) > sense * sense) return; // lies in wait
+  // Where to go: re-thought now and then; between times, keep going.
+  if (state.tick % THINK === u.id % THINK || u.order.type !== 'move') {
+    let goal: Vec | undefined;
+    let gd = Infinity;
+    const rr = trig * 0.85;
+    for (let i = 0; i < 16; i++) {
+      // 16 directions round the hero without trigonometry: points on a square, pulled onto the circle.
+      const t = i / 16;
+      const sx = t < 0.25 ? 1 : t < 0.5 ? 1 - (t - 0.25) * 8 : t < 0.75 ? -1 : -1 + (t - 0.75) * 8;
+      const sy = t < 0.25 ? -1 + t * 8 : t < 0.5 ? 1 : t < 0.75 ? 1 - (t - 0.5) * 8 : -1;
+      const l = Math.sqrt(sx * sx + sy * sy);
+      const p = { x: h.x + (sx / l) * rr, y: h.y + (sy / l) * rr };
+      if (!tileWalkable(state, Math.floor(p.x), Math.floor(p.y)) || pointVisibleTo(state, p.x, p.y, m.squad[0]!)) continue;
+      const d = d2(p, u);
+      if (d < gd - 1e-9) { gd = d; goal = p; }
+    }
+    // Nowhere unseen next to it: keep off, out of reach, and wait for a gap.
+    goal ??= awayFrom(state, h, { x: 2 * h.x - u.x, y: 2 * h.y - u.y }, sense * 0.6); // on its own side of the hero
+    u.order = { type: 'move', x: goal.x, y: goal.y };
+  }
+  // Tunnelling: straight on toward the goal (the walls still stop it).
+  const o = u.order as { x: number; y: number };
+  const dx = o.x - u.x, dy = o.y - u.y;
+  const l = Math.sqrt(dx * dx + dy * dy);
+  if (l < 0.05) return;
+  const step = Math.min(l, (unitStats(state, u).speed * 0.85) / TICK_RATE);
+  const nx = u.x + (dx / l) * step, ny = u.y + (dy / l) * step;
+  if (tileWalkable(state, Math.floor(nx), Math.floor(ny))) { u.x = nx; u.y = ny; }
 }
 
 /** Use a creature's ability (an effects skill) at a target, when it is ready and in reach. */

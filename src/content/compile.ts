@@ -111,7 +111,7 @@ export function validateContent(src: unknown): ContentError[] {
       else {
         if (!['swarm', 'spitter', 'lurker', 'hunter'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker or hunter');
         if (c.ability !== undefined && (typeof c.ability !== 'string' || !isObj((s.skills as Record<string, unknown> | undefined)?.[c.ability]))) err(`${p}.creature.ability`, 'must be a skill id');
-        for (const k of ['gather', 'near', 'keep', 'trigger', 'spot']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+        for (const k of ['gather', 'near', 'keep', 'trigger', 'sense']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
       }
     }
     if (u.cone !== undefined) {
@@ -237,6 +237,7 @@ export function validateContent(src: unknown): ContentError[] {
         case 'area':
           if (!['circle', 'cone', 'line'].includes(e.shape as string)) err(`${ep}.shape`, 'must be circle, cone or line');
           n('radius', false, 0, 50); n('delay', true, 0, 60); n('structures', true, 0, 10); flag('blocked');
+          n('repeat', true, 1, 100); n('every', true, 0.05, 60);
           if (e.shape === 'cone') n('angle', false, 1, 360);
           if (e.shape === 'line') n('width', false, 0.05, 20);
           if (e.at !== undefined && e.at !== 'caster' && e.at !== 'here') err(`${ep}.at`, 'must be "caster" or "here"');

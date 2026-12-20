@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMission, observe, step, CREATURE_SEAT, type GameState, type Unit } from '../src/sim/index';
+import { applyCommand, createMission, observe, step, CREATURE_SEAT, type GameState, type Unit } from '../src/sim/index';
 import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
 import { createUnit } from '../src/sim/entities';
 
@@ -51,30 +51,67 @@ describe('creatures', () => {
     h.hp = 600;
     const sp = creature(s, 'spitter', 19.5, 8.5);
     let spat = false;
-    for (let i = 0; i < 100; i++) { step(s); if (s.events.some((e) => e.fx === 'cast' && e.skill === 'acid_spit')) spat = true; }
+    for (let i = 0; i < 200; i++) { step(s); if (s.events.some((e) => e.fx === 'cast' && e.skill === 'acid_spit')) spat = true; }
     expect(spat).toBe(true);
-    expect(dist(sp, h)).toBeGreaterThan(5); // moved away from 3 tiles to about its distance
+    expect(dist(sp, h)).toBeGreaterThan(4); // backed off from 3 tiles (a cover behind it stops it short of 7)
     expect(h.hp).toBeLessThan(600);
   });
 
-  it('lurker: buried, unseen from afar and seen only up close; bursts out when someone comes near', () => {
+  it('lurker: buried, it shows as a mound in sight but bullets pass over it; a grenade hurts it and it comes out', () => {
     const s = empty();
+    const h = only(s, { x: 14.5, y: 8.5 });
     const lk = creature(s, 'burrower', 20.5, 8.5);
     lk.burrowed = true;
-    const h = only(s, { x: 12.5, y: 8.5 }); // 8 tiles away, looking straight at it
+    s.units.find((u) => u === lk)!.order = { type: 'idle' };
     run(s, 2);
-    expect(observe(s, 0).units.some((u) => u.id === lk.id)).toBe(false);
-    h.x = 17.5; // 3 tiles: close enough to notice
-    run(s, 2);
-    const seen = observe(s, 0).units.find((u) => u.id === lk.id);
-    expect(seen?.burrowed).toBe(true);
-    const hp0 = h.hp;
-    h.x = 18.7; // inside its trigger
-    let burst = false;
-    for (let i = 0; i < 6; i++) { step(s); if (s.events.some((e) => e.fx === 'cast' && e.skill === 'burrow_burst')) burst = true; }
-    expect(burst).toBe(true);
+    expect(observe(s, 0).units.find((u) => u.id === lk.id)?.burrowed).toBe(true);
+    const hp0 = lk.hp;
+    const slots = s.content.heroes[HIVE_LEVEL.hero]!.skills;
+    const rifle = slots.findIndex((id) => s.content.skills[id]!.weapon && s.content.skills[id]!.target !== 'point' && s.content.skills[id]!.range > 6);
+    const frag = slots.findIndex((id) => s.content.skills[id]!.weapon && s.content.skills[id]!.target === 'point');
+    applyCommand(s, 0, { type: 'useSkill', slot: rifle, x: lk.x, y: lk.y });
+    run(s, 20);
+    expect(lk.hp).toBe(hp0);
+    applyCommand(s, 0, { type: 'useSkill', slot: frag, x: lk.x, y: lk.y });
+    run(s, 40);
+    expect(lk.hp).toBeLessThan(hp0);
     expect(lk.burrowed).toBe(false);
-    expect(h.hp).toBeLessThan(hp0);
+  });
+
+  it('lurker: never comes out where it is seen; with every direction watched it waits', () => {
+    const s = empty();
+    // Four heroes back to back in the open, looking north, east, south and west.
+    const at = { x: 22.5, y: 20.5 };
+    const looks = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
+    [0, 1, 2, 3].forEach((p, i) => {
+      const h = hero(s, p);
+      h.x = at.x + looks[i]!.x * 0.6; h.y = at.y + looks[i]!.y * 0.6;
+      h.fx = looks[i]!.x; h.fy = looks[i]!.y; h.hp = 100000;
+      h.order = { type: 'steer', dx: 0, dy: 0, ax: h.fx, ay: h.fy, autoFire: false };
+    });
+    const lk = creature(s, 'burrower', 22.5, 26.5);
+    lk.burrowed = true;
+    let burst = false;
+    for (let i = 0; i < 200; i++) { step(s); if (s.events.some((e) => e.fx === 'cast' && e.skill === 'burrow_burst')) burst = true; }
+    expect(burst).toBe(false);
+    expect(lk.burrowed).toBe(true);
+  });
+
+  it('lurker: one hero looking away: it tunnels round to the blind side and lunges, after a warning', () => {
+    const s = empty();
+    const h = only(s, { x: 22.5, y: 20.5 }, { x: 0, y: -1 }); // looking north
+    const hp0 = h.hp;
+    const lk = creature(s, 'burrower', 22.5, 26.5); // to the south, unseen
+    lk.burrowed = true;
+    let castAt = -1, hitAt = -1;
+    for (let i = 0; i < 200 && hitAt < 0; i++) {
+      step(s);
+      if (castAt < 0 && s.events.some((e) => e.fx === 'cast' && e.skill === 'burrow_burst')) castAt = s.tick;
+      if (castAt >= 0 && h.hp < hp0) hitAt = s.tick;
+    }
+    expect(castAt).toBeGreaterThan(0);
+    expect(hitAt - castAt).toBeGreaterThanOrEqual(10); // the warning lasts about half a second
+    expect(lk.burrowed).toBe(false);
   });
 
   it('lurker: hurt while buried, it comes out', () => {
@@ -85,6 +122,36 @@ describe('creatures', () => {
     lk.hp -= 10;
     run(s, 1);
     expect(lk.burrowed).toBe(false);
+  });
+
+  it('spitter: goes for whoever stands still (working a mission spot) over a nearer one walking', () => {
+    const s = empty();
+    const walker = only(s, { x: 18.5, y: 8.5 });
+    walker.order = { type: 'steer', dx: 0, dy: 1, ax: 1, ay: 0, autoFire: false };
+    const worker = hero(s, 1);
+    worker.x = 16.5; worker.y = 5.5; worker.hp = 100000;
+    worker.order = { type: 'interact', objectiveId: 0, x: worker.x, y: worker.y, reach: 1 };
+    creature(s, 'spitter', 24.5, 6.5);
+    let aim: { x: number; y: number } | null = null;
+    for (let i = 0; i < 120 && !aim; i++) { step(s); const e = s.events.find((x) => x.fx === 'cast' && x.skill === 'acid_spit'); if (e) aim = { x: e.x2, y: e.y2 }; }
+    expect(aim).not.toBeNull();
+    expect(dist(aim!, worker)).toBeLessThan(dist(aim!, walker));
+  });
+
+  it('acid leaves a pool: standing in it keeps hurting after the spitter is gone', () => {
+    const s = empty();
+    const h = only(s, { x: 16.5, y: 8.5 });
+    h.hp = 2000;
+    const sp = creature(s, 'spitter', 22.5, 8.5);
+    let last = h.hp;
+    for (let i = 0; i < 200 && h.hp === 2000; i++) step(s);
+    expect(h.hp).toBeLessThan(2000); // the first splash
+    sp.hp = 0; // gone: whatever hurts now is the pool
+    step(s);
+    last = h.hp;
+    let hits = 0;
+    for (let i = 0; i < 60; i++) { step(s); if (h.hp < last) hits++; last = h.hp; }
+    expect(hits).toBeGreaterThanOrEqual(2);
   });
 
   it('waves come from a nest the squad cannot see, not next to anyone', () => {

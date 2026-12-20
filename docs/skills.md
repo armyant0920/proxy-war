@@ -39,7 +39,7 @@ v0.31 起，技能除了原本的 `buff`、`strike`、`dash` 三種寫死的類�
 |---|---|---|
 | `projectile` | 一發子彈，朝瞄準方向直線飛，碰到**第一個**擋路的東西就停 | `speed`（格／秒）、`range`（選填，預設技能的 `range`）、`width`（子彈半徑，預設 0.15）、`pierce`（選填，穿過單位繼續飛，每個單位只打一次）、`onHit`（打到的東西）、`onEnd`（停下的地方：打到東西或飛完） |
 | `lob` | 拋物體，越過一切落在目標點 | `speed`（格／秒，決定飛多久）、`onLand`（落地點） |
-| `area` | 一個形狀內的所有目標 | `shape`：`circle`（圓）／`cone`（扇形，`angle` 全角度）／`line`（長方形，`width` 寬）；`radius`（半徑或長度）；`at`：`caster`（從施放者身上，扇形和長方形朝瞄準方向）或 `here`（現在的位置，例如落地點）；`delay`（秒，先顯示警示再生效；`at: "caster"` 的範圍固定在施放當下的位置，施放者走開也一樣）；`who`：`enemies`（預設）／`allies`／`all`；`blocked`（被岩石和障礙物擋住的打不到）；`structures`（對建築和障礙物的傷害倍率，0 表示不打）；`onHit` |
+| `area` | 一個形狀內的所有目標 | `shape`：`circle`（圓）／`cone`（扇形，`angle` 全角度）／`line`（長方形，`width` 寬）；`radius`（半徑或長度）；`at`：`caster`（從施放者身上，扇形和長方形朝瞄準方向）或 `here`（現在的位置，例如落地點）；`delay`（秒，先顯示警示再生效；`at: "caster"` 的範圍固定在施放當下的位置，施放者走開也一樣）；`who`：`enemies`（預設）／`allies`／`all`；`blocked`（被岩石和障礙物擋住的打不到）；`structures`（對建築和障礙物的傷害倍率，0 表示不打）；`repeat`、`every`（v0.40：留下來的範圍，例如酸池：一共生效 `repeat` 次、每次間隔 `every` 秒，位置固定）；`onHit` |
 | `damage` | 對「被打到的那個」造成傷害 | `amount`；施放者身上的增傷狀態會算進去；對建築和障礙物乘上 `structures` |
 | `heal` | 補血 | `amount` |
 | `knockback` | 把「被打到的那個」從效果中心推開 | `distance`（格）、`time`（秒，預設 0.25）；撞牆就停 |

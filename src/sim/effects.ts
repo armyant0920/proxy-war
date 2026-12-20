@@ -219,7 +219,17 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           pushPending(state, 'area', { ...ctx, x: origin.x, y: origin.y }, state.tick + delay, [{ ...e, delay: 0, at: 'here' }], {
             shape: { shape: e.shape, radius: n(e.radius), angle: e.shape === 'cone' ? n(e.angle, 60) : undefined, width: e.shape === 'line' ? n(e.width, 1) : undefined },
           });
-        } else area(state, ctx, e);
+        } else {
+          area(state, ctx, e);
+          // A lingering area (a pool): goes off again where it is, until its count runs out.
+          const left = Math.floor(n(e.repeat, 1)) - 1;
+          if (left > 0) {
+            const origin = e.at === 'caster' ? caster(state, ctx) ?? ctx : ctx;
+            pushPending(state, 'area', { ...ctx, x: origin.x, y: origin.y }, state.tick + Math.max(1, secsToTicks(n(e.every, 0.5))), [{ ...e, delay: 0, at: 'here', repeat: left }], {
+              shape: { shape: e.shape, radius: n(e.radius), angle: e.shape === 'cone' ? n(e.angle, 60) : undefined, width: e.shape === 'line' ? n(e.width, 1) : undefined },
+            });
+          }
+        }
         break;
       }
       case 'damage': {
@@ -383,7 +393,7 @@ export function updateEffects(state: GameState): void {
       if (t !== null) found.push({ t, kind, e });
     };
     for (const u of state.units)
-      if (u.hp > 0 && hostile(state, u.owner, m.owner) && !m.hit.includes(u.id)) consider(enterCircle(m.x, m.y, bx, by, u.x, u.y, unitDef(state, u.type).radius + m.width), 'unit', u);
+      if (u.hp > 0 && !u.burrowed && hostile(state, u.owner, m.owner) && !m.hit.includes(u.id)) consider(enterCircle(m.x, m.y, bx, by, u.x, u.y, unitDef(state, u.type).radius + m.width), 'unit', u);
     for (const b of state.buildings)
       if (b.hp > 0 && hostile(state, b.owner, m.owner)) consider(enterBox(m.x, m.y, bx, by, b.tx - m.width, b.ty - m.width, b.tx + b.w + m.width, b.ty + b.h + m.width), 'building', b);
     for (const p of state.props) if (p.hp > 0) consider(enterBox(m.x, m.y, bx, by, p.tx, p.ty, p.tx + p.w, p.ty + p.h), 'prop', p);

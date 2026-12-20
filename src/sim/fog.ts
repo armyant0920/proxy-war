@@ -142,8 +142,6 @@ export function pointVisibleTo(state: GameState, x: number, y: number, pid: Play
 export function unitVisibleTo(state: GameState, u: { owner: PlayerId; x: number; y: number; type?: string; burrowed?: boolean }, pid: PlayerId): boolean {
   if (allied(state, u.owner, pid)) return true;
   if (!pointVisibleTo(state, u.x, u.y, pid)) return false;
-  if (!u.burrowed) return true;
-  // Buried: only someone on that side standing close by notices it.
-  const spot = (u.type ? state.content.units[u.type]?.creature?.spot : undefined) ?? 3;
-  return state.units.some((a) => a.hp > 0 && allied(state, a.owner, pid) && (a.x - u.x) * (a.x - u.x) + (a.y - u.y) * (a.y - u.y) <= spot * spot);
+  // (A buried creature is seen as a mound whenever it is in someone's sight; it just cannot be shot.)
+  return true;
 }
