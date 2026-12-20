@@ -13,16 +13,22 @@ import { Camera, playerColor } from './view';
 import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
 
-type Mode = 'arpg' | 'moba' | 'follow';
+type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
-const KEYS: Record<Mode, string[]> = { arpg: ['1', '2', '3', '4'], moba: ['q', 'w', 'e', 'r'], follow: [] };
+const KEYS: Record<Mode, string[]> = { arpg: ['1', '2', '3', '4'], moba: ['q', 'w', 'e', 'r'], follow: [], twin: [] };
 /** The hero for each control style (the follow view's sees only ahead and fires by hand). */
-const HERO: Record<Mode, string> = { arpg: 'trooper', moba: 'trooper', follow: 'trooper_follow' };
+const HERO: Record<Mode, string> = { arpg: 'trooper', moba: 'trooper', follow: 'trooper_follow', twin: 'trooper_follow' };
+/** Control styles where the hero sees only ahead and fires by hand (weapons). */
+const MANUAL = (m: Mode) => m === 'follow' || m === 'twin';
+/** Two sticks: how far (px) the aim stick must be pushed before it fires, and a full push (px) for the longest throw. */
+const AIM_DEAD = 16;
+const AIM_FULL = 95;
 /** Follow view: turning speed with keys (radians a second), and with a dragged finger or mouse (radians a pixel). */
 const TURN_KEYS = 3.2;
-const TURN_DRAG = 0.011;
-/** A quick slide turns more than a slow one (like phone shooters' accelerated turning). */
-const TURN_ACCEL = 0.06;
+const TURN_DRAG = 0.0085;
+/** A quick slide turns more than a slow one (like phone shooters' accelerated turning): up to (1 + TURN_ACCEL_MAX) times. */
+const TURN_ACCEL = 0.035;
+const TURN_ACCEL_MAX = 1.2;
 /** Slide this far down (px) on the fire button or the turning area: a quick turn round (180°). */
 const QUICK_TURN_PX = 55;
 /** How fast a quick turn swings round (radians a second). */
@@ -95,6 +101,10 @@ export class HeroLab {
   private weapon = 0;
   private firing: { id: number } | null = null;
   private turnDrag: { id: number; x: number; y0: number; turned: boolean } | null = null;
+  /** Two sticks: the right thumb's aim stick, and how far a throw goes (tiles). */
+  private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number } | null = null;
+  private aimDist = 0;
+  private aiming = false;
   /** What is left of a quick turn (radians), swung round over a few frames. */
   private turnLeft = 0;
   private steerKey = '';
@@ -112,7 +122,7 @@ export class HeroLab {
       <div class="hl-top">
         <b>英雄測試區</b><span class="ch-test">測試中</span>
         <span class="hl-group">操作
-          <button data-hl="mode:arpg" title="WASD 走路，滑鼠瞄準">直接操控</button><button data-hl="mode:moba" title="右鍵點地走路，QWER 放技能">點地移動</button><button data-hl="mode:follow" title="畫面跟著英雄轉，只看得到前方；自己開火">跟隨視角</button></span>
+          <button data-hl="mode:arpg" title="WASD 走路，滑鼠瞄準">直接操控</button><button data-hl="mode:moba" title="右鍵點地走路，QWER 放技能">點地移動</button><button data-hl="mode:follow" title="畫面跟著英雄轉，只看得到前方；自己開火">跟隨視角</button><button data-hl="mode:twin" title="畫面不轉，只看得到瞄準的方向；左手移動、右手瞄準開火">雙搖桿</button></span>
         <span class="hl-group">敵人
           <button data-hl="waves:0">不派</button><button data-hl="waves:12">每 12 秒一波</button><button data-hl="wave">現在派一波</button></span>
         <span class="hl-group">視角
@@ -189,8 +199,9 @@ export class HeroLab {
 
   private newField(): void {
     this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
-    this.settings.fog = this.mode === 'follow';
-    this.renderer.fogExplored = this.mode === 'follow' ? 205 : 120;
+    this.settings.fog = MANUAL(this.mode);
+    this.renderer.fogExplored = MANUAL(this.mode) ? 205 : 120;
+    this.aimStick = null;
     // The follow view starts in the dark: only what the hero sees from here.
     if (this.settings.fog) this.state.vision[0]!.fill(0);
     this.weapon = 0;
@@ -253,7 +264,7 @@ export class HeroLab {
       const hx = p ? p.x + (h.x - p.x) * alpha : h.x;
       const hy = p ? p.y + (h.y - p.y) * alpha : h.y;
       let tx = hx, ty = hy;
-      if (this.mode === 'arpg' && this.mouse.in && !this.touch) {
+      if ((this.mode === 'arpg' || this.mode === 'twin') && this.mouse.in && !this.touch) {
         const a = this.cam.toWorld(this.mouse.x, this.mouse.y);
         tx += (a.x - hx) * 0.15;
         ty += (a.y - hy) * 0.15;
@@ -270,6 +281,10 @@ export class HeroLab {
     if (!aimAt && h && this.stick && (this.steerSent.dx || this.steerSent.dy)) aimAt = { x: h.x + this.steerSent.dx * 3, y: h.y + this.steerSent.dy * 3 };
     this.h3d.aim = h && aimAt && (this.mode === 'arpg' || this.armed) ? { id: h.id, x: aimAt.x, y: aimAt.y } : null;
     if (this.mode === 'follow' && h) this.h3d.aim = { id: h.id, x: this.pivot.hx + Math.cos(this.heading) * 3, y: this.pivot.hy + Math.sin(this.heading) * 3 };
+    if (this.mode === 'twin' && h) {
+      if (!this.aiming) this.heading = Math.atan2(h.fy, h.fx);
+      this.h3d.aim = this.aiming ? { id: h.id, x: h.x + Math.cos(this.heading) * 3, y: h.y + Math.sin(this.heading) * 3 } : null;
+    }
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     this.shake *= 0.86;
@@ -325,10 +340,10 @@ export class HeroLab {
       }
       if (e.repeat) return;
       this.held.add(k);
-      if (this.mode === 'follow') {
+      if (MANUAL(this.mode)) {
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
-        else if (k === 'x') this.quickTurn();
+        else if (k === 'x' && this.mode === 'follow') this.quickTurn();
         if (k === ' ') e.preventDefault();
         return;
       }
@@ -368,6 +383,17 @@ export class HeroLab {
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
       else if (this.mode === 'moba') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: false };
       if (this.helpOpen) { this.helpOpen = false; this.renderHelp(); }
+      if (this.mode === 'twin') {
+        // Left half (touch): the move stick. Right half (touch): the aim stick (aims, fires while pushed).
+        // Mouse: aims by pointing; left button fires.
+        cv.setPointerCapture(e.pointerId);
+        if (e.pointerType === 'touch') {
+          this.touch = true;
+          if (e.clientX - r.left < r.width * 0.5 && !this.stick) this.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+          else if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
+        } else if (e.button === 0) { this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
+        return;
+      }
       if (this.mode === 'follow') {
         // Left half (touch): the stick. Right half (touch) or the right mouse button: drag to turn.
         // Left mouse button: fire.
@@ -406,7 +432,7 @@ export class HeroLab {
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
     hud.addEventListener('pointerdown', (e) => {
       const t = e.target as HTMLElement;
-      if (this.mode === 'follow') {
+      if (MANUAL(this.mode)) {
         const fire = t.closest('[data-fire]');
         const w = t.closest('[data-weapon]') as HTMLElement | null;
         const sk = t.closest('[data-slot]');
@@ -440,10 +466,11 @@ export class HeroLab {
     // The finger may leave the button while aiming: follow it and let go anywhere on the screen.
     window.addEventListener('pointermove', (e) => {
       if (this.armed?.touch?.id === e.pointerId) { this.armed.touch.x = e.clientX; this.armed.touch.y = e.clientY; }
+      if (this.aimStick?.id === e.pointerId) { this.aimStick.x = e.clientX; this.aimStick.y = e.clientY; }
       // Turning: a drag on the right side of the field, the right mouse button, or the fire button.
       if (this.turnDrag?.id === e.pointerId) {
         const dx = e.clientX - this.turnDrag.x;
-        this.heading += dx * TURN_DRAG * (1 + Math.min(2, Math.abs(dx) * TURN_ACCEL));
+        this.heading += dx * TURN_DRAG * (1 + Math.min(TURN_ACCEL_MAX, Math.abs(dx) * TURN_ACCEL));
         this.turnDrag.x = e.clientX;
         // A slide down on a touch screen: turn round (once per press; slide back up to arm it again).
         if (e.pointerType === 'touch') {
@@ -455,6 +482,7 @@ export class HeroLab {
     });
     const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
     window.addEventListener('pointerup', (e) => {
+      if (this.aimStick?.id === e.pointerId) this.releaseAim();
       if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
       if (this.armed?.touch?.id !== e.pointerId) return;
@@ -465,12 +493,14 @@ export class HeroLab {
       if (this.armed?.touch?.id === e.pointerId) this.armed = null;
       if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
+      if (this.aimStick?.id === e.pointerId) this.aimStick = null;
     });
   }
 
   /** Direct control: walk where WASD (or the stick) points; tell the game only when it changes. */
   private updateSteer(): void {
     if (this.mode === 'follow') return this.followSteer();
+    if (this.mode === 'twin') return this.twinSteer();
     if (this.mode !== 'arpg') return;
     let dx = 0, dy = 0;
     if (this.stick) {
@@ -589,7 +619,7 @@ export class HeroLab {
     const sk = this.obs.hero?.skills[slot];
     if (!h || !sk) return null;
     const def = this.obs.content.skills[sk.id];
-    const d = (def?.target === 'point' ? 0.75 : 1) * sk.range;
+    const d = def?.target === 'point' ? (this.mode === 'twin' && this.aimDist > 0 ? Math.min(sk.range, this.aimDist) : 0.75 * sk.range) : sk.range;
     return { x: h.x + Math.cos(this.heading) * d, y: h.y + Math.sin(this.heading) * d };
   }
 
@@ -670,6 +700,91 @@ export class HeroLab {
     }
   }
 
+  /** Two sticks: the aim stick's push as a ground direction (undoing the tilt) and its length (px), or null. */
+  private aimVector(): { x: number; y: number; len: number } | null {
+    const a = this.aimStick;
+    if (!a) return null;
+    const vx = a.x - a.x0, vy = a.y - a.y0;
+    const len = Math.hypot(vx, vy);
+    if (len < AIM_DEAD) return null;
+    const gx = vx, gy = vy / this.cam.tilt;
+    const m = Math.hypot(gx, gy);
+    return { x: gx / m, y: gy / m, len };
+  }
+
+  /** The weapon in hand is thrown (lands on a point) rather than fired. */
+  private throwing(): boolean {
+    const slot = this.weapons()[this.weapon];
+    const sk = slot !== undefined ? this.obs.hero?.skills[slot] : undefined;
+    return !!sk && this.obs.content.skills[sk.id]?.target === 'point';
+  }
+
+  /** Let go of the aim stick: a throw goes now; a quick tap fires once straight ahead. */
+  private releaseAim(): void {
+    const a = this.aimStick;
+    if (!a) return;
+    const v = this.aimVector();
+    const tap = !v && performance.now() - a.t0 < 250;
+    if ((v && this.throwing()) || tap) this.shotUntil = performance.now() + 300;
+    this.aimStick = null;
+  }
+
+  /**
+   * Two sticks (fixed view): walk with WASD or the left stick (screen directions), aim with the
+   * mouse or the right stick; the hero faces the aim, and the aim stick fires while pushed
+   * (a throw goes when it is let go, as far as it was pushed).
+   */
+  private twinSteer(): void {
+    const id = this.heroId();
+    const h = this.hero();
+    if (id < 0 || !h) return;
+    let dx = 0, dy = 0;
+    if (this.stick) {
+      const vx = this.stick.x - this.stick.x0, vy = this.stick.y - this.stick.y0;
+      const l = Math.hypot(vx, vy);
+      if (l > 9) { dx = vx / l; dy = vy / l / this.cam.tilt; }
+    } else {
+      if (this.held.has('w')) dy -= 1;
+      if (this.held.has('s')) dy += 1;
+      if (this.held.has('a')) dx -= 1;
+      if (this.held.has('d')) dx += 1;
+    }
+    const m = Math.hypot(dx, dy);
+    if (m > 1e-6) { dx /= m; dy /= m; }
+    // Aim: the right stick, else the mouse.
+    let ax = 0, ay = 0;
+    this.aiming = false;
+    const v = this.aimVector();
+    const slot = this.weapons()[this.weapon];
+    const range = slot !== undefined ? this.obs.hero?.skills[slot]?.range ?? 8 : 8;
+    if (v) {
+      ax = v.x; ay = v.y; this.aiming = true;
+      this.aimDist = Math.max(1.5, Math.min(1, v.len / AIM_FULL) * range);
+    } else if (!this.touch && this.mouse.in) {
+      const w = this.cam.toWorld(this.mouse.x, this.mouse.y);
+      const l = Math.hypot(w.x - h.x, w.y - h.y);
+      if (l > 0.3) { ax = (w.x - h.x) / l; ay = (w.y - h.y) / l; this.aiming = true; this.aimDist = l; }
+    }
+    if (this.aiming) this.heading = Math.atan2(ay, ax);
+    const q = (n: number) => Math.round(n * 200) / 200;
+    const key = [q(dx), q(dy), this.aiming ? q(ax) : '-', this.aiming ? q(ay) : '-'].join(',');
+    if (key !== this.steerKey) {
+      this.steerKey = key;
+      this.queue.push({ type: 'steer', unitIds: [id], dx: q(dx), dy: q(dy), ...(this.aiming ? { ax: q(ax), ay: q(ay) } : {}), autoFire: false });
+    }
+    // Fire: holding the mouse button or space, or the aim stick pushed (not for throws: they go on release).
+    const H = this.obs.hero;
+    const wants = this.firing || this.held.has(' ') || performance.now() < this.shotUntil || (!!v && !this.throwing());
+    if (wants && H && slot !== undefined && H.skills[slot]!.readyIn === 0 && this.firedTick !== this.obs.tick) {
+      const at = this.ahead(slot);
+      if (at) {
+        this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y });
+        this.firedTick = this.obs.tick;
+        this.shotUntil = 0;
+      }
+    }
+  }
+
   /** A ground point on screen in the follow view (turned and squashed about the hero). */
   private followScreen(x: number, y: number): { x: number; y: number } {
     const pv = this.pivot;
@@ -712,23 +827,24 @@ export class HeroLab {
     const dpr = window.devicePixelRatio || 1;
     const z = this.cam.zoom;
     const h = this.hero();
-    const aim = this.mode === 'follow' ? null : this.aimPoint() ?? (h && this.stick && (this.steerSent.dx || this.steerSent.dy) ? { x: h.x + this.steerSent.dx * 3, y: h.y + this.steerSent.dy * 3 } : null);
+    const aim = MANUAL(this.mode) ? null : this.aimPoint() ?? (h && this.stick && (this.steerSent.dx || this.steerSent.dy) ? { x: h.x + this.steerSent.dx * 3, y: h.y + this.steerSent.dy * 3 } : null);
     const lerp = (u: ObsUnit) => {
       const p = this.prev?.units.find((v) => v.id === u.id);
       return p ? { x: p.x + (u.x - p.x) * alpha, y: p.y + (u.y - p.y) * alpha } : { x: u.x, y: u.y };
     };
     // Follow view: a sight line ahead to the weapon's reach, and where a throw would land.
-    if (this.mode === 'follow' && h) {
+    if (MANUAL(this.mode) && h && (this.mode === 'follow' || this.aiming)) {
       const slot = this.weapons()[this.weapon];
       const sk = slot !== undefined ? this.obs.hero?.skills[slot] : undefined;
       const def = sk ? this.obs.content.skills[sk.id] : undefined;
       if (sk && def) {
-        const hx = this.pivot.hx, hy = this.pivot.hy;
+        const hp0 = this.mode === 'follow' ? { x: this.pivot.hx, y: this.pivot.hy } : lerp(h);
+        const hx = hp0.x, hy = hp0.y;
         const fx = Math.cos(this.heading), fy = Math.sin(this.heading);
         const pv = previewOf(def, this.skillParams(slot!));
         this.ground((g) => {
           const a = this.cam.toScreen(hx + fx * 0.8, hy + fy * 0.8);
-          const reach = def.target === 'point' ? sk.range * 0.75 : pv.kind === 'cone' ? pv.radius : sk.range;
+          const reach = def.target === 'point' ? (this.mode === 'twin' ? Math.min(sk.range, this.aimDist) : sk.range * 0.75) : pv.kind === 'cone' ? pv.radius : sk.range;
           const b = this.cam.toScreen(hx + fx * reach, hy + fy * reach);
           g.strokeStyle = sk.readyIn > 0 ? 'rgba(255,255,255,0.18)' : 'rgba(255,240,200,0.45)';
           g.lineWidth = 2;
@@ -844,6 +960,12 @@ export class HeroLab {
       ctx.fillText(f.text, s.x, y);
     }
     ctx.globalAlpha = 1;
+    if (this.aimStick) {
+      const r = this.canvas.getBoundingClientRect();
+      ctx.strokeStyle = 'rgba(255,200,150,0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(this.aimStick.x0 - r.left, this.aimStick.y0 - r.top, AIM_FULL, 0, Math.PI * 2); ctx.stroke();
+    }
     // Phone stick: only a faint ring where the thumb started (the thumb covers it anyway);
     // the direction shows at the hero's feet, where the eyes are.
     if (this.stick) {
@@ -883,7 +1005,7 @@ export class HeroLab {
     const shape = JSON.stringify([H.id, H.skills.map((s) => s.id), this.mode, this.touch]);
     if (shape !== this.hudShape) {
       this.hudShape = shape;
-      const follow = this.mode === 'follow';
+      const follow = MANUAL(this.mode);
       const weapons = follow ? this.weapons() : [];
       const keys = this.touch ? ['', '', '', ''] : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
       hud.innerHTML = `
@@ -896,7 +1018,7 @@ export class HeroLab {
           <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}" data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
             <span class="hl-k">${keys[i]}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
             <span class="hl-cd"></span><span class="hl-cdn"></span>
-          </button>`).join('')}${follow && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}</div>`;
+          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}</div>`;
     }
     const q = (k: string) => hud.querySelector(`[data-h="${k}"]`) as HTMLElement;
     const set = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
@@ -913,7 +1035,7 @@ export class HeroLab {
       if (!b) return;
       const def = C.skills[s.id]!;
       const k = s.readyIn > 0 && def.cooldown > 0 ? Math.min(1, s.readyIn / def.cooldown) : 0;
-      b.classList.toggle('on', this.mode === 'follow' ? this.weapons()[this.weapon] === i : this.armed?.slot === i);
+      b.classList.toggle('on', MANUAL(this.mode) ? this.weapons()[this.weapon] === i : this.armed?.slot === i);
       b.classList.toggle('locked', !s.unlocked);
       b.classList.toggle('cooling', k > 0);
       const cd = b.querySelector('.hl-cd') as HTMLElement;
@@ -951,6 +1073,18 @@ export class HeroLab {
     const follow = this.touch
       ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>點武器按鈕換武器；震盪衝擊點一下就往前施放</li>'
       : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉</li>';
+    const twin = this.touch
+      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>點武器按鈕換武器；震盪衝擊點一下就往瞄準的方向施放</li>'
+      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火（手榴彈丟到滑鼠的位置），<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li>';
+    if (this.mode === 'twin') {
+      el.innerHTML = `<h3>雙搖桿（測試中）</h3>
+      <p>畫面不轉、北方永遠朝上。英雄只看得到瞄準方向的扇形和身邊一小圈，岩石會擋住視線；沒在瞄準時看向走路的方向。</p>
+      <p>不會自動攻擊：右手瞄準就開火，往後推就能馬上朝後打，不用轉畫面。三種武器的射擊間隔不同。</p>
+      <ul>${twin}</ul>
+      <p class="dim">和「跟隨視角」比比看：同一個英雄、同樣只看得到前方，差別只在畫面轉不轉、怎麼轉身。</p>
+      <p><button data-hl="help">開始</button></p>`;
+      return;
+    }
     el.innerHTML = this.mode === 'follow'
       ? `<h3>跟隨視角（測試中）</h3>
       <p>畫面跟著英雄轉：英雄面向的方向永遠朝上。英雄只看得到前方一個扇形和身邊一小圈，岩石會擋住視線；背後和牆後的敵人看不到，要轉身才看得到。</p>
@@ -980,12 +1114,12 @@ export class HeroLab {
         this.stick = null;
         this.steerSent = { dx: NaN, dy: NaN };
         // The follow view has its own hero (sees only ahead): a fresh field when going in or out.
-        if ((was === 'follow') !== (this.mode === 'follow')) this.newField();
+        if (HERO[was] !== HERO[this.mode] || (was === 'follow') !== (this.mode === 'follow')) this.newField();
         else if (this.mode === 'moba') this.queue.push({ type: 'stop', unitIds: [this.heroId()] });
-        this.helpOpen = this.mode === 'follow' && was !== 'follow';
+        this.helpOpen = MANUAL(this.mode) && was !== this.mode;
         this.renderTop();
         this.renderHelp();
-        this.toast(this.mode === 'arpg' ? '直接操控：WASD 走路、滑鼠瞄準' : this.mode === 'moba' ? '點地移動：右鍵走路或攻擊、QWER 放技能' : '跟隨視角：畫面跟著英雄轉，只看得到前方');
+        this.toast(this.mode === 'arpg' ? '直接操控：WASD 走路、滑鼠瞄準' : this.mode === 'moba' ? '點地移動：右鍵走路或攻擊、QWER 放技能' : this.mode === 'follow' ? '跟隨視角：畫面跟著英雄轉，只看得到前方' : '雙搖桿：畫面不轉，只看得到瞄準的方向');
         return;
       }
       case 'waves':

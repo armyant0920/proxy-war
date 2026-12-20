@@ -185,4 +185,57 @@ describe('英雄測試區', () => {
     await phone.tap('#hlHud [data-fire]');
     await cooling(phone, 2);
   }, 120_000);
+
+  it('two sticks: the right stick aims and fires, a throw goes where it was pushed; the mouse aims on a computer', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    const errors: string[] = [];
+    phone.on('pageerror', (e) => errors.push(e.message));
+    await phone.click('[data-action=mmMore]');
+    await phone.click('#mmPanel [data-action=mmHeroLab]');
+    await phone.waitForSelector('#herolab:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#herolab [data-hl="mode:twin"]');
+    const help = await shown(phone, '#hlHelp');
+    expect(help).toContain('瞄準搖桿');
+    expect(JARGON.exec(help)).toBeNull();
+    await phone.tap('#hlHelp [data-hl=help]');
+    const cdp = await phone.context().newCDPSession(phone);
+    const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
+    // Left thumb walks, right thumb pushes the aim stick backwards (down): fires at once, no turning needed.
+    await touch('touchStart', [{ x: 150, y: 250, id: 1 }]);
+    await touch('touchMove', [{ x: 150, y: 200, id: 1 }]);
+    await touch('touchStart', [{ x: 150, y: 200, id: 1 }, { x: 560, y: 200, id: 2 }]);
+    for (let i = 1; i <= 4; i++) {
+      await touch('touchMove', [{ x: 150, y: 200, id: 1 }, { x: 560, y: 200 + i * 12, id: 2 }]);
+      await phone.waitForTimeout(40);
+    }
+    await cooling(phone, 0);
+    await touch('touchEnd', []);
+    // Grenade: push and let go.
+    await phone.tap('#hlHud [data-weapon="2"]');
+    await phone.waitForFunction(() => document.querySelector('#hlHud [data-slot="2"].on'));
+    await touch('touchStart', [{ x: 560, y: 220, id: 3 }]);
+    for (let i = 1; i <= 4; i++) {
+      await touch('touchMove', [{ x: 560 + i * 15, y: 220 - i * 10, id: 3 }]);
+      await phone.waitForTimeout(40);
+    }
+    expect(await cooldown(phone, 2)).toBe(0); // not thrown yet: throws go on release
+    await touch('touchEnd', []);
+    await cooling(phone, 2);
+    expect(errors).toEqual([]);
+
+    const page = await openGame({ viewport: { width: 1200, height: 720 } });
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmHeroLab]');
+    await page.waitForSelector('#herolab:not([hidden])');
+    await page.click('#hlHelp [data-hl=help]');
+    await page.click('#herolab [data-hl="mode:twin"]');
+    await page.click('#hlHelp [data-hl=help]');
+    await page.keyboard.press('2'); // the shotgun: its countdown is long enough to see
+    await page.mouse.move(300, 600);
+    await page.mouse.down();
+    await cooling(page, 1);
+    await page.mouse.up();
+    expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
+  }, 120_000);
 });
