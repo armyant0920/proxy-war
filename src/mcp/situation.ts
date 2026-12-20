@@ -16,6 +16,7 @@ import {
   buildingDef,
   type Content,
 } from '../sim/index';
+import type { ObsPending } from '../sim/observe';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 
 export const pointLabel = (i: number): string => String.fromCharCode(65 + i);
@@ -46,6 +47,32 @@ export function cluster(units: ObsUnit[], radius = 4): { units: ObsUnit[]; x: nu
   }
   return out;
 }
+
+/** What is on a unit right now: statuses (stun, slow…) and skill effects, by id. */
+function effectsOn(u: ObsUnit): string[] {
+  return (u.buffs ?? []).map((b) => (b.startsWith('status:') ? b.slice('status:'.length) : b));
+}
+
+function effectSummary(units: ObsUnit[]): string {
+  const m = new Map<string, number>();
+  for (const u of units) for (const e of effectsOn(u)) m.set(e, (m.get(e) ?? 0) + 1);
+  return m.size ? ` | affected by ${[...m].map(([e, n]) => `${e}×${n}`).join(' ')}` : '';
+}
+
+const shapeText = (sh: ObsPending['shape']): string =>
+  sh ? ` (${sh.shape} radius ${r1(sh.radius)}${sh.angle ? `, ${r1(sh.angle)}°` : ''}${sh.width ? `, width ${r1(sh.width)}` : ''})` : '';
+
+/** A skill effect about to happen: a wind-up, a thrown charge, a delayed blast. */
+function pendingText(p: ObsPending, me: number): string {
+  const who = p.owner === me ? 'our' : 'ENEMY';
+  const t = r1(p.inTicks / TICK_RATE);
+  if (p.kind === 'cast') return `${who} ${p.skill} being wound up at ${xy(p.x, p.y)} aiming (${r1(p.dx)},${r1(p.dy)}), fires in ${t}s`;
+  if (p.kind === 'lob') return `${who} ${p.skill} thrown, lands at ${xy(p.x, p.y)} in ${t}s${shapeText(p.shape)}`;
+  return `${who} ${p.skill} goes off at ${xy(p.x, p.y)} in ${t}s${shapeText(p.shape)}`;
+}
+
+/** Obstacles listed in the briefing (the map shows them all). */
+const PROPS_LISTED = 15;
 
 function counts(units: ObsUnit[]): string {
   const m = new Map<UnitType, number>();
@@ -131,6 +158,8 @@ export function briefing(
   lines.push(...heroLines(obs));
   for (const s of obs.strikes)
     lines.push(`INCOMING: ${s.owner === me ? 'our' : 'ENEMY'} strike lands at ${xy(s.x, s.y)} radius ${s.radius} in ${r1(s.landsIn / TICK_RATE)}s${s.friendlyFire ? ' (hits everyone there)' : ''}`);
+  for (const p of obs.pending ?? []) lines.push(`INCOMING: ${pendingText(p, me)}`);
+  for (const m of obs.missiles ?? []) lines.push(`IN FLIGHT: ${m.owner === me ? 'our' : 'ENEMY'} ${m.skill} shot at ${xy(m.x, m.y)} heading (${r1(m.dx)},${r1(m.dy)})`);
 
   lines.push('', `Capture points (+${obs.content.economy.pointIncomePerSec}/s each, only with a finished collector in its zone; zone radius ${obs.content.zoneRadius}):`);
   obs.points.forEach((p, i) => {
@@ -160,7 +189,7 @@ export function briefing(
     const hp = g.units.reduce((a, u) => a + u.hp, 0) / g.units.reduce((a, u) => a + u.maxHp, 0);
     const det = you?.role === 'sub' ? '' : detLabel(g.units, obs);
     lines.push(
-      `  ${label} at ${xy(g.x, g.y)}: ${counts(g.units)} | ${orderSummary(g.units, obs)}${stanceSummary(g.units)}${det} | hp ${Math.round(hp * 100)}% | ids ${g.units.map((u) => u.id).join(',')}`,
+      `  ${label} at ${xy(g.x, g.y)}: ${counts(g.units)} | ${orderSummary(g.units, obs)}${stanceSummary(g.units)}${det} | hp ${Math.round(hp * 100)}%${effectSummary(g.units)} | ids ${g.units.map((u) => u.id).join(',')}`,
     );
   });
   if (!mine.length) lines.push('  (none)');
@@ -182,7 +211,7 @@ export function briefing(
   const enemies = obs.units.filter((u) => u.owner !== me);
   lines.push('', `Visible enemy units (${enemies.length}):`);
   cluster(enemies).forEach((g, i) => {
-    lines.push(`  E${i + 1} at ${xy(g.x, g.y)}: ${counts(g.units)} | ids ${g.units.map((u) => `${u.id}(${Math.ceil(u.hp)}hp)`).join(',')}`);
+    lines.push(`  E${i + 1} at ${xy(g.x, g.y)}: ${counts(g.units)} | ids ${g.units.map((u) => `${u.id}(${[`${Math.ceil(u.hp)}hp`, ...effectsOn(u)].join(' ')})`).join(',')}`);
   });
   if (!enemies.length) lines.push('  (none in sight)');
   const eb = obs.buildings.filter((x) => x.owner !== me);
@@ -191,6 +220,13 @@ export function briefing(
   if (!eb.length) {
     const s = obs.map.starts.find((_, i) => i !== me);
     lines.push(`  (none seen) enemy start position: ${s ? xy(s.x + buildingDef(obs, obs.content.hq).w / 2, s.y + buildingDef(obs, obs.content.hq).h / 2) : '?'}`);
+  }
+
+  const props = obs.props ?? [];
+  if (props.length) {
+    lines.push('', `Obstacles (${props.length}; block movement and skill shots, can be destroyed; % on the map):`);
+    for (const p of props.slice(0, PROPS_LISTED)) lines.push(`  ${p.type}#${p.id} at ${xy(p.tx, p.ty)} size ${p.w}x${p.h} hp ${Math.ceil(p.hp)}/${p.maxHp}`);
+    if (props.length > PROPS_LISTED) lines.push(`  ...and ${props.length - PROPS_LISTED} more (get_map shows them all)`);
   }
 
   if (events.length) lines.push('', 'Since last report:', ...events.map((e) => `  - ${e}`));
@@ -252,6 +288,8 @@ export function diffEvents(prev: Observation, cur: Observation): ObsEvent[] {
   if (ch && ph && ch.level > ph.level) ev.push({ text: `${t} hero reached level ${ch.level}${ch.talentChoice ? ' — a talent choice is waiting' : ''}`, major: true });
   if (ch && ph && ph.unitId !== null && ch.unitId === null) ev.push({ text: `${t} OUR HERO DIED — back in ${r1((ch.respawnIn ?? 0) / TICK_RATE)}s`, major: true });
   if (ch && ph && ph.unitId === null && ch.unitId !== null) ev.push({ text: `${t} hero is back at the hq`, major: false });
+  for (const p of cur.pending ?? [])
+    if (p.owner !== me && p.kind !== 'cast' && !(prev.pending ?? []).some((q) => q.id === p.id)) ev.push({ text: `${t} ${pendingText(p, me)}`, major: true });
   for (const s of cur.strikes) if (s.owner !== me && !prev.strikes.some((p) => p.x === s.x && p.y === s.y && p.owner === s.owner)) ev.push({ text: `${t} ENEMY STRIKE incoming at ${xy(s.x, s.y)} — move out of radius ${s.radius}`, major: true });
 
   if (cur.over && !prev.over) ev.push({ text: `${t} GAME OVER — ${cur.winner === me ? 'you won' : 'you lost'}`, major: true });
@@ -269,6 +307,8 @@ function heroLines(obs: Observation): string[] {
   out.push(
     body
       ? `HERO: ${h.id}#${body.id} level ${h.level}, ${xp}, hp ${Math.ceil(body.hp)}/${Math.ceil(body.maxHp)} at ${xy(body.x, body.y)}`
+        + (effectsOn(body).length ? `, affected by ${effectsOn(body).join(', ')}` : '')
+        + (body.casting ? `, winding up a skill (${r1(body.casting / TICK_RATE)}s)` : '')
       : `HERO: ${h.id} level ${h.level}, ${xp} — DEAD, back at the hq in ${r1((h.respawnIn ?? 0) / TICK_RATE)}s`,
   );
   out.push(
@@ -302,12 +342,13 @@ export function asciiMap(obs: Observation): string {
     const ch = b.type === obs.content.hq ? 'H' : (MAP_GLYPH[b.type] ?? b.type.slice(0, 1).toUpperCase());
     for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) grid[y]![x] = b.owner === me ? ch : ch.toLowerCase();
   }
+  for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) if (grid[y]?.[x] !== undefined) grid[y]![x] = '%';
   obs.points.forEach((p, i) => (grid[Math.floor(p.y)]![Math.floor(p.x)] = pointLabel(i)));
   const ruler = '    ' + Array.from({ length: width }, (_, x) => (x % 10 === 0 ? String((x / 10) % 10) : ' ')).join('');
   const body = grid.map((r, y) => `${String(y).padStart(3)} ${r.join('')}`).join('\n');
   return [
     `Map ${width}x${height} tiles. x grows right (0..${width - 1}), y grows down (0..${height - 1}). Ruler shows tens of x.`,
-    `Legend: . ground  # rock (impassable)  ? unexplored  H/B/C/T your HQ/barracks/collector/tower (other buildings: first letter)  lowercase = enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points`,
+    `Legend: . ground  # rock (impassable)  ? unexplored  H/B/C/T your HQ/barracks/collector/tower (other buildings: first letter)  lowercase = enemy (last seen)  A-${pointLabel(obs.points.length - 1)} capture points${obs.props?.length ? '  % obstacle (can be destroyed)' : ''}`,
     ruler,
     body,
   ].join('\n');
@@ -322,7 +363,7 @@ function heroRules(C: Content): string {
     const skills = h.skills
       .map((s, i) => {
         const k = SKILLS[s]!;
-        return `    skill ${i + 1} ${s} (${k.target}${k.range ? `, range ${k.range}` : ''}, cooldown ${k.cooldown / TICK_RATE}s${k.unlock > 1 ? `, from level ${k.unlock}` : ''}): ${k.text} — ${Object.entries(k.p).map(([a, v]) => `${a} ${a === 'duration' || a === 'delay' ? `${(v ?? 0) / TICK_RATE}s` : v}`).join(', ')}`;
+        return `    skill ${i + 1} ${s} (${k.target}${k.range ? `, range ${k.range}` : ''}, cooldown ${k.cooldown / TICK_RATE}s${k.unlock > 1 ? `, from level ${k.unlock}` : ''}): ${k.text} — ${Object.entries(k.p).map(([a, v]) => `${a} ${a === 'duration' || a === 'delay' ? `${k.kind === 'effects' ? (v ?? 0) : (v ?? 0) / TICK_RATE}s` : v}`).join(', ')}`;
       })
       .join('\n');
     const talents = Object.entries(h.talents)

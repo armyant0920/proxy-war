@@ -623,25 +623,7 @@
           "type": "array",
           "description": "effects 技能的效果積木（docs/skills.md）。數字可寫 \"$鍵\" 引用 p",
           "items": {
-            "type": "object",
-            "required": [
-              "do"
-            ],
-            "properties": {
-              "do": {
-                "enum": [
-                  "projectile",
-                  "lob",
-                  "area",
-                  "damage",
-                  "heal",
-                  "knockback",
-                  "status",
-                  "dash"
-                ],
-                "description": "積木種類"
-              }
-            }
+            "$ref": "#/definitions/effect"
           }
         },
         "weapon": {
@@ -812,6 +794,524 @@
           "description": "耐久"
         }
       }
+    },
+    "effect": {
+      "type": "object",
+      "description": "一個效果積木（docs/skills.md）；欄位依 do 而不同",
+      "required": [
+        "do"
+      ],
+      "properties": {
+        "do": {
+          "enum": [
+            "projectile",
+            "lob",
+            "area",
+            "damage",
+            "heal",
+            "knockback",
+            "status",
+            "dash"
+          ],
+          "description": "積木種類"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "projectile"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "speed",
+              "onHit"
+            ],
+            "properties": {
+              "speed": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 200
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "子彈速度（格／秒）；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "range": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "飛多遠（格），預設技能的 range；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "子彈半徑（格），預設 0.15；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "pierce": {
+                "type": "boolean",
+                "description": "穿過單位繼續飛，每個單位只打一次"
+              },
+              "onHit": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/effect"
+                },
+                "description": "打到東西時執行的積木"
+              },
+              "onEnd": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/effect"
+                },
+                "description": "停下的地方（打到東西或飛完）執行的積木"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "lob"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "speed",
+              "onLand"
+            ],
+            "properties": {
+              "speed": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 200
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "飛行速度（格／秒），決定飛多久；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "onLand": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/effect"
+                },
+                "description": "落地點執行的積木"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "area"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "shape",
+              "radius",
+              "onHit"
+            ],
+            "properties": {
+              "shape": {
+                "enum": [
+                  "circle",
+                  "cone",
+                  "line"
+                ],
+                "description": "circle 圓、cone 扇形（要 angle）、line 長方形（要 width）"
+              },
+              "radius": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "半徑或長度（格）；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "angle": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 360
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "扇形全角度（度）；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.05,
+                    "maximum": 20
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "長方形寬（格）；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "at": {
+                "enum": [
+                  "caster",
+                  "here"
+                ],
+                "description": "caster 從施放者身上（預設），here 在效果現在的位置（例如落地點）"
+              },
+              "delay": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 60
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "先顯示警示，幾秒後生效；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "who": {
+                "enum": [
+                  "enemies",
+                  "allies",
+                  "all"
+                ],
+                "description": "打哪一方，預設 enemies"
+              },
+              "blocked": {
+                "type": "boolean",
+                "description": "被岩石和障礙物擋住的打不到"
+              },
+              "structures": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "對建築和障礙物的傷害倍率，預設 1，0 表示不打；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "onHit": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/effect"
+                },
+                "description": "對範圍內每個目標執行的積木"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "damage"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "傷害；可寫 \"$鍵\" 引用技能 p 的數字"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "heal"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "補血量；可寫 \"$鍵\" 引用技能 p 的數字"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "knockback"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "distance"
+            ],
+            "properties": {
+              "distance": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 30
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "推開幾格；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "time": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.02,
+                    "maximum": 5
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "推開花幾秒，預設 0.25；可寫 \"$鍵\" 引用技能 p 的數字"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "status"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "id",
+              "duration"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "內容包 statuses 裡的狀態 id"
+              },
+              "duration": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "持續秒數；可寫 \"$鍵\" 引用技能 p 的數字"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "dash"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "required": [
+              "distance",
+              "speed"
+            ],
+            "properties": {
+              "distance": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 30
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "衝幾格；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "speed": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 200
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\$[A-Za-z_][A-Za-z0-9_]*$"
+                  }
+                ],
+                "description": "速度（格／秒）；可寫 \"$鍵\" 引用技能 p 的數字"
+              },
+              "onEnd": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/effect"
+                },
+                "description": "衝完的位置執行的積木"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "area"
+              },
+              "shape": {
+                "const": "cone"
+              }
+            },
+            "required": [
+              "do",
+              "shape"
+            ]
+          },
+          "then": {
+            "required": [
+              "angle"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "area"
+              },
+              "shape": {
+                "const": "line"
+              }
+            },
+            "required": [
+              "do",
+              "shape"
+            ]
+          },
+          "then": {
+            "required": [
+              "width"
+            ]
+          }
+        }
+      ]
     }
   }
 }

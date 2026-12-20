@@ -609,8 +609,8 @@ export function createMcpServer(link: GameLink): McpServer {
       'use_skill',
       {
         description:
-          'Cast one of your hero\'s skills: skill 1 or 2 (see get_situation for which is READY). Self skills need no target; point skills need x,y (within range; a strike lands after a delay and may hit your own units); unit skills need target_id (an enemy unit). Costs one order.',
-        inputSchema: { skill: z.number().int().min(1).max(2), x: z.number().optional(), y: z.number().optional(), target_id: z.number().int().optional(), why: whySchema },
+          'Cast one of your hero\'s skills by its number in get_situation\'s skill list (1 = first; heroes can have more than two; see which are READY). Self skills need no target; point skills need x,y within range (a strike lands after a delay and may hit your own units); direction skills need x,y as the spot to aim at (the shot goes that way from your hero); unit skills need target_id (an enemy unit). Costs one order.',
+        inputSchema: { skill: z.number().int().min(1).describe('Skill number as listed in get_situation (1, 2, 3...)'), x: z.number().optional(), y: z.number().optional(), target_id: z.number().int().optional(), why: whySchema },
       },
       guard(async (a: { skill: number; x?: number; y?: number; target_id?: number; why?: string }) => {
         const r = await link.command(withWhy({ type: 'useSkill', slot: a.skill - 1, x: a.x, y: a.y, targetId: a.target_id }, a.why));
@@ -692,7 +692,7 @@ export function createMcpServer(link: GameLink): McpServer {
     'wait_for_event',
     {
       description:
-        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, a message from your human, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
+        'Let game time pass until something important happens (under attack, unit lost, enemy spotted, point changed hands, an enemy strike or blast incoming, a message from your human, game over) or max_seconds of game time pass, then return the situation. In decision-window mode this ends your turn and returns at the next window.',
       inputSchema: { max_seconds: z.number().min(1).max(30).optional().describe('Game seconds to wait at most (default 10, max 30)') },
     },
     guard(async (a: { max_seconds?: number }) => {

@@ -78,7 +78,7 @@ import { debugRevealObservation, type DebugObservation } from '../gateway/debug'
 import type { NoteEntry } from '../gateway/notes';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
 import { createRoom, fetchInfo, mixedContentBlocked, normalizeBase, OnlineError, wsUrl, type RoomSummary } from './online';
-import { HELP_HTML, orderText, REASON_TEXT, reasonText, SKILL_TEXT, STANCE_TEXT, TALENT_TEXT } from './text';
+import { ART_BAR_HELP, HELP_HTML, orderText, REASON_TEXT, reasonText, SKILL_TEXT, STANCE_TEXT, TALENT_TEXT, watchHelpHtml } from './text';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -1031,6 +1031,11 @@ class App {
     return this.coop?.delegates.find((d) => d.detId === Number(key.slice(4)))?.commander;
   }
 
+  /** Watching the computer play both sides in this page (not the title screen's demo battle, not a replay). */
+  get watchingHere(): boolean {
+    return this.spectate && !this.playback && !this.inMenu;
+  }
+
   /** Delegation works on your own side in a game running in this page (not online, not a replay, not watching). */
   canDelegate(): boolean {
     if (this.playback || this.spectate) return false;
@@ -1942,7 +1947,9 @@ class App {
         this.helpPaused = 'room';
       }
     }
-    overlayCard.innerHTML = HELP_HTML + `<p><button data-action="closeHelp">${this.gameMenuOpen ? '返回選單' : '關閉'}（Esc）</button></p>`;
+    // Watching the computer play both sides: no orders to give, so a watcher's help (and the 測試 bar in the art test area).
+    const help = this.watchingHere ? watchHelpHtml({ touch: this.touch, artTest: this.artOn, side: PLAYER_NAMES[this.pid]! }) : HELP_HTML + (this.artOn ? ART_BAR_HELP : '');
+    overlayCard.innerHTML = help + `<p><button data-action="closeHelp">${this.gameMenuOpen ? '返回選單' : '關閉'}（Esc）</button></p>`;
     overlay.classList.add('show');
   }
 
@@ -2412,6 +2419,9 @@ class App {
       : '';
     if (this.remote?.spectator)
       return `${detHtml}<div class="dim">觀戰中：雙方都由 AI 指揮。點一個單位或建築可以看它的狀態；右邊的面板是雙方 AI 的想法，可以對任一方喊話。${this.remote.reveal ? '' : '頂部「看全圖」可以同時看雙方。'}</div>`;
+    if (this.watchingHere)
+      return `${detHtml}<div class="dim">觀戰中：雙方都由電腦指揮。${this.touch ? '點一下' : '左鍵點'}單位或建築可以看它的狀態。${this.artOn ? '上方「測試」列可以換角色模型、風格和視角。' : ''}${this.touch ? '「選單」裡可以改成自己操控。' : '按 H 看觀戰說明，F10 選單裡可以改成自己操控。'}</div>
+      <div class="dim" style="margin-top:6px">地圖編號 ${this.seed}</div>`;
     const how = this.touch
       ? '點一下選取；選了部隊後點地面移動、點敵人攻擊、點據點佔領。單指拖曳移動畫面，雙指縮放，按住再拖曳框選。'
       : '左鍵選取單位或建築。';
@@ -2449,7 +2459,8 @@ class App {
   }
 
   commandsHtml(): string {
-    if (this.remote?.spectator || this.lost) return '';
+    // Watching (online, or the computer playing both sides here): no orders, so no order buttons.
+    if (this.remote?.spectator || this.lost || this.watchingHere) return '';
     const o = this.obs;
     const b = this.selectedBuilding();
     const parts: string[] = [];
