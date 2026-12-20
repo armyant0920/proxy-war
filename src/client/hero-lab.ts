@@ -102,7 +102,12 @@ export class HeroLab {
   private endShown = false;
   private sounds = new GameSounds();
   /** The frame meter (key P): time spent per part, for telling where a stutter comes from. */
-  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: 0, lastFrame: 0, hitches: 0, cur: { sim: 0, draw: 0, gl: 0 }, worstParts: { sim: 0, draw: 0, gl: 0 } };
+  /**
+   * The frame meter (P). Per frame: game steps, 2D drawing, 3D drawing, and our other script
+   * (steering, camera, the page's text); what is left of the gap between frames is not ours to
+   * time from here (memory clearing, the graphics card, other tabs): "未歸類".
+   */
+  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, other: 0, since: 0, lastFrame: 0, hitches: 0, calls: 0, fog: 0, cur: { sim: 0, draw: 0, gl: 0, other: 0 }, worstParts: { sim: 0, draw: 0, gl: 0, other: 0 } };
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
   private mouse = { x: 0, y: 0, in: false };
@@ -126,8 +131,15 @@ export class HeroLab {
   private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
   /** Two sticks on a computer: the right button is held to throw a grenade where the mouse is. */
   private lobbing: number | null = null;
-  /** The 3D bodies switched off from the frame meter (to find what makes a frame slow). */
-  private glOff = false;
+  /**
+   * Switched off from the frame meter, to find what makes a frame slow: the 3D bodies (gl), the
+   * 3D layer hidden but still drawn (glhide: is it the drawing or the blending of the layers?),
+   * the 3D layer's smoothed edges (aa). The 2D layers' switches are the renderer's `off`.
+   */
+  private diag = { gl: false, glhide: false, aa: false };
+  private diagOff(v: string): boolean {
+    return v === 'fog' || v === 'fx' ? this.renderer.off[v] : !!this.diag[v as keyof HeroLab['diag']];
+  }
   private aimDist = 0;
   private aiming = false;
   /** What is left of a quick turn (radians), swung round over a few frames. */
@@ -165,8 +177,8 @@ export class HeroLab {
         <div class="hl-hud" id="hlHud"></div>
         <div class="hl-talent" id="hlTalent" hidden></div>
         <div class="hl-mission" id="hlMission" hidden></div>
-        <div class="hl-perf" id="hlPerf" hidden></div>
-        <div class="hl-perfoff" id="hlPerfOff" hidden><span>暫時關掉，看卡頓會不會消失：</span><button data-hl="perfoff:gl">3D 英雄</button><button data-hl="perfoff:fog">戰霧</button><button data-hl="perfoff:fx">特效</button></div>
+        <div class="hl-perf" id="hlPerf" hidden>每秒 <b data-p="fps">–</b> 張｜每張平均：<span data-p="avg"></span>｜3D 每張 <span data-p="calls">–</span> 批｜戰霧每秒重算 <span data-p="fog">–</span> 次<br>卡頓（超過 25 ms）<span data-p="hitch">–</span> 次｜最慢一張 <span data-p="worst">–</span></div>
+        <div class="hl-perfoff" id="hlPerfOff" hidden><span>暫時關掉，看卡頓會不會消失：</span><button data-hl="perfoff:gl">3D 英雄</button><button data-hl="perfoff:glhide">3D 照算不顯示</button><button data-hl="perfoff:aa">3D 抗鋸齒</button><button data-hl="perfoff:fog">戰霧</button><button data-hl="perfoff:fx">特效</button></div>
         <button class="hl-act" id="hlAct" hidden></button>
         <div class="hl-end" id="hlEnd" hidden></div>
         <div class="hl-help" id="hlHelp"></div>
@@ -184,13 +196,15 @@ export class HeroLab {
     this.h3d.canvas.className = 'hl-3d';
     this.canvas.after(this.h3d.canvas);
     this.renderer.midLayer = (_ctx, r) => {
-      if (this.glOff) { this.h3d.canvas.hidden = true; return; }
+      if (this.diag.gl) { this.h3d.canvas.hidden = true; return; }
       const t0 = performance.now();
       const pv = this.pivot;
       const c = this.h3d.render(r.obs, r.prev, r.alpha, this.cam, r.now, dpr(), this.mode === 'follow'
         ? { hx: pv.hx, hy: pv.hy, fx: Math.cos(this.heading), fy: Math.sin(this.heading), sx: pv.x, sy: pv.y }
         : undefined);
       this.h3d.canvas.hidden = !c;
+      // Drawn but not shown: the layer stays out of the picture without being dropped from it.
+      this.h3d.canvas.style.visibility = this.diag.glhide ? 'hidden' : '';
       this.perf.gl += performance.now() - t0;
     };
     // Follow view: the field turns about the hero's spot so the way it faces is up.
@@ -313,6 +327,7 @@ export class HeroLab {
     }
     pf.lastFrame = t;
     pf.frames++;
+    const f0 = performance.now();
     const gl0 = pf.gl;
     this.updateSteer();
     const s0 = performance.now();
@@ -388,10 +403,13 @@ export class HeroLab {
     this.overlay(alpha, t);
     if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
-    pf.draw += performance.now() - d0;
     const drawT = performance.now() - d0;
-    pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0 };
-    if (t - pf.since >= 1000) this.showPerf(t);
+    pf.draw += drawT;
+    if (pf.on) { pf.calls += this.h3d.calls(); }
+    if (pf.on && t - pf.since >= 1000) this.showPerf(t);
+    const other = Math.max(0, performance.now() - f0 - simT - drawT);
+    pf.other += other;
+    pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0, other };
   }
 
   private tick(now: number): void {
@@ -993,13 +1011,23 @@ export class HeroLab {
       const secs = Math.max(0.001, (t - pf.since) / 1000);
       const per = (v: number) => (v / pf.frames).toFixed(1);
       const w = pf.worstParts;
-      const ours = w.sim + w.draw + w.gl;
-      el.innerHTML = `每秒 ${Math.round(pf.frames / secs)} 張｜每張平均：遊戲 ${per(pf.sim)}・畫面 ${per(pf.draw - pf.gl)}・3D ${per(pf.gl)} ms<br>`
-        + `卡頓（超過 25 ms）${pf.hitches} 次｜最慢一張 ${Math.round(pf.worst)} ms：遊戲 ${w.sim.toFixed(1)}・畫面 ${w.draw.toFixed(1)}・3D ${w.gl.toFixed(1)}・瀏覽器 ${Math.max(0, pf.worst - ours).toFixed(0)}`;
+      const ours = w.sim + w.draw + w.gl + w.other;
+      const fogs = this.renderer.fogBuilds;
+      // Fixed spans, only their text changes (no rebuilding the page's layout each second).
+      const put = (k: string, v: string) => { const e = el.querySelector(`[data-p="${k}"]`); if (e && e.textContent !== v) e.textContent = v; };
+      put('fps', String(Math.round(pf.frames / secs)));
+      put('avg', `遊戲 ${per(pf.sim)}・畫面 ${per(pf.draw - pf.gl)}・3D ${per(pf.gl)}・其他 ${per(pf.other)} ms`);
+      put('calls', String(Math.round(pf.calls / pf.frames)));
+      put('fog', String(Math.round((fogs - pf.fog) / secs)));
+      put('hitch', String(pf.hitches));
+      put('worst', `${Math.round(pf.worst)} ms：遊戲 ${w.sim.toFixed(1)}・畫面 ${w.draw.toFixed(1)}・3D ${w.gl.toFixed(1)}・其他 ${w.other.toFixed(1)}・未歸類 ${Math.max(0, pf.worst - ours).toFixed(0)}`);
       this.root.dataset.fps = String(Math.round(pf.frames / secs));
+      this.root.dataset.calls = String(Math.round(pf.calls / pf.frames));
+      pf.fog = fogs;
     }
-    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: t, hitches: 0 });
+    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, other: 0, since: t, hitches: 0, calls: 0 });
   }
+
 
   // ---------- squad mission ----------
   /** What changed this step, said by teammates (scripted lines for now) or shown as a message. */
@@ -1445,8 +1473,9 @@ export class HeroLab {
       b.classList.toggle('locked', !s.unlocked);
       b.classList.toggle('cooling', k > 0);
       const cd = b.querySelector('.hl-cd') as HTMLElement;
-      const h = `${(k * 100).toFixed(0)}%`;
-      if (cd.style.height !== h) cd.style.height = h;
+      // Scaled rather than resized: a change of size makes the browser lay the page out again.
+      const h = `scaleY(${k.toFixed(2)})`;
+      if (cd.style.transform !== h) cd.style.transform = h;
       set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
     });
     const tal = this.root.querySelector('#hlTalent') as HTMLElement;
@@ -1464,7 +1493,7 @@ export class HeroLab {
     if (mute) mute.textContent = isMuted() ? '聲音：關' : '聲音：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
       const [k, v] = (b.dataset.hl ?? '').split(':');
-      b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el) || (k === 'perfoff' && (v === 'gl' ? this.glOff : this.renderer.off[v as 'fog' | 'fx'])));
+      b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el) || (k === 'perfoff' && this.diagOff(v!)));
     });
   }
 
@@ -1535,10 +1564,12 @@ export class HeroLab {
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
       case 'perfoff': {
-        if (v === 'gl') this.glOff = !this.glOff;
-        else if (v === 'fog' || v === 'fx') this.renderer.off[v] = !this.renderer.off[v];
-        b.classList.toggle('on', v === 'gl' ? this.glOff : this.renderer.off[v as 'fog' | 'fx']);
-        b.textContent = `${{ gl: '3D 英雄', fog: '戰霧', fx: '特效' }[v as 'gl']}${b.classList.contains('on') ? '：已關' : ''}`;
+        if (v === 'fog' || v === 'fx') this.renderer.off[v] = !this.renderer.off[v];
+        else if (v === 'gl' || v === 'glhide' || v === 'aa') this.diag[v] = !this.diag[v];
+        if (v === 'aa') this.h3d.setAntialias(!this.diag.aa);
+        b.classList.toggle('on', this.diagOff(v!));
+        const names: Record<string, string> = { gl: '3D 英雄', glhide: '3D 照算不顯示', aa: '3D 抗鋸齒', fog: '戰霧', fx: '特效' };
+        b.textContent = `${names[v!]}${b.classList.contains('on') ? (v === 'glhide' ? '：開' : '：已關') : ''}`;
         return;
       }
       case 'mode': {
