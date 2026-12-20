@@ -1104,10 +1104,18 @@ export class Renderer {
       ctx.moveTo(bx, by); ctx.lineTo(bx + R * (0.25 + k), by + side * R * 0.75);
     }
     ctx.stroke();
-    const body = kind === 'spitter' ? '#7d8a2c' : kind === 'lurker' ? '#6b4a2e' : kind === 'hunter' ? '#3a1616' : '#8c2a20';
-    const shellHi = kind === 'spitter' ? '#c9d65a' : kind === 'lurker' ? '#a77a4c' : kind === 'hunter' ? '#b0302a' : '#d0503c';
+    const body = kind === 'spitter' ? '#7d8a2c' : kind === 'lurker' ? '#6b4a2e' : kind === 'hunter' ? '#3a1616' : kind === 'stinger' ? '#3c3f66' : '#8c2a20';
+    const shellHi = kind === 'spitter' ? '#c9d65a' : kind === 'lurker' ? '#a77a4c' : kind === 'hunter' ? '#b0302a' : kind === 'stinger' ? '#9aa6ff' : '#d0503c';
     ctx.fillStyle = body; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.08);
-    if (kind === 'spitter') {
+    if (kind === 'stinger') {
+      // A narrow body with a long spine raised over its back, pointing forward (where it shoots).
+      ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.75, R * 0.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(R * 0.6, 0, R * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      ctx.beginPath(); ctx.moveTo(-R * 0.9, -R * 0.08); ctx.lineTo(R * 1.25, 0); ctx.lineTo(-R * 0.9, R * 0.08); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = shellHi; ctx.lineWidth = Math.max(1, R * 0.06);
+      ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = -R * (0.55 - i * 0.3); ctx.moveTo(x, -R * 0.36); ctx.lineTo(x, R * 0.36); } ctx.stroke();
+    } else if (kind === 'spitter') {
       // A swollen acid sac behind a small head.
       ctx.beginPath(); ctx.ellipse(-R * 0.25, 0, R * 0.75, R * 0.65, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = shellHi;
@@ -1153,7 +1161,7 @@ export class Renderer {
     const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
     const face = this.turn(u.id, want, 0.3);
     const sel = r.selection.has(u.id);
-    if (def.creature) return this.drawCreature(u, def.creature.kind, s, rad, face, moving, now);
+    if (def.creature) return this.drawCreature(u, def.creature.look ?? def.creature.kind, s, rad, face, moving, now);
 
     ctx.save();
     // shadow

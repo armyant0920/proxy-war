@@ -40,7 +40,7 @@ function mapText(s: TalkSituation): string {
     const tx = Math.floor(x), ty = Math.floor(y);
     if (tx >= 0 && ty >= 0 && tx < W && ty < H) rows[ty]![tx] = c;
   };
-  for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) put(x, y, p.type === 'door' ? 'D' : 'o');
+  for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) put(x, y, p.type === 'door' ? 'D' : p.type === 'gas' ? 'G' : 'o');
   obs.mission?.objectives.forEach((o) => put(o.x, o.y, o.kind === 'switch' ? 'S' : o.kind === 'bomb' ? 'B' : 'X'));
   for (const u of obs.units) {
     if (!obs.allies.includes(u.owner)) put(u.x, u.y, 'e');
@@ -94,7 +94,7 @@ Mission spots:
 ${spots || '- none'}
 Enemies in sight: ${foes.length ? foes.map((u) => `${obs.content.units[u.type]?.name ?? u.type} at (${u.x.toFixed(0)}, ${u.y.toFixed(0)})`).slice(0, 12).join('; ') : 'none'}.
 
-Map (x goes right, y goes down; north is up; one character per tile): # rock, . floor, o obstacle, D closed door, S switch, B bomb site, X way out, C captain, 1 2 3 teammates, e enemy.
+Map (x goes right, y goes down; north is up; one character per tile): # rock, . floor, o obstacle (cover: blocks shots), G gas canister (explodes when shot or hit by a grenade, hurting everyone near), D closed door, S switch, B bomb site, X way out, C captain, 1 2 3 teammates, e enemy.
 ${mapText(s)}
 
 The captain says: "${words.replace(/"/g, "'")}"

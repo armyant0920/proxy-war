@@ -3,7 +3,7 @@
 // agent), the same way every time; everything in id order.
 import { createUnit, getUnit } from './entities';
 import { unitDef } from './defs';
-import { castEffects, resolveEffects } from './effects';
+import { castEffects, clearShot, resolveEffects } from './effects';
 import { maxHp, unitStats } from './heroes';
 import { TICK_RATE } from './config';
 import { nearestFreeSpot, tileWalkable } from './map';
@@ -35,7 +35,8 @@ export function updateCreatures(state: GameState): void {
     if (state.tick % THINK !== u.id % THINK) continue;
     if (c.kind === 'swarm') swarm(state, m, u, heroes);
     else if (c.kind === 'spitter') spitter(state, u, heroes);
-    else if (c.kind === 'hunter' || (c.kind === 'lurker' && !u.burrowed)) charge(state, u, nearest(heroes, u));
+    else if (c.kind === 'hunter') hunt(state, u, heroes);
+    else if (c.kind === 'lurker' && !u.burrowed) charge(state, u, nearest(heroes, u));
   }
 }
 
@@ -132,11 +133,17 @@ function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
   const r = unitDef(state, u.type).sight + 2;
   let h: Unit | undefined;
   let best = Infinity;
+  // A straight shooter (stinger) wants a hero it has a clear line to: one behind cover is
+  // only closed in on, not shot at (so cover is worth taking).
+  let open: Unit | undefined;
+  let bestOpen = Infinity;
   for (const x of heroes) {
     if (d2(x, u) > r * r || !unitVisibleTo(state, x, u.owner)) continue;
     const score = Math.sqrt(d2(x, u)) - (still(x) ? 6 : 0) - (x.order.type === 'interact' ? 4 : 0);
     if (score < best - 1e-9) { best = score; h = x; }
+    if (c.line && score < bestOpen - 1e-9 && clearShot(state, u.x, u.y, x.x, x.y)) { bestOpen = score; open = x; }
   }
+  if (c.line && open) h = open;
   if (!h) return;
   const keep = c.keep ?? 7;
   const d = Math.sqrt(d2(u, h));
@@ -145,7 +152,24 @@ function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
     const k = (d - keep) / d;
     order(u, { type: 'move', x: u.x + (h.x - u.x) * k, y: u.y + (h.y - u.y) * k });
   } else if (u.order.type !== 'idle') order(u, { type: 'idle' });
-  if (c.ability) ability(state, u, c.ability, h);
+  if (c.ability && (!c.line || open)) ability(state, u, c.ability, h);
+}
+
+/**
+ * Hunter: always knows where the squad is. Goes for the nearest hero, but not blindly after
+ * one that backs off: when another is clearly closer it turns on that one. Its heavy blow is
+ * its ability (a warned area: step out of it), not its plain bite.
+ */
+const SWITCH_MARGIN = 2.5;
+function hunt(state: GameState, u: Unit, heroes: Unit[]): void {
+  const c = unitDef(state, u.type).creature!;
+  const near = nearest(heroes, u);
+  if (!near) return;
+  let t = u.targetId !== null ? heroes.find((h) => h.id === u.targetId) : undefined;
+  if (!t || (near !== t && Math.sqrt(d2(near, u)) + SWITCH_MARGIN < Math.sqrt(d2(t, u)))) t = near;
+  charge(state, u, t);
+  u.targetId = t.id;
+  if (c.ability) ability(state, u, c.ability, t);
 }
 
 /**
