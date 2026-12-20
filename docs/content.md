@@ -27,6 +27,7 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `skills.*.weapon` | 選填（v0.33）：`true` 表示是武器（跟隨視角按住開火、和其他武器切換）；模擬裡和一般技能一樣 |
 | `statuses` | 選填（v0.31）：狀態，例如暈眩、緩速；effects 技能用 `status` 積木給 |
 | `props` | 選填（v0.31）：障礙物，例如石堆、掩體；擋路也擋技能子彈，打得壞（v0.36 `unbreakable: true` 打不壞，例如任務的閘門） |
+| 單位的 `creature` | 選填（v0.39）：小隊闖關的怪物行為（`kind`：`swarm`、`spitter`、`lurker`、`hunter`，與各自的參數），見 `docs/squad.md`「蟲群」 |
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
 | `heroes` | 英雄：技能（依欄位順序）、各等級的二選一天賦；key 必須是一個 `hero: true` 的單位 |
 | `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |

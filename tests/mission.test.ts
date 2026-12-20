@@ -97,7 +97,7 @@ describe('squad mission', () => {
   it('creatures fight the squad', () => {
     const s = quiet();
     const h = hero(s, 0);
-    const c = createUnit(s, CREATURE_SEAT, HIVE_LEVEL.creature, h.x + 3, h.y);
+    const c = createUnit(s, CREATURE_SEAT, HIVE_LEVEL.creatures.m!, h.x + 3, h.y);
     c.stance = 'aggressive';
     c.hp = 400; // lasts long enough to get shots in
     const squadHp = () => [0, 1, 2, 3].reduce((a, p) => a + hero(s, p).hp, 0);

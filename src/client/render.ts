@@ -1021,6 +1021,79 @@ export class Renderer {
     return a;
   }
 
+  /**
+   * Squad mission creatures: bugs, told apart by shape (until their models are made). A lurker
+   * still buried shows as a mound of disturbed ground.
+   */
+  private drawCreature(u: ObsUnit, kind: string, s: { x: number; y: number }, rad: number, face: number, moving: boolean, now: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    if (u.burrowed) {
+      const wob = Math.sin(now / 300 + u.id) * 0.06;
+      ctx.fillStyle = 'rgba(92,70,44,0.85)';
+      ctx.beginPath(); ctx.ellipse(s.x, s.y, rad * (1.3 + wob), rad * (0.9 - wob), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(40,28,16,0.9)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.6 + u.id;
+        ctx.moveTo(s.x + Math.cos(a) * rad * 0.2, s.y + Math.sin(a) * rad * 0.15);
+        ctx.lineTo(s.x + Math.cos(a) * rad * 1.1, s.y + Math.sin(a) * rad * 0.75);
+      }
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    const big = kind === 'hunter' ? 1.7 : 1;
+    const R = rad * big;
+    ctx.translate(s.x, s.y);
+    ctx.fillStyle = 'rgba(30,15,10,0.3)';
+    ctx.beginPath(); ctx.ellipse(R * 0.1, R * 0.15, R * 1.15, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.rotate(face);
+    // Legs (scuttling while it moves).
+    const step = moving ? Math.sin(now / 60 + u.id) * 0.35 : 0;
+    ctx.strokeStyle = '#2a1410'; ctx.lineWidth = Math.max(1.2, R * 0.12); ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) for (const side of [-1, 1]) {
+      const bx = i * R * 0.45, by = side * R * 0.35;
+      const k = (i + side) % 2 === 0 ? step : -step;
+      ctx.moveTo(bx, by); ctx.lineTo(bx + R * (0.25 + k), by + side * R * 0.75);
+    }
+    ctx.stroke();
+    const body = kind === 'spitter' ? '#7d8a2c' : kind === 'lurker' ? '#6b4a2e' : kind === 'hunter' ? '#3a1616' : '#8c2a20';
+    const shellHi = kind === 'spitter' ? '#c9d65a' : kind === 'lurker' ? '#a77a4c' : kind === 'hunter' ? '#b0302a' : '#d0503c';
+    ctx.fillStyle = body; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.08);
+    if (kind === 'spitter') {
+      // A swollen acid sac behind a small head.
+      ctx.beginPath(); ctx.ellipse(-R * 0.25, 0, R * 0.75, R * 0.65, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      for (const [dx, dy] of [[-0.4, -0.2], [-0.1, 0.25], [-0.55, 0.2]]) { ctx.beginPath(); ctx.arc(dx! * R, dy! * R, R * 0.13, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(R * 0.6, 0, R * 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      // Segmented body, longer for the lurker, spiked for the hunter.
+      const len = kind === 'lurker' ? 1.25 : 1;
+      ctx.beginPath(); ctx.ellipse(-R * 0.2 * len, 0, R * 0.7 * len, R * 0.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(R * 0.55, 0, R * 0.38, R * 0.34, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = shellHi; ctx.lineWidth = Math.max(1, R * 0.07);
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) { const x = -R * (0.6 - i * 0.35) * len; ctx.moveTo(x, -R * 0.42); ctx.quadraticCurveTo(x + R * 0.12, 0, x, R * 0.42); }
+      ctx.stroke();
+      if (kind === 'hunter') {
+        ctx.fillStyle = shellHi;
+        for (let i = 0; i < 4; i++) for (const side of [-1, 1]) {
+          const x = -R * 0.7 + i * R * 0.4;
+          ctx.beginPath(); ctx.moveTo(x - R * 0.1, side * R * 0.45); ctx.lineTo(x, side * R * 0.75); ctx.lineTo(x + R * 0.1, side * R * 0.45); ctx.fill();
+        }
+      }
+    }
+    // Mandibles.
+    ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1.2, R * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(R * 0.85, -R * 0.15); ctx.quadraticCurveTo(R * 1.2, -R * 0.25, R * 1.15, 0);
+    ctx.moveTo(R * 0.85, R * 0.15); ctx.quadraticCurveTo(R * 1.2, R * 0.25, R * 1.15, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {
     const { ctx, camera: cam } = this;
     const z = cam.zoom, obs = r.obs;
@@ -1035,6 +1108,7 @@ export class Renderer {
     const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
     const face = this.turn(u.id, want, 0.3);
     const sel = r.selection.has(u.id);
+    if (def.creature) return this.drawCreature(u, def.creature.kind, s, rad, face, moving, now);
 
     ctx.save();
     // shadow

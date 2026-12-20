@@ -23,7 +23,8 @@ interface Parsed {
   bomb: { x: number; y: number };
   exit: { x: number; y: number };
   props: { type: string; tx: number; ty: number }[];
-  creatures: { x: number; y: number }[];
+  creatures: { type: string; x: number; y: number }[];
+  nests: { x: number; y: number }[];
 }
 
 function parse(level: Level): Parsed {
@@ -33,7 +34,8 @@ function parse(level: Level): Parsed {
   const starts: { x: number; y: number }[] = [];
   const switches: { x: number; y: number }[] = [];
   const props: Parsed['props'] = [];
-  const creatures: { x: number; y: number }[] = [];
+  const creatures: Parsed['creatures'] = [];
+  const nests: { x: number; y: number }[] = [];
   let bomb: { x: number; y: number } | null = null;
   let exit: { x: number; y: number } | null = null;
   level.layout.forEach((row, y) => {
@@ -49,19 +51,20 @@ function parse(level: Level): Parsed {
       else if (ch === 'r') props.push({ type: 'rocks', tx: x, ty: y });
       else if (ch === 'c' && row[x - 1] !== 'c') props.push({ type: 'cover', tx: x, ty: y });
       else if (ch === 'x') props.push({ type: 'crate', tx: x, ty: y });
-      else if (ch === 'm') creatures.push(c);
+      else if (ch === 'n') nests.push(c);
+      else if (level.creatures[ch]) creatures.push({ type: level.creatures[ch]!, ...c });
     }
   });
   if (starts.length !== 4 || starts.some((s) => !s)) throw new Error('a level needs hero starts 1, 2, 3 and 4');
   if (!bomb || !exit) throw new Error('a level needs a bomb site (B) and a way out (X)');
   // Seats 0-3 start at 1-4; the creatures' seat is listed at the bomb site (it has no base).
   const map: GameMap = { width, height, terrain, starts: [...starts, bomb], points: [] };
-  return { map, starts, switches, bomb, exit, props, creatures };
+  return { map, starts, switches, bomb, exit, props, creatures, nests };
 }
 
 /** A fresh mission: the level, four heroes, the creatures placed. */
 export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
-  const { map, starts, switches, bomb, exit, props, creatures } = parse(level);
+  const { map, starts, switches, bomb, exit, props, creatures, nests } = parse(level);
   if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
   // createGame puts an HQ and start units on each start; a mission has neither.
   const state = createGame({ seed, map, content: { ...content, startUnits: [] }, heroes: false, teams: [0, 0, 0, 0, 1] });
@@ -89,6 +92,12 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     bombAt: null,
     doors: 'door',
     humans: [...humans],
+    nests,
+    waves: level.waves && nests.length
+      ? { first: Math.round(level.waves.first * TICK_RATE), every: Math.round(level.waves.every * TICK_RATE), size: level.waves.size, cap: level.waves.cap, kinds: [...level.waves.kinds], extractEvery: Math.round((level.waves.extractEvery ?? level.waves.every) * TICK_RATE) }
+      : null,
+    nextWave: level.waves ? Math.round(level.waves.first * TICK_RATE) : 0,
+    boss: level.boss && nests.length ? { type: level.boss.type, back: Math.round(level.boss.back * TICK_RATE), grow: level.boss.grow, unitId: null, at: Math.round(level.boss.after * TICK_RATE), falls: 0 } : null,
   };
   state.mission = mission;
   SQUAD_SEATS.forEach((pid, i) => {
@@ -98,11 +107,12 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     state.players[pid]!.hero!.unitId = u.id;
     u.hp = maxHp(state, u);
   });
-  if (content.units[level.creature])
-    for (const c of creatures) {
-      const u = createUnit(state, CREATURE_SEAT, level.creature, c.x, c.y);
-      u.stance = 'aggressive';
-    }
+  for (const c of creatures) {
+    if (!content.units[c.type]) throw new Error(`unknown creature ${c.type}`);
+    const u = createUnit(state, CREATURE_SEAT, c.type, c.x, c.y);
+    u.stance = 'aggressive';
+    if (content.units[c.type]!.creature?.kind === 'lurker') u.burrowed = true;
+  }
   updateFog(state);
   return state;
 }

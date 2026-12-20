@@ -45,6 +45,14 @@ export interface Unit {
   x: number;
   y: number;
   hp: number;
+  /** Creatures: stronger each time a hunter comes back (hp and damage times this). */
+  power?: number;
+  /** A lurker lying buried: does nothing, seen only up close. */
+  burrowed?: boolean;
+  /** Creatures: what the behaviour is doing (swarm: gather or rush). */
+  mode?: 'gather' | 'rush';
+  /** Creatures: tick its ability is ready again. */
+  abilityAt?: number;
   order: Order;
   /** Current engagement target (from attack order or auto-acquire). */
   targetId: EntityId | null;
@@ -296,19 +304,30 @@ export interface Mission {
   doors: string;
   /** Seats played by a person: their heroes get no instincts (they move them). The first one leads. */
   humans: PlayerId[];
+  /** Where creatures come from (nests), the waves' settings in ticks, and the next wave. */
+  nests: Vec[];
+  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number } | null;
+  nextWave: number;
+  /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
+  boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
 }
 
 /**
  * A hand-made squad mission level (levels/*.json), one character per tile:
  * `#` rock, `.` floor, `1`–`4` the heroes' starts, `S` a switch, `D` a door tile, `B` the bomb
- * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `m` a creature.
+ * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `n` a nest, and any
+ * character listed in `creatures` a creature of that type.
  */
 export interface Level {
   name: string;
   /** The squad's hero (all four the same for now). */
   hero: string;
-  /** Creature unit type for `m` (until creatures have their own kinds). */
-  creature: string;
+  /** Creatures placed on the map: layout character → unit type (e.g. "m": a swarm creature). */
+  creatures: Record<string, string>;
+  /** Fresh creatures over time from the nests (`n`), out of the squad's sight. */
+  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number };
+  /** A hunter that comes for the squad, and comes back stronger each time it falls. */
+  boss?: { type: string; after: number; back: number; grow: number };
   /** Seconds. */
   respawn: number;
   switchHold: number;

@@ -928,6 +928,12 @@ export class HeroLab {
       if (o && po !== o.id) say(u, 'job', o.kind === 'bomb' ? '我來裝炸彈，掩護我！' : '我去按這個開關！', 4000);
       if (p && p.hp / p.maxHp >= 0.35 && u.hp / u.maxHp < 0.35) say(u, 'hurt', '我受傷了，先退一下！');
     }
+    // The hunter: it comes, it falls, it comes back stronger.
+    const hu = m.hunter, ph = pm?.hunter;
+    if (hu && ph) {
+      if (ph.comesIn !== null && hu.comesIn === null) this.toast(hu.falls ? `獵殺者回來了，比上次更強！` : '獵殺者來了！它知道你們在哪裡');
+      if (hu.falls > ph.falls) this.toast(`獵殺者倒下了，但 ${Math.ceil(hu.comesIn ?? 0)} 秒後會更強地回來`);
+    }
     // A teammate falls.
     for (const r of m.returning) if (!pm?.returning.some((x) => x.player === r.player)) this.toast(`隊友倒下了，${Math.ceil(r.inSeconds)} 秒後回來`);
     // Enemies come into sight: the nearest teammate calls it.
@@ -985,7 +991,8 @@ export class HeroLab {
           ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
           : m.phase === 'won' ? '任務成功' : '任務失敗';
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
-    const html = `<b>任務</b> ${line}${back}`;
+    const hunt = m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
+    const html = `<b>任務</b> ${line}${back}${hunt}`;
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
     const show = !!job && !this.working();
@@ -1361,7 +1368,7 @@ export class HeroLab {
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
       <li>${ctl}</li>
       <li>隊友會自己跟著你、看你沒在看的方向、掩護正在做任務的人，也會自己去做任務</li></ul>
-      <p class="dim">目前的敵人還是暫代的步槍兵，蟲群之後才會加入。</p>
+      <p><b>蟲群</b>：突擊蟲落單時會先退，湊成一群才一起衝；吐酸蟲躲遠遠的丟酸液（地上出現圈就快閃）；鑽地蟲埋在地下，要走近才看得到土堆，沒發現就會突然鑽出來；過一陣子<b>獵殺者</b>會直接找上你們，打倒後過一會兒會變得更強再回來。</p>
       <p><button data-hl="help">開始</button></p>`;
       return;
     }

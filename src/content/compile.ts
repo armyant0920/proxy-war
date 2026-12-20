@@ -105,6 +105,15 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.pop`, u.pop, 0, 100);
     num(`${p}.vsBuildings`, u.vsBuildings, 0, 100, true);
     num(`${p}.fromTowers`, u.fromTowers, 0, 100, true);
+    if (u.creature !== undefined) {
+      const c = u.creature as Record<string, unknown>;
+      if (!isObj(c)) err(`${p}.creature`, 'must be an object');
+      else {
+        if (!['swarm', 'spitter', 'lurker', 'hunter'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker or hunter');
+        if (c.ability !== undefined && (typeof c.ability !== 'string' || !isObj((s.skills as Record<string, unknown> | undefined)?.[c.ability]))) err(`${p}.creature.ability`, 'must be a skill id');
+        for (const k of ['gather', 'near', 'keep', 'trigger', 'spot']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+      }
+    }
     if (u.cone !== undefined) {
       if (!isObj(u.cone)) err(`${p}.cone`, 'must be { angle, range, near }');
       else {

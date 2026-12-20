@@ -1,6 +1,160 @@
 {
-  "notes": "Squad missions (M7): laid over content/hero-lab.json. The door only opens by the mission (switches held together).",
+  "notes": "Squad missions (M7): laid over content/hero-lab.json. Creatures (behaviour in `creature`, docs/squad.md) and their abilities; the door opens only by the mission. Numbers are first guesses until playtests.",
   "props": {
-    "door": { "name": "閘門", "w": 1, "h": 1, "hp": 1000, "unbreakable": true }
+    "door": {
+      "name": "閘門",
+      "w": 1,
+      "h": 1,
+      "hp": 1000,
+      "unbreakable": true
+    }
+  },
+  "units": {
+    "swarmer": {
+      "name": "突擊蟲",
+      "hp": 110,
+      "damage": 16,
+      "range": 0.6,
+      "cooldown": 0.6,
+      "speed": 5.8,
+      "sight": 9,
+      "radius": 0.32,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "swarm",
+        "gather": 4,
+        "near": 5
+      }
+    },
+    "spitter": {
+      "name": "吐酸蟲",
+      "hp": 180,
+      "damage": 8,
+      "range": 0.8,
+      "cooldown": 1,
+      "speed": 2.6,
+      "sight": 11,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "spitter",
+        "ability": "acid_spit",
+        "keep": 7
+      }
+    },
+    "burrower": {
+      "name": "鑽地蟲",
+      "hp": 300,
+      "damage": 30,
+      "range": 0.8,
+      "cooldown": 1,
+      "speed": 3.6,
+      "sight": 7,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "lurker",
+        "ability": "burrow_burst",
+        "trigger": 2.2,
+        "spot": 3.5
+      }
+    },
+    "hunter": {
+      "name": "獵殺者",
+      "hp": 3200,
+      "damage": 70,
+      "range": 1,
+      "cooldown": 1.1,
+      "speed": 3.1,
+      "sight": 12,
+      "radius": 0.48,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "hunter"
+      }
+    }
+  },
+  "skills": {
+    "acid_spit": {
+      "name": "酸液",
+      "text": "a lob of acid that splashes after a short delay and slows",
+      "kind": "effects",
+      "target": "point",
+      "range": 9,
+      "cooldown": 4,
+      "unlock": 1,
+      "p": {
+        "damage": 45,
+        "radius": 1.6,
+        "delay": 0.6,
+        "slow": 2
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 7,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$delay",
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                },
+                {
+                  "do": "status",
+                  "id": "slow",
+                  "duration": "$slow"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "burrow_burst": {
+      "name": "破土",
+      "text": "bursts out of the ground, hurting and throwing back everyone around",
+      "kind": "effects",
+      "target": "direction",
+      "range": 3,
+      "cooldown": 8,
+      "unlock": 1,
+      "p": {
+        "damage": 140,
+        "radius": 2.4,
+        "distance": 2
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    }
   }
 }
