@@ -55,6 +55,12 @@ const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js
 /** The room made from the command line; also where /ws without ?room= goes (older clients, scripts). */
 export const MAIN_ROOM = 'MAIN';
 const MAX_BODY = 2 * 1024 * 1024;
+/**
+ * Largest WebSocket message a client may send. Client messages are small (a command with a few
+ * hundred unit ids is a few KB; a report is at most 1000 characters): a bigger one closes that
+ * connection (code 1009), never the server.
+ */
+export const MAX_MESSAGE = 256 * 1024;
 
 export interface Server {
   lobby: Lobby;
@@ -169,7 +175,7 @@ export function serve(opts: ServerOptions): Promise<Server> {
     res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
     createReadStream(file).pipe(res);
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   http.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname !== '/ws') return socket.destroy();
@@ -189,6 +195,9 @@ export function serve(opts: ServerOptions): Promise<Server> {
     const conn = { send: (m: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m)) };
     room.connect(conn);
     lobby.touch(target);
+    // A socket error (a message over MAX_MESSAGE, a broken frame) closes this connection; without a
+    // listener Node would treat it as an uncaught error and end the whole server.
+    ws.on('error', () => ws.terminate());
     ws.on('message', (data) => {
       let msg: ClientMessage;
       try {
@@ -197,7 +206,12 @@ export function serve(opts: ServerOptions): Promise<Server> {
         conn.send({ t: 'error', reason: 'BAD_MESSAGE' });
         return;
       }
-      room.handle(conn, msg);
+      // room.handle answers bad messages itself; this is the last guard so one message can never end the server.
+      try {
+        room.handle(conn, msg);
+      } catch {
+        conn.send({ t: 'error', reason: 'BAD_MESSAGE' });
+      }
     });
     ws.on('close', () => {
       room.disconnect(conn);

@@ -13,6 +13,7 @@ import {
 } from './content-model';
 import { runImpact, type ImpactRun } from './impact-runner';
 import type { MatchupSummary } from '../bots/impact';
+import { esc } from '../client/html';
 
 const ROOT = schemaJson as unknown as Schema;
 const STORE = 'pw-content-draft';
@@ -520,9 +521,6 @@ function impactTable(base: MatchupSummary[], edited: MatchupSummary[]): string {
 }
 
 // ---------- helpers ----------
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 const enc = (p: Path) => JSON.stringify(p);
 /** A path for an HTML attribute (JSON has quotes). */
 const attr = (p: Path) => esc(enc(p));

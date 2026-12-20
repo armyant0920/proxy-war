@@ -7,6 +7,7 @@ import { allSets, BUILTIN_SETS, customSets, deleteCustomSet, saveCustomSet } fro
 import { parseSpec, type ParsedSpec } from '../art/spec';
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
 import { FORMAT, PROMPT_INTRO } from '../art/format';
+import { esc } from './html';
 
 const STORE = 'pw-art-models-v2';
 type Kind = 'units' | 'buildings';
@@ -371,7 +372,7 @@ export class CharEditor {
       return `<button data-pick="${k}:${id}" class="${k === this.kind && id === this.id ? 'on' : ''}">${esc(this.names(k, id))}<br><small class="dim">${esc(d.name ?? '')}${edited ? '・已修改' : ''}</small></button>`;
     };
     const custom = customSets().some((c) => c.id === this.set);
-    this.q('chList').innerHTML = `<label class="ce-group">套組 <select id="chSet">${allSets().map((m) => `<option value="${m.id}"${m.id === this.set ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+    this.q('chList').innerHTML = `<label class="ce-group">套組 <select id="chSet">${allSets().map((m) => `<option value="${esc(m.id)}"${m.id === this.set ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
       <button data-tab="spec" class="ch-new">＋ 依設定稿做一套</button>
       ${custom ? '<button data-ch="delSet" class="ch-new">刪除這一套</button>' : ''}
       <div class="ce-group">單位</div>${Object.keys(this.models.units).map((id) => row('units', id)).join('')}
@@ -773,6 +774,3 @@ Reply with ONLY one JSON object: {"say": "one short sentence in Traditional Chin
   }
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}

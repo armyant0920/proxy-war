@@ -214,7 +214,23 @@ export class Room {
     if (c.role === 'human' || c.role === 'spectator') this.pushObservation(conn, c);
   }
 
+  /**
+   * One message from a connection. Messages are any JSON a client chose to send: a bad one gets
+   * BAD_MESSAGE back and never takes the room (or the server around it) down.
+   */
   handle(conn: Conn, msg: ClientMessage): void {
+    try {
+      this.handleMessage(conn, msg);
+    } catch (e) {
+      try {
+        conn.send({ t: 'error', reason: 'BAD_MESSAGE', detail: `could not handle this message: ${(e as Error)?.message ?? 'unknown error'}`.slice(0, 200) });
+      } catch {
+        /* the connection is gone */
+      }
+    }
+  }
+
+  private handleMessage(conn: Conn, msg: ClientMessage): void {
     const c = this.clients.get(conn);
     if (!c) return;
     if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') {
@@ -253,7 +269,7 @@ export class Room {
         }
         const want = msg.role === 'agent' ? 'agent' : 'human';
         const fits = (i: number) => this.seats[i]?.kind === want && !this.seatTaken(i);
-        const seat = msg.seat !== undefined && fits(msg.seat) ? msg.seat : this.seats.findIndex((_, i) => fits(i));
+        const seat = Number.isInteger(msg.seat) && fits(msg.seat!) ? msg.seat! : this.seats.findIndex((_, i) => fits(i));
         if (seat < 0) {
           conn.send({ t: 'error', reason: 'NO_SEAT', detail: `no free ${want} seat` });
           return;

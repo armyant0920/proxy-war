@@ -5,6 +5,7 @@ import { formatMap, mapFromSource, mapRulesFor, mapToSource, validateMap, type M
 import { Camera, PLAYER_COLORS } from '../client/view';
 import twinRidges from '../../maps/twin-ridges.json';
 import seed1 from '../../maps/seed-1.json';
+import { esc } from '../client/html';
 
 /** Example maps shipped with the game (maps/*.json). */
 /** Hand-made maps shipped with the game (also offered in the main menu's 開始遊戲). */
@@ -512,9 +513,6 @@ export class MapEditor {
   }
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 
 /** Validation messages are English (shared with the CLI and AI); show a Chinese gloss for the common ones. */
 function explain(m: string): string {

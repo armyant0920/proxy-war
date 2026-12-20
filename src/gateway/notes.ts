@@ -15,7 +15,10 @@ export interface NoteEntry {
 }
 
 const n = (ids: unknown): number => (Array.isArray(ids) ? ids.length : 0);
-const at = (x: number, y: number): string => `(${Math.round(x)},${Math.round(y)})`;
+const at = (x: number, y: number): string => `(${Math.round(num(x))},${Math.round(num(y))})`;
+/** Commands come from the network unchecked (the simulation validates them later): only format real numbers. */
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const fixed = (v: unknown, digits: number): string => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '?');
 
 /** Short human-readable summary of a command, for the log. */
 export function describeCommand(c: Command, state?: GameState, pid?: number): string {
@@ -28,7 +31,7 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
     case 'attack':
       return `${n(c.unitIds)} 單位攻擊 #${c.targetId}`;
     case 'steer':
-      return `操控 ${n(c.unitIds)} 單位 ${c.dx || c.dy ? `往 (${c.dx.toFixed(2)},${c.dy.toFixed(2)})` : '停下'}`;
+      return `操控 ${n(c.unitIds)} 單位 ${c.dx || c.dy ? `往 (${fixed(c.dx, 2)},${fixed(c.dy, 2)})` : '停下'}`;
     case 'stop':
       return `停止 ${n(c.unitIds)} 單位`;
     case 'capture': {
@@ -52,7 +55,7 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       const h = state?.players[pid ?? -1]?.hero;
       const skill = h ? C.content.heroes[h.id]?.skills[c.slot] : undefined;
       const name = skill ? C.content.skills[skill]?.name ?? skill : `技能 ${c.slot + 1}`;
-      const at = c.targetId !== undefined ? `，目標 #${c.targetId}` : c.x !== undefined ? `，落點 (${c.x.toFixed(1)}, ${(c.y ?? 0).toFixed(1)})` : '';
+      const at = c.targetId !== undefined ? `，目標 #${c.targetId}` : c.x !== undefined ? `，落點 (${fixed(c.x, 1)}, ${fixed(c.y ?? 0, 1)})` : '';
       return `施放${name}${at}`;
     }
     case 'chooseTalent': {

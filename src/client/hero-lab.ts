@@ -12,6 +12,7 @@ import { Renderer } from './render';
 import { Camera, playerColor } from './view';
 import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
+import { esc } from './html';
 
 type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
@@ -1178,6 +1179,3 @@ function talentText(obs: Observation, id: string): string {
   }).join('，');
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
