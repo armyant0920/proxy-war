@@ -375,7 +375,11 @@ export function compileContent(src: ContentSource): Content {
   for (const [k, t] of Object.entries(src.talents))
     talents[k] = {
       ...t,
-      mods: t.mods.map((m) => (TIME_KEYS.has(m.key) && m.add !== undefined && src.skills[m.on]?.kind !== 'effects' ? { ...m, add: ticks(m.add) } : { ...m })),
+      // A skill's cooldown is ticks once compiled, so a talent's `add` to it is too. Other times
+      // of an "effects" skill (its `p`, its windup) stay seconds, like the skill's own numbers.
+      mods: t.mods.map((m) =>
+        TIME_KEYS.has(m.key) && m.add !== undefined && (src.skills[m.on]?.kind !== 'effects' || m.key === 'cooldown') ? { ...m, add: ticks(m.add) } : { ...m },
+      ),
     };
   const r = src.heroRules;
   return {

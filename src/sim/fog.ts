@@ -1,6 +1,6 @@
 import { unitDef, buildingDef } from './defs';
 
-import { buildingCenter, cosDeg } from './geometry';
+import { buildingCenter, cosDeg, segmentHitsBox } from './geometry';
 import type { Building, GameState, PlayerId, Unit } from './types';
 
 export const UNEXPLORED = 0;
@@ -33,27 +33,39 @@ function revealCone(state: GameState, vis: Uint8Array, u: Unit, cone: { angle: n
   const x1 = Math.min(width - 1, Math.floor(u.x + r));
   const y0 = Math.max(0, Math.floor(u.y - r));
   const y1 = Math.min(height - 1, Math.floor(u.y + r));
-  const ux = Math.floor(u.x);
-  const uy = Math.floor(u.y);
+  // Rock that could stand in the way: every rock tile in reach, except any the unit stands on
+  // (edges included, so a unit on a tile line skips both sides, the same for either seat).
+  const rocks: number[] = [];
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++)
+      if (terrain[y * width + x] !== 0 && !(u.x >= x && u.x <= x + 1 && u.y >= y && u.y <= y + 1)) rocks.push(x, y);
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
-      const dx = x + 0.5 - u.x;
-      const dy = y + 0.5 - u.y;
+      const cx = x + 0.5;
+      const cy = y + 0.5;
+      const dx = cx - u.x;
+      const dy = cy - u.y;
       const d = Math.sqrt(dx * dx + dy * dy);
       const near = d <= cone.near;
       if (!near && (d > cone.range || dx * u.fx + dy * u.fy < d * cosHalf)) continue;
-      // Line of sight: sample the line; any rock before this tile hides it.
+      // Line of sight: the exact line to the tile's centre against each rock tile (shrunk a hair,
+      // so a line grazing a corner passes for both seats alike); the tile itself is seen.
+      const minX = Math.min(u.x, cx);
+      const maxX = Math.max(u.x, cx);
+      const minY = Math.min(u.y, cy);
+      const maxY = Math.max(u.y, cy);
       let clear = true;
-      const n = Math.ceil(d * 3);
-      for (let i = 1; i < n && clear; i++) {
-        const sx = Math.floor(u.x + (dx * i) / n);
-        const sy = Math.floor(u.y + (dy * i) / n);
-        if ((sx === x && sy === y) || (sx === ux && sy === uy)) continue;
-        if (terrain[sy * width + sx] !== 0) clear = false;
+      for (let i = 0; i < rocks.length && clear; i += 2) {
+        const rx = rocks[i]!;
+        const ry = rocks[i + 1]!;
+        if ((rx === x && ry === y) || rx + 1 < minX || rx > maxX || ry + 1 < minY || ry > maxY) continue;
+        if (segmentHitsBox(u.x, u.y, cx, cy, rx + EPS, ry + EPS, rx + 1 - EPS, ry + 1 - EPS)) clear = false;
       }
       if (clear) vis[y * width + x] = VISIBLE;
     }
 }
+
+const EPS = 1e-7;
 
 /** Recompute every player's vision and update their memory of enemy buildings. */
 export function updateFog(state: GameState): void {

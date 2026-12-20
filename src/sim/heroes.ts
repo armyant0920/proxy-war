@@ -34,6 +34,8 @@ function talentMod(state: GameState, h: HeroState | null, on: string, key: strin
 export function skillNumbers(state: GameState, h: HeroState | null, skill: string): SkillParams & { cooldown: number; range: number } {
   const def = skillDef(state, skill);
   const base: Record<string, number> = { ...(def.p as Record<string, number>), cooldown: def.cooldown, range: def.range };
+  // Effects skills: the wind-up (seconds) is a number talents can change too.
+  if (def.kind === 'effects' && base.windup === undefined) base.windup = def.windup ?? 0;
   const keys = new Set(Object.keys(base));
   if (h) for (const t of h.talents) for (const m of state.content.talents[t]?.mods ?? []) if (m.on === skill) keys.add(m.key);
   const out: Record<string, number> = {};
@@ -179,7 +181,7 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
       }
     }
     const params = n as unknown as Record<string, number | undefined>;
-    castEffects(state, u, skill, resolveEffects(def.effects ?? [], params), params.windup ?? def.windup ?? 0, n.range, px, py);
+    castEffects(state, u, skill, resolveEffects(def.effects ?? [], params), Math.max(0, params.windup ?? 0), n.range, px, py);
     u.dash = null;
   } else if (def.kind === 'buff') {
     const radius = n.radius ?? 0;

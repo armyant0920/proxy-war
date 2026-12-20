@@ -213,7 +213,9 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         const delay = secsToTicks(n(e.delay));
         if (delay > 0) {
           const origin = e.at === 'caster' ? caster(state, ctx) ?? ctx : ctx;
-          pushPending(state, 'area', { ...ctx, x: origin.x, y: origin.y }, state.tick + delay, [{ ...e, delay: 0 }], {
+          // The warning shows where it will go off: an area from the caster is fixed where it
+          // was cast (docs/skills.md: delay shows the warning first), not where the caster walks to.
+          pushPending(state, 'area', { ...ctx, x: origin.x, y: origin.y }, state.tick + delay, [{ ...e, delay: 0, at: 'here' }], {
             shape: { shape: e.shape, radius: n(e.radius), angle: e.shape === 'cone' ? n(e.angle, 60) : undefined, width: e.shape === 'line' ? n(e.width, 1) : undefined },
           });
         } else area(state, ctx, e);
