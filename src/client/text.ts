@@ -78,6 +78,8 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
       return '撤退回血';
     case 'interact':
       return '執行任務';
+    case 'dodge':
+      return '閃避';
   }
 }
 

@@ -33,6 +33,8 @@ function heroOf(obs: Observation, seat: number): ObsUnit | undefined {
 
 /** Commands for seat `seat` to carry out `order` now (nothing if it already is). */
 export function orderCommands(obs: Observation, seat: number, order: SquadOrder, humans: number[]): Command[] {
+  // Stepping out of a blast (its instincts): the order waits until it is back.
+  if (heroOf(obs, seat)?.order?.type === 'dodge') return [];
   if (order.kind === 'free') {
     // Its own judgement also starts the mission's clock if nobody has (as in a game with no captain).
     const start: Command[] = obs.mission && !obs.mission.begun ? [{ type: 'startMission' }] : [];
@@ -44,9 +46,22 @@ export function orderCommands(obs: Observation, seat: number, order: SquadOrder,
   const hold = (x: number, y: number): Command[] =>
     (o?.type === 'guard' && !o.auto && d2(o, { x, y }) < 1) ? [] : [{ type: 'guard', unitIds: [me.id], x, y }];
   switch (order.kind) {
-    case 'follow':
+    case 'follow': {
+      // Following is not standing by: the captain takes a switch, and the follower nearest the
+      // other one (that nobody works yet) goes and takes it, so the door can open.
+      const pair = pairedSwitch(obs, humans, me.id);
+      if (pair) {
+        // Who is following (teammates see each other's orders): on its own instincts near the
+        // captain, or walking to that switch already. The one nearest the switch goes.
+        const followers = obs.units.filter((u) => u.hp > 0 && obs.mission!.squad.includes(u.owner) && !humans.includes(u.owner) && obs.content.units[u.type]?.hero
+          && (!u.order || u.order.type === 'idle' || (u.order.type === 'guard' && u.order.auto) || (u.order.type === 'interact' && u.order.objectiveId === pair.other.id)));
+        let pick: ObsUnit | undefined;
+        for (const f of followers) if (!pick || d2(f, pair.other) < d2(pick, pair.other) - 1e-9) pick = f;
+        if (pick?.id === me.id) return o?.type === 'interact' && o.objectiveId === pair.other.id ? [] : [{ type: 'interact', objectiveId: pair.other.id }];
+      }
       // Back to its instincts, which keep it with the captain.
       return !o || o.type === 'idle' || (o.type === 'guard' && o.auto) ? [] : [{ type: 'stop', unitIds: [me.id] }];
+    }
     case 'hold':
       return hold(order.x, order.y);
     case 'work': {
@@ -57,6 +72,15 @@ export function orderCommands(obs: Observation, seat: number, order: SquadOrder,
       return o?.type === 'interact' && o.objectiveId === spot.id ? [] : [{ type: 'interact', objectiveId: spot.id }];
     }
   }
+}
+
+/** The captain is working a switch (standing on it): another switch still to be held that nobody else is on (else none). */
+function pairedSwitch(obs: Observation, humans: number[], myId: number) {
+  const m = obs.mission;
+  const cap = obs.units.find((u) => humans.includes(u.owner) && obs.content.units[u.type]?.hero && u.hp > 0);
+  if (!m || !cap || !m.objectives.some((x) => x.kind === 'switch' && x.by === cap.id)) return undefined;
+  const other = m.objectives.find((x) => x.kind === 'switch' && x.active && !x.done && x.by !== cap.id && (!x.by || x.by === myId));
+  return other ? { cap, other } : undefined;
 }
 
 /** In words, for the squad panel. */
@@ -102,6 +126,7 @@ export function actionCommands(obs: Observation, seat: number, a: SquadAction): 
   const slot = skills.findIndex((s) => s.target === 'point' && s.unlocked);
   if (!me || slot < 0) return { commands: [], done: true };
   const sk = skills[slot]!;
+  if (me.order?.type === 'dodge') return { commands: [], done: false };
   const d = Math.sqrt(d2(me, a));
   if (d > sk.range) {
     // Out of reach: walk until it is (to a point on the way, a tile inside the reach).

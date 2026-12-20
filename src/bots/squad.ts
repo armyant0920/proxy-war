@@ -78,6 +78,7 @@ export function squadCommands(obs: Observation, seat: number, humans: number[] =
   const me = heroes(obs).get(seat);
   if (!job || !me) return [];
   const o = me.order;
+  if (o?.type === 'dodge') return []; // stepping out of a blast: the plan waits
   if (job.work) {
     // Enemies in sight near the spot: clear them first (getting hit stops the work anyway).
     const w = job.work;

@@ -14,7 +14,7 @@ export { cosDeg } from './geometry';
 import { cosDeg } from './geometry';
 import { allied, hostile } from './teams';
 
-const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
+export const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
 
 /** Replace "$key" numbers with the skill's (talent-adjusted) params. */
 export function resolveEffects(list: Effect[], params: Record<string, number | undefined>): Effect[] {

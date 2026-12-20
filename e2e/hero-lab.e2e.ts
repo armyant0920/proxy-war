@@ -401,14 +401,29 @@ describe('英雄測試區', () => {
     await page.keyboard.up('v');
     await page.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('山貓：跟著隊長'));
     expect(await roster()).toContain('烏鴉：守在指定位置');
-    // A one-off on top of the standing order: a grenade where the mouse points.
+    // System voice typing (Win+H): words arrive with no key presses and go by themselves after a pause.
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => {
+      const box = document.querySelector('#hlTalkIn') as HTMLInputElement;
+      box.value = '烏鴉跟著我';
+      box.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: '烏鴉跟著我' }));
+    });
+    await page.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('烏鴉：跟著隊長'));
+    expect(await page.evaluate(() => document.activeElement?.id)).not.toBe('hlTalkIn');
+    // The box open but empty: W walks instead of typing a "w".
+    await page.keyboard.press('Enter');
+    await page.keyboard.down('w');
+    await page.waitForTimeout(100);
+    await page.keyboard.up('w');
+    expect(await page.evaluate(() => [document.activeElement?.id, (document.querySelector('#hlTalkIn') as HTMLInputElement).value])).toEqual([expect.not.stringMatching(/^hlTalkIn$/), '']);
+        // A one-off on top of the standing order: a grenade where the mouse points.
     await page.mouse.move(700, 380);
     await page.keyboard.press('Enter');
     await page.keyboard.type('烏鴉往那邊丟手榴彈');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => (window as unknown as { __squadPrompts: number }).__squadPrompts === 3);
+    await page.waitForFunction(() => (window as unknown as { __squadPrompts: number }).__squadPrompts === 4);
     await page.waitForFunction(() => document.querySelector('#hlHud') && !(document.querySelector('#hlTalkState')?.textContent ?? '').includes('在聽'));
-    expect(await roster()).toContain('烏鴉：守在指定位置');
+    expect(await roster()).toContain('烏鴉：跟著隊長');
     // The typed order was a real one: the mission's clock runs.
     expect(await roster()).not.toContain('等你下令');
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();

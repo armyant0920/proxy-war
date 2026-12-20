@@ -36,7 +36,12 @@ export type Order =
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
   | { type: 'retreat'; x: number; y: number; resume: Order | null }
   /** A squad mission: go to a mission spot and work it (flip a switch, plant the bomb). No shooting meanwhile. */
-  | { type: 'interact'; objectiveId: EntityId; x: number; y: number; reach: number };
+  | { type: 'interact'; objectiveId: EntityId; x: number; y: number; reach: number }
+  /**
+   * Out of the way of a blast it saw coming (or a pool on the ground): step to a safe spot, wait
+   * there until `until`, then go back to `resume`. Given by the unit's instincts (squad heroes).
+   */
+  | { type: 'dodge'; x: number; y: number; until: number; resume: Order | null };
 
 export interface Unit {
   id: EntityId;
@@ -73,6 +78,8 @@ export interface Unit {
   radius: number;
   /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
   lastCombat: number;
+  /** Where the one that last hurt it stood, and when (instincts turn to look). */
+  hurtBy?: { x: number; y: number; tick: number };
   /** Timed effects from skills (sorted by skill name; one per skill). */
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */
