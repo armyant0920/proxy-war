@@ -6,6 +6,8 @@ let ctx: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
 /** When each sound last started, and how many are playing (so rapid fire does not pile up). */
 const lastAt = new Map<string, number>();
+/** When the last few sounds started. */
+const recent: number[] = [];
 
 function context(): AudioContext | null {
   if (ctx) return ctx;
@@ -100,6 +102,9 @@ export function play(r: Recipe | undefined, opts: { volume?: number; pan?: numbe
   const vol = opts.volume ?? 1;
   if (vol <= 0.02) return false;
   const now = c.currentTime;
+  // Never more than a handful of sounds starting at once (a big fight stays a sound, not a roar).
+  while (recent.length && now - recent[0]! > 0.1) recent.shift();
+  if (recent.length >= 6) return false;
   if (opts.key) {
     const prev = lastAt.get(opts.key);
     if (prev !== undefined && now - prev < (opts.gap ?? 0.04)) return false;
@@ -116,6 +121,7 @@ export function play(r: Recipe | undefined, opts: { volume?: number; pan?: numbe
     p.connect(c.destination);
   } else g.connect(c.destination);
   void out;
+  recent.push(now);
   const pitch = 1 + (r.vary ? (Math.random() * 2 - 1) * r.vary : 0);
   schedule(c, r, g, now + 0.01, pitch);
   return true;

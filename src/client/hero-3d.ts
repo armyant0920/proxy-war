@@ -100,7 +100,9 @@ export class Hero3D {
     sun.position.set(-4, 10, 6);
     this.scene.add(sun);
     try {
-      this.gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+      // Shown as its own layer over the field (the browser blends it on the graphics card), so
+      // nothing copies it each frame and its picture need not be kept after showing it.
+      this.gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
       this.gl.setClearColor(0x000000, 0);
     } catch {
       this.failed = true;

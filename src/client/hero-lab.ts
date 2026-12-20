@@ -101,6 +101,8 @@ export class HeroLab {
   private spoke = new Map<string, number>();
   private endShown = false;
   private sounds = new GameSounds();
+  /** The frame meter (key P): time spent per part, for telling where a stutter comes from. */
+  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: 0, lastFrame: 0 };
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
   private mouse = { x: 0, y: 0, in: false };
@@ -159,6 +161,7 @@ export class HeroLab {
         <div class="hl-hud" id="hlHud"></div>
         <div class="hl-talent" id="hlTalent" hidden></div>
         <div class="hl-mission" id="hlMission" hidden></div>
+        <div class="hl-perf" id="hlPerf" hidden></div>
         <button class="hl-act" id="hlAct" hidden></button>
         <div class="hl-end" id="hlEnd" hidden></div>
         <div class="hl-help" id="hlHelp"></div>
@@ -170,13 +173,19 @@ export class HeroLab {
     this.renderer.bodies = (u) => this.h3d.has(u);
     this.renderer.fx.propBodies = this.h3d.failed;
     this.renderer.fx.headLift = (u, z) => this.h3d.headLift(u, z);
-    const dpr = () => window.devicePixelRatio || 1;
-    this.renderer.midLayer = (ctx, r) => {
+    // The 3D bodies: their own layer right over the field (not copied into it each frame, which
+    // made the picture stutter), at no more than 1.5 pixels per screen point.
+    const dpr = () => Math.min(1.5, window.devicePixelRatio || 1);
+    this.h3d.canvas.className = 'hl-3d';
+    this.canvas.after(this.h3d.canvas);
+    this.renderer.midLayer = (_ctx, r) => {
+      const t0 = performance.now();
       const pv = this.pivot;
       const c = this.h3d.render(r.obs, r.prev, r.alpha, this.cam, r.now, dpr(), this.mode === 'follow'
         ? { hx: pv.hx, hy: pv.hy, fx: Math.cos(this.heading), fy: Math.sin(this.heading), sx: pv.x, sy: pv.y }
         : undefined);
-      if (c) ctx.drawImage(c, 0, 0);
+      this.h3d.canvas.hidden = !c;
+      this.perf.gl += performance.now() - t0;
     };
     // Follow view: the field turns about the hero's spot so the way it faces is up.
     this.renderer.viewXform = (ctx) => {
@@ -288,15 +297,28 @@ export class HeroLab {
   private frame(t: number): void {
     const dt = Math.min(250, t - this.last);
     this.last = t;
+    const pf = this.perf;
+    if (pf.lastFrame) pf.worst = Math.max(pf.worst, t - pf.lastFrame);
+    pf.lastFrame = t;
+    pf.frames++;
     this.updateSteer();
-    if (!this.paused) {
+    const s0 = performance.now();
+    // A squad mission waits while its instructions are open: nobody moves until you press 開始.
+    const waiting = this.scene === 'squad' && this.helpOpen;
+    if (!this.paused && !waiting) {
       this.acc += dt;
-      while (this.acc >= TICK_MS) {
+      // At most a few game steps in one frame: after a long pause, drop the rest instead of
+      // making the next frame longer still.
+      let n = 0;
+      while (this.acc >= TICK_MS && n < 3) {
         this.acc -= TICK_MS;
         this.tick(t);
+        n++;
       }
+      if (this.acc >= TICK_MS) this.acc = 0;
     }
-    const alpha = this.paused ? 1 : this.acc / TICK_MS;
+    pf.sim += performance.now() - s0;
+    const alpha = this.paused || waiting ? 1 : this.acc / TICK_MS;
     // Camera follows the hero (a little ahead toward the aim in direct control).
     const h = this.hero();
     if (this.mode === 'follow') this.followFrame(dt, alpha, t);
@@ -345,12 +367,15 @@ export class HeroLab {
     this.shake *= 0.86;
     this.cam.x += sx / this.cam.zoom;
     this.cam.y += sy / this.cam.zoom;
+    const d0 = performance.now();
     this.renderer.render({ obs: this.obs, prev: this.prev, alpha, selection: new Set(), box: null, ghost: null, now: t, debugRevealAll: false, detLabels: new Map() });
     this.cam.x -= sx / this.cam.zoom;
     this.cam.y -= sy / this.cam.zoom;
     this.overlay(alpha, t);
     if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
+    pf.draw += performance.now() - d0;
+    if (t - pf.since >= 1000) this.showPerf(t);
   }
 
   private tick(now: number): void {
@@ -414,6 +439,7 @@ export class HeroLab {
       }
       this.held.add(k);
       if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
+      if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
       if (MANUAL(this.mode)) {
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
@@ -914,6 +940,20 @@ export class HeroLab {
   }
 
 
+  /** The frame meter: frames a second, and the average time a frame spends on each part. */
+  private showPerf(t: number): void {
+    const pf = this.perf;
+    const el = this.root.querySelector('#hlPerf') as HTMLElement;
+    el.hidden = !pf.on;
+    if (pf.on && pf.frames) {
+      const secs = Math.max(0.001, (t - pf.since) / 1000);
+      const per = (v: number) => (v / pf.frames).toFixed(1);
+      el.textContent = `每秒 ${Math.round(pf.frames / secs)} 張｜遊戲 ${per(pf.sim)} ms｜畫面 ${per(pf.draw - pf.gl)} ms｜3D ${per(pf.gl)} ms｜最慢一張 ${Math.round(pf.worst)} ms`;
+      this.root.dataset.fps = String(Math.round(pf.frames / secs));
+    }
+    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: t });
+  }
+
   // ---------- squad mission ----------
   /** What changed this step, said by teammates (scripted lines for now) or shown as a message. */
   private squadNews(now: number): void {
@@ -1381,6 +1421,7 @@ export class HeroLab {
       <li>${ctl}</li>
       <li>隊友會自己跟著你、看你沒在看的方向、掩護正在做任務的人，也會自己去做任務</li></ul>
       <p><b>蟲群</b>：突擊蟲落單時會先退，湊成一群才一起衝；吐酸蟲躲遠遠的丟酸液（地上出現圈就快閃）；鑽地蟲埋在地下，要走近才看得到土堆，沒發現就會突然鑽出來；過一陣子<b>獵殺者</b>會直接找上你們，打倒後過一會兒會變得更強再回來。</p>
+      <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>
       <p><button data-hl="help">開始</button></p>`;
       return;
     }
