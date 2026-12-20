@@ -1,4 +1,4 @@
-// M5d: one server, many rooms — created over HTTP (also from a page opened from disk: CORS),
+// M5d: one server, many rooms — created over HTTP (from programs and local-network pages: CORS),
 // joined with /ws?room=CODE, validated before they exist, swept when empty.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,10 +31,20 @@ const until = async (ok: () => boolean, ms = 5000) => {
 };
 
 describe('lobby (M5d)', () => {
-  it('lists, creates and describes rooms; the API answers pages from any origin', async () => {
+  it('lists, creates and describes rooms; the API answers programs and local-network pages, not web sites', async () => {
     const { base, post } = await lobby();
     const info = await fetch(`${base}/api/info`);
     expect(info.headers.get('access-control-allow-origin')).toBe('*');
+    // A page on this or another host on the network: answered, to that page.
+    const lan = await fetch(`${base}/api/info`, { headers: { origin: 'http://192.168.1.9:8787' } });
+    expect(lan.status).toBe(200);
+    expect(lan.headers.get('access-control-allow-origin')).toBe('http://192.168.1.9:8787');
+    // A web site the player happens to visit, or a page opened from disk: refused (issue #71).
+    for (const origin of ['https://evil.example', 'null', 'http://localhost.evil.example']) {
+      const r = await fetch(`${base}/api/rooms`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ seats: ['human', 'human'] }) });
+      expect(r.status).toBe(403);
+      expect(r.headers.get('access-control-allow-origin')).toBeNull();
+    }
     expect(await info.json()).toMatchObject({ server: true, rooms: [], mainRoom: null });
     const pre = await fetch(`${base}/api/rooms`, { method: 'OPTIONS' });
     expect(pre.status).toBe(204);
@@ -84,6 +94,52 @@ describe('lobby (M5d)', () => {
     await until(() => room.paused);
     a.ws.close();
   });
+
+  it('a practice game: spectators may watch but not pause, restart or see everything; two-player games cannot be watched', async () => {
+    const { s, post } = await lobby();
+    const solo = await (await post({ seats: ['human', 'bot:rush'] })).json();
+    const room = s.lobby.get(solo.code)!.room;
+    const url = `ws://localhost:${s.port}/ws?room=${solo.code}`;
+    const player = client(url, { t: 'hello', role: 'human' });
+    await until(() => room.started && room.state.tick > 3);
+    const watcher = client(url, { t: 'hello', role: 'spectator', seat: 0 });
+    await until(() => watcher.got.some((m) => m.t === 'welcome'));
+    expect(watcher.got.find((m) => m.t === 'welcome')).toMatchObject({ debug: false });
+    for (const action of ['pause', 'restart', 'reveal'] as const) watcher.send({ t: 'control', action });
+    await until(() => watcher.got.filter((m) => m.t === 'error' && m.reason === 'NOT_ALLOWED').length === 3);
+    expect(room.paused).toBe(false);
+    // The player of the practice game keeps them.
+    expect(player.got.find((m) => m.t === 'welcome')).toMatchObject({ debug: true });
+    player.send({ t: 'control', action: 'reveal' });
+    await until(() => player.got.some((m) => m.t === 'obs' && m.reveal));
+    player.ws.close(); watcher.ws.close();
+
+    const duel = await (await post({ seats: ['human', 'human'] })).json();
+    const peek = client(`ws://localhost:${s.port}/ws?room=${duel.code}`, { t: 'hello', role: 'spectator', seat: 1 });
+    await until(() => peek.got.some((m) => m.t === 'error'));
+    expect(peek.got.find((m) => m.t === 'error')).toMatchObject({ reason: 'NOT_ALLOWED' });
+    expect(peek.got.some((m) => m.t === 'welcome' || m.t === 'obs')).toBe(false);
+    peek.ws.close();
+  });
+
+  it('a web site cannot open a connection; a connection sending too many messages is slowed, then closed', async () => {
+    const { s, post } = await lobby();
+    const { code } = await (await post({ seats: ['human', 'bot:rush'] })).json();
+    const url = `ws://localhost:${s.port}/ws?room=${code}`;
+    const fromSite = new WebSocket(url, { headers: { origin: 'https://evil.example' } });
+    const refused = await new Promise<number>((done) => { fromSite.on('unexpected-response', (_q, r) => done(r.statusCode ?? 0)); fromSite.on('open', () => done(101)); fromSite.on('error', () => done(-1)); });
+    expect(refused).toBe(403);
+    const fromHost = new WebSocket(url, { headers: { origin: `http://localhost:${s.port}` } });
+    await new Promise((ok) => fromHost.on('open', ok));
+    fromHost.close();
+
+    const flood = client(url, { t: 'hello', role: 'human' });
+    await until(() => flood.got.some((m) => m.t === 'welcome'));
+    const closed = new Promise((ok) => flood.ws.on('close', ok));
+    for (let i = 0; i < 6000; i++) flood.send({ t: 'report', text: 'x' } as ClientMessage);
+    await until(() => flood.got.some((m) => m.t === 'error' && m.reason === 'RATE_LIMIT'));
+    await closed;
+  }, 20_000);
 
   it('refuses bad rooms before they exist, with reasons', async () => {
     const { post } = await lobby();

@@ -830,7 +830,17 @@ class App {
           this.toast('找不到這個房間（可能已經關閉）', 5000);
           return;
         }
-        this.toast(reason === 'NO_SEAT' ? '這個座位已經有人，或房間沒有空的人類座位' : `伺服器：${reason} ${detail ?? ''}`);
+        if (reason === 'NOT_ALLOWED' && /two players/.test(detail ?? '') && this.online) {
+          this.enterMenu();
+          this.toast('兩位玩家對戰中的房間不能觀戰（避免幫其中一方看對手）', 6000);
+          return;
+        }
+        const plain: Record<string, string> = {
+          NO_SEAT: '這個座位已經有人，或房間沒有空的人類座位',
+          NOT_ALLOWED: '只有正在玩這一局的人可以暫停、重來或看全圖',
+          RATE_LIMIT: '操作送得太快，主機先擋下了；稍等一下再試',
+        };
+        this.toast(plain[reason] ?? `主機拒絕了這個動作（${reason}）`);
       },
       onWelcome: () => {
         this.pid = this.remote!.seat;
