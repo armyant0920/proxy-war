@@ -304,6 +304,8 @@ export interface Mission {
   doors: string;
   /** Seats played by a person: their heroes get no instincts (they move them). The first one leads. */
   humans: PlayerId[];
+  /** The mission's clock is running (see Level.waitForOrders); until then nextWave and boss.at count from its start. */
+  begun: boolean;
   /** Where creatures come from (nests), the waves' settings in ticks, and the next wave. */
   nests: Vec[];
   waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number } | null;
@@ -328,6 +330,12 @@ export interface Level {
   waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number };
   /** A hunter that comes for the squad, and comes back stronger each time it falls. */
   boss?: { type: string; after: number; back: number; grow: number };
+  /**
+   * The mission's clock (waves, the hunter) waits for the squad to start it (a `startMission`
+   * command, or the first `interact`): the leader gives orders first. Creatures placed on the
+   * map are there from the start all the same.
+   */
+  waitForOrders?: boolean;
   /** Seconds. */
   respawn: number;
   switchHold: number;

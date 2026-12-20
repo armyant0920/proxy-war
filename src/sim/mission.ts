@@ -90,6 +90,7 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     respawn: Math.round(level.respawn * TICK_RATE),
     bombTimer: Math.round(level.bombTimer * TICK_RATE),
     bombAt: null,
+    begun: !level.waitForOrders,
     doors: 'door',
     humans: [...humans],
     nests,
@@ -126,6 +127,15 @@ export function objectiveActive(m: Mission, o: MissionObjective): boolean {
 }
 
 /** The interact command: the player's hero heads for a mission spot to work it. */
+/** Start the mission's clock (once): waves and the hunter count from now. */
+export function beginMission(state: GameState): void {
+  const m = state.mission;
+  if (!m || m.begun) return;
+  m.begun = true;
+  m.nextWave += state.tick;
+  if (m.boss?.at != null) m.boss.at += state.tick;
+}
+
 export function startInteract(state: GameState, pid: PlayerId, objectiveId: unknown): 'NO_MISSION' | 'NOT_NOW' | 'NO_HERO' | 'HERO_DEAD' | 'BAD_ARGS' | null {
   const m = state.mission;
   if (!m) return 'NO_MISSION';
@@ -138,6 +148,7 @@ export function startInteract(state: GameState, pid: PlayerId, objectiveId: unkn
   const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
   if (!u || u.hp <= 0) return 'HERO_DEAD';
   u.order = { type: 'interact', objectiveId: o.id, x: o.x, y: o.y, reach: Math.max(0.3, o.radius - 0.4) };
+  beginMission(state);
   u.targetId = null;
   resetMotion(u);
   return null;

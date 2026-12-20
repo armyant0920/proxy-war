@@ -215,6 +215,8 @@ export interface ObsMission {
   returning: { player: PlayerId; inSeconds: number }[];
   /** The hunter: how often it has fallen, and seconds until it comes (back) (null: on the field or none). */
   hunter?: { falls: number; comesIn: number | null };
+  /** The mission's clock is running (false: the level waits for the leader's first order). */
+  begun: boolean;
 }
 
 /**
@@ -345,7 +347,8 @@ function observeMission(state: GameState): ObsMission {
       .map((pid) => ({ pid, h: state.players[pid]?.hero }))
       .filter((x) => x.h && x.h.respawnAt !== null)
       .map((x) => ({ player: x.pid, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
-    ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
+    ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null && m.begun ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
+    begun: m.begun,
   };
 }
 

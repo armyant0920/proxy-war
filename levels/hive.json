@@ -6,6 +6,7 @@
     "p": "spitter",
     "u": "burrower"
   },
+  "waitForOrders": true,
   "respawn": 15,
   "switchHold": 8,
   "bombHold": 15,

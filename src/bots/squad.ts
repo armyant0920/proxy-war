@@ -3,7 +3,6 @@
 // missions in tests. Works only from an observation, like any agent, and gives one seat's
 // commands; the game's instincts do the moment-to-moment fighting.
 import type { Command, Observation, ObsObjective, ObsUnit } from '../sim/index';
-import type { Controller } from './controller';
 
 /** Tiles: enemies this close to a mission spot are dealt with before working it. */
 const CLEAR = 8;
@@ -105,13 +104,4 @@ export function squadCommands(obs: Observation, seat: number, humans: number[] =
     return [{ type: 'move', unitIds: [me.id], x: job.go.x, y: job.go.y }];
   }
   return [];
-}
-
-/** A teammate's agent running the scripted plan (through the gateway, like any agent). */
-export class SquadBot implements Controller {
-  readonly name = 'squad';
-  constructor(private humans: number[] = []) {}
-  decide(obs: Observation): Command[] {
-    return squadCommands(obs, obs.playerId, this.humans);
-  }
 }

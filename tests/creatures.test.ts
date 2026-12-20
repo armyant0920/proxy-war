@@ -154,9 +154,25 @@ describe('creatures', () => {
     expect(hits).toBeGreaterThanOrEqual(2);
   });
 
+  it('the level waits for the captain: no waves and no hunter until the mission is started', () => {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
+    expect(s.mission!.begun).toBe(false);
+    expect(observe(s, 0).mission!.begun).toBe(false);
+    const before = new Set(s.units.map((u) => u.id));
+    const first = s.mission!.waves!.first, after = s.mission!.boss!.at!;
+    run(s, Math.max(first, after) + 20);
+    expect(s.units.filter((u) => !before.has(u.id)).length).toBe(0);
+    // Started by an order: the clock counts from then.
+    expect(applyCommand(s, 0, { type: 'startMission' })).toMatchObject({ ok: true });
+    expect(s.mission!.begun).toBe(true);
+    expect(s.mission!.nextWave).toBe(s.tick + first);
+    expect(applyCommand(s, 4, { type: 'startMission' })).toMatchObject({ ok: false });
+  });
+
   it('waves come from a nest the squad cannot see, not next to anyone', () => {
     const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
     s.mission!.boss = null;
+    applyCommand(s, 0, { type: 'startMission' });
     const before = new Set(s.units.map((u) => u.id));
     run(s, s.mission!.waves!.first + 1);
     const fresh = s.units.filter((u) => !before.has(u.id) && u.owner === CREATURE_SEAT);
@@ -167,6 +183,7 @@ describe('creatures', () => {
 
   it('the hunter comes, and after it falls it comes back stronger', () => {
     const s = empty();
+    applyCommand(s, 0, { type: 'startMission' });
     s.mission!.boss = { type: 'hunter', back: 40, grow: 0.5, unitId: null, at: s.tick + 2, falls: 0 };
     only(s, { x: 4.5, y: 20.5 });
     run(s, 3);
