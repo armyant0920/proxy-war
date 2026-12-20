@@ -30,7 +30,7 @@ export type Order =
   /** Go to a spot inside the point's circle and capture it; fights back if enemies come close. */
   | { type: 'capture'; pointId: EntityId; x: number; y: number }
   /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
-  | { type: 'guard'; x: number; y: number; radius: number }
+  | { type: 'guard'; x: number; y: number; radius: number; auto?: boolean }
   /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
   | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
@@ -294,6 +294,8 @@ export interface Mission {
   bombAt: number | null;
   /** Props that open when the switches are done. */
   doors: string;
+  /** Seats played by a person: their heroes get no instincts (they move them). The first one leads. */
+  humans: PlayerId[];
 }
 
 /**
