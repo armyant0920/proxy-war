@@ -355,14 +355,72 @@ describe('英雄測試區', () => {
     // Nobody has said anything: they stay where they are.
     await phone.waitForTimeout(1500);
     expect(await phone.textContent('#hlMission')).toContain('等你下令');
-    // Hold the mic, speak, let go.
-    await phone.waitForSelector('#hlTalk:not(.no-voice) [data-talk=mic]');
-    await phone.tap('#hlTalk [data-talk=mic]');
+    // The typing box is not over the field: only 「📣 下令」 is.
+    expect(await phone.isVisible('#hlTalkIn')).toBe(false);
+    // 下令 → hold the speak button in the middle of the pad, speak, let go.
+    await phone.waitForSelector('#hlTalk:not(.no-voice)');
+    await phone.tap('#hlTalk [data-talk=pad]');
+    const sp = (await phone.locator('#hlTalk [data-talk=speak]').boundingBox())!;
+    const cdp = await phone.context().newCDPSession(phone);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sp.x + sp.width / 2, y: sp.y + sp.height / 2, id: 9 }] });
+    await phone.waitForTimeout(450);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await phone.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('獵鷹：自己判斷'));
     expect(await phone.textContent('#hlMission')).not.toContain('等你下令');
     // Left to their own judgement, they go and hold the two switches.
     await phone.waitForFunction(() => document.querySelector('#hlMission')?.textContent?.includes('按住的人：2 / 2'), undefined, { timeout: 60_000 });
     expect(JARGON.exec(await shown(phone, '#herolab'))).toBeNull();
+    expect(errors).toEqual([]);
+  }, 120_000);
+
+  it('the order pad (v0.48): four quick orders round the speak button; the player edits their own and picks which four', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true, claude: { delay: 50 } });
+    const errors: string[] = [];
+    phone.on('pageerror', (e) => errors.push(e.message));
+    await phone.tap('[data-action=mmMore]');
+    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#hlTalk [data-talk=pad]');
+    const pad = () => phone.$$eval('#hlTalk .hl-pad .q', (bs) => bs.map((b) => b.textContent));
+    expect(await pad()).toEqual(['大家跟我來', '守住這裡', '自由行動，自己判斷', '集中火力打最近的蟲巢']);
+    // A quick order goes to the teammates like typed words.
+    await phone.tap('#hlTalk .hl-pad .right');
+    await phone.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('獵鷹：自己判斷'));
+    expect(await phone.isVisible('#hlTalk .hl-pad')).toBe(false);
+    // The speak button, tapped: the typing box opens (and folds away again when emptied).
+    await phone.tap('#hlTalk [data-talk=pad]');
+    await phone.tap('#hlTalk [data-talk=speak]');
+    await phone.waitForSelector('#hlTalkIn', { state: 'visible' });
+    await phone.tap('#hlTalk [data-talk=cancel]');
+    await phone.waitForSelector('#hlTalkIn', { state: 'hidden' });
+    // 我的常用指令: add one, put it on 上, the game waits meanwhile.
+    await phone.tap('#hlTalk [data-talk=pad]');
+    await phone.tap('#hlTalk [data-talk=edit]');
+    await phone.waitForSelector('.hl-orders-edit:not([hidden])');
+    const tick = () => phone.evaluate(() => (document.querySelector('#hlMission')?.textContent ?? ''));
+    const before = await tick();
+    await phone.fill('#hlOeNew', '烏鴉跟著我');
+    await phone.tap('.hl-orders-edit [data-oe=add]');
+    await phone.selectOption('[data-oe-slot="0"]', { label: '烏鴉跟著我' });
+    await phone.tap('.hl-orders-edit [data-oe="del:1"]'); // 守住這裡 goes; 左 becomes empty
+    await phone.waitForTimeout(600);
+    expect(await tick()).toBe(before);
+    expect(JARGON.exec(await shown(phone, '.hl-orders-edit'))).toBeNull();
+    await phone.tap('.hl-orders-edit [data-oe=save]');
+    await phone.tap('#hlTalk [data-talk=pad]');
+    expect(await pad()).toEqual(['烏鴉跟著我', '（空）', '自由行動，自己判斷', '集中火力打最近的蟲巢']);
+    await phone.tap('#hlTalk .hl-pad .up');
+    await phone.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('烏鴉：跟著隊長'));
+    // Kept in this browser: there after reopening the game.
+    await phone.reload();
+    await phone.waitForSelector('#mainmenu:not([hidden])');
+    await phone.tap('[data-action=mmMore]');
+    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#hlTalk [data-talk=pad]');
+    expect((await pad())[0]).toBe('烏鴉跟著我');
     expect(errors).toEqual([]);
   }, 120_000);
 
