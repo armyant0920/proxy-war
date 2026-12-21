@@ -363,6 +363,9 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #chareditor .ch-bar { position: absolute; left: 8px; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 #chareditor .ch-bar button { padding: 2px 8px; }
 #chareditor .ch-hint { position: absolute; left: 10px; bottom: 8px; font-size: 12px; }
+#chareditor .ch-budget { position: absolute; left: 10px; bottom: 28px; max-width: calc(100% - 130px); font-size: 12px; background: rgba(20, 24, 16, 0.78); padding: 2px 6px; border-radius: 4px; }
+#chareditor .ch-budget:empty { display: none; }
+#chareditor .ch-budget .me-bad { color: #ff8a7a; }
 #chareditor #chSmall { position: absolute; right: 10px; bottom: 10px; width: 96px; height: 96px; border: 1px solid #3c4634; border-radius: 4px; image-rendering: pixelated; inset: auto 10px 10px auto; }
 #chareditor .me-side { width: 340px; }
 #chareditor .ch-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -390,6 +393,7 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #chareditor .ch-bar { gap: 4px 8px; font-size: 11px; }
   #chareditor .ch-bar button { padding: 1px 5px; }
   #chareditor .ch-hint { display: none; }
+  #chareditor .ch-budget { bottom: 6px; right: 84px; font-size: 11px; }
   #chareditor #chSmall { width: 72px; height: 72px; }
   #chareditor .me-top button { padding: 3px 6px; font-size: 12px; }
 }
@@ -403,6 +407,7 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
   #chareditor .ch-bar { top: 4px; left: 4px; right: 4px; gap: 3px 8px; font-size: 11px; }
   #chareditor .ch-bar button { padding: 1px 5px; font-size: 11px; }
   #chareditor .ch-hint { display: none; }
+  #chareditor .ch-budget { bottom: 4px; right: 74px; font-size: 10px; }
   #chareditor #chSmall { width: 64px; height: 64px; }
   #chareditor .ch-parts { max-height: calc(100vh - 170px); }
   #chareditor .ch-parts button { padding: 1px 6px; font-size: 12px; }

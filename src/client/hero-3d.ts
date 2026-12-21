@@ -4,16 +4,15 @@
 // up as 3D models too. Reads observations only (and events, for when to play a clip).
 import { build, dispose, layer, mergeByBone, mergeStatic, pose, THREE, type ModelDef } from '../art/rig';
 import { defaultModels } from '../art/bake';
-import trooperModel from '../art/models/heroes/trooper.json';
-import dummyModel from '../art/models/heroes/dummy.json';
+import { heroModels } from '../art/heroes';
 import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
 
-/** Models for unit types: the hero test area's own, then the 未來戰爭 set for RTS units. */
+/** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
 export function labModels(): Record<string, ModelDef> {
-  const trooper = trooperModel as unknown as ModelDef;
-  return { ...defaultModels('grim').units, trooper, trooper_follow: trooper, dummy: dummyModel as unknown as ModelDef };
+  const h = heroModels();
+  return { ...defaultModels('grim').units, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy! };
 }
 
 const PROP_MODELS: Record<string, ModelDef> = {
