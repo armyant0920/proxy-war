@@ -219,6 +219,8 @@ export interface ObsMission {
   begun: boolean;
   /** Built nests: how many still stand, of how many (absent: the level has none). */
   nests?: { left: number; total: number };
+  /** Cracks in the ground that let out a few wandering creatures now and then (part of the map: always shown). */
+  crevices?: Vec[];
 }
 
 /**
@@ -354,6 +356,7 @@ function observeMission(state: GameState): ObsMission {
       .map((x) => ({ player: x.pid, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
     ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null && m.begun ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
     begun: m.begun,
+    ...(m.crevices.length ? { crevices: m.crevices.map((c) => ({ x: c.x, y: c.y })) } : {}),
     ...(m.builtNests ? { nests: { left: state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest).length, total: m.builtNests } } : {}),
   };
 }

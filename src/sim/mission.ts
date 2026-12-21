@@ -25,6 +25,7 @@ interface Parsed {
   props: { type: string; tx: number; ty: number }[];
   creatures: { type: string; x: number; y: number }[];
   nests: { x: number; y: number }[];
+  crevices: { x: number; y: number }[];
 }
 
 function parse(level: Level): Parsed {
@@ -36,6 +37,7 @@ function parse(level: Level): Parsed {
   const props: Parsed['props'] = [];
   const creatures: Parsed['creatures'] = [];
   const nests: { x: number; y: number }[] = [];
+  const crevices: { x: number; y: number }[] = [];
   let bomb: { x: number; y: number } | null = null;
   let exit: { x: number; y: number } | null = null;
   level.layout.forEach((row, y) => {
@@ -54,6 +56,7 @@ function parse(level: Level): Parsed {
       else if (ch === 'g') props.push({ type: 'gas', tx: x, ty: y });
       else if (ch === 'H') props.push({ type: 'hive', tx: x, ty: y });
       else if (ch === 'n') nests.push(c);
+      else if (ch === 'v') crevices.push(c);
       else if (level.creatures[ch]) creatures.push({ type: level.creatures[ch]!, ...c });
     }
   });
@@ -73,12 +76,12 @@ function parse(level: Level): Parsed {
     });
     map.ground = { names, tiles };
   }
-  return { map, starts, switches, bomb, exit, props, creatures, nests };
+  return { map, starts, switches, bomb, exit, props, creatures, nests, crevices };
 }
 
 /** A fresh mission: the level, four heroes, the creatures placed. */
 export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
-  const { map, starts, switches, bomb, exit, props, creatures, nests } = parse(level);
+  const { map, starts, switches, bomb, exit, props, creatures, nests, crevices } = parse(level);
   if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
   for (const g of map.ground?.names ?? []) if (!content.grounds?.[g]) throw new Error(`unknown ground ${g} (content grounds)`);
   // createGame puts an HQ and start units on each start; a mission has neither.
@@ -111,9 +114,18 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     nests,
     builtNests: props.filter((p) => content.props[p.type]?.nest).length,
     waves: level.waves && (nests.length || props.some((p) => content.props[p.type]?.nest))
-      ? { first: Math.round(level.waves.first * TICK_RATE), every: Math.round(level.waves.every * TICK_RATE), size: level.waves.size, cap: level.waves.cap, kinds: [...level.waves.kinds], extractEvery: Math.round((level.waves.extractEvery ?? level.waves.every) * TICK_RATE), perNest: level.waves.perNest ?? level.waves.cap }
+      ? { first: Math.round(level.waves.first * TICK_RATE), every: Math.round(level.waves.every * TICK_RATE), size: level.waves.size, cap: level.waves.cap, kinds: [...level.waves.kinds], extractEvery: Math.round((level.waves.extractEvery ?? level.waves.every) * TICK_RATE), perNest: level.waves.perNest ?? level.waves.cap, rallyAt: level.waves.rallyAt ?? level.waves.perNest ?? level.waves.cap }
       : null,
     nextWave: level.waves ? Math.round(level.waves.first * TICK_RATE) : 0,
+    lastSeen: null,
+    packs: [],
+    nextPack: 1,
+    searched: -1,
+    crevices,
+    creviceWaves: level.crevices && crevices.length
+      ? { every: Math.round(level.crevices.every * TICK_RATE), size: level.crevices.size, cap: level.crevices.cap, kinds: [...level.crevices.kinds] }
+      : null,
+    nextCrevice: level.crevices ? Math.round(level.crevices.first * TICK_RATE) : 0,
     boss: level.boss && nests.length ? { type: level.boss.type, back: Math.round(level.boss.back * TICK_RATE), grow: level.boss.grow, unitId: null, at: Math.round(level.boss.after * TICK_RATE), falls: 0 } : null,
   };
   state.mission = mission;
@@ -149,6 +161,7 @@ export function beginMission(state: GameState): void {
   if (!m || m.begun) return;
   m.begun = true;
   m.nextWave += state.tick;
+  m.nextCrevice += state.tick;
   if (m.boss?.at != null) m.boss.at += state.tick;
 }
 
@@ -220,6 +233,8 @@ export function updateMission(state: GameState): void {
       for (const u of heroes) if (u.order.type === 'interact') u.order = { type: 'idle' };
       m.bombAt = state.tick + m.bombTimer;
       m.phase = 'extract';
+      // Planting is loud: every nest knows where the squad was.
+      m.lastSeen = { x: b.x, y: b.y, tick: state.tick };
     }
   } else if (m.phase === 'extract') {
     const x = m.objectives.find((o) => o.kind === 'extract')!;

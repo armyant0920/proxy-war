@@ -91,6 +91,15 @@ export interface Unit {
   shelledBy?: { id: EntityId; x: number; y: number; tick: number };
   /** The nest (an obstacle id) it came out of (each nest keeps only so many out at once). */
   home?: EntityId;
+  /**
+   * A creature's job when it sees no hero (squad missions, v0.47): guard its nest, wander near
+   * its crevice, go with its pack to where the squad was last noticed, or follow a leader.
+   */
+  task?: 'guard' | 'wander' | 'pack' | 'escort';
+  /** Its pack (Mission.packs), its crevice (Mission.crevices index), the leader it follows. */
+  pack?: number;
+  crevice?: number;
+  leader?: EntityId;
   /** Timed effects from skills (sorted by skill name; one per skill). */
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */
@@ -328,8 +337,19 @@ export interface Mission {
   nests: Vec[];
   /** How many built nests (obstacles marked `nest`) the level started with. */
   builtNests: number;
-  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number; perNest: number } | null;
+  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number; perNest: number; rallyAt: number } | null;
   nextWave: number;
+  /** Where the creatures last noticed the squad (seen, heard firing, hurt by it), and when (v0.47). */
+  lastSeen: { x: number; y: number; tick: number } | null;
+  /** Packs out of a nest: where they are going, since when, and until when they search there. */
+  packs: { id: number; x: number; y: number; at: number; searchUntil: number | null }[];
+  nextPack: number;
+  /** The newest sighting a pack has already searched (no pack is sent after it again). */
+  searched: number;
+  /** Cracks in the ground that let out a few wandering creatures now and then (ticks; v0.47). */
+  crevices: Vec[];
+  creviceWaves: { every: number; size: number; cap: number; kinds: string[] } | null;
+  nextCrevice: number;
   /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
   boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
 }
@@ -347,7 +367,9 @@ export interface Level {
   /** Creatures placed on the map: layout character → unit type (e.g. "m": a swarm creature). */
   creatures: Record<string, string>;
   /** Fresh creatures over time from the nests (`n`), out of the squad's sight. */
-  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number; perNest?: number };
+  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number; perNest?: number; rallyAt?: number };
+  /** Crevices (`v`): every so often a few creatures crawl out of each and wander near it, at most `cap` per crevice. */
+  crevices?: { first: number; every: number; size: number; cap: number; kinds: string[] };
   /** A hunter that comes for the squad, and comes back stronger each time it falls. */
   boss?: { type: string; after: number; back: number; grow: number };
   /**

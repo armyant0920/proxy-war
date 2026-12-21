@@ -11,7 +11,7 @@ import { pointVisibleTo, unitVisibleTo } from './fog';
 import { allied } from './teams';
 import { randomInt } from './rng';
 import { resetMotion } from './units';
-import type { GameState, Mission, Unit, Vec } from './types';
+import type { EntityId, GameState, Mission, Unit, Vec } from './types';
 
 const d2 = (a: Vec, b: Vec) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 /** Re-think orders this often (ticks); spread over creatures by id. */
@@ -25,8 +25,11 @@ export function updateCreatures(state: GameState): void {
   const heroes = squadHeroes(state, m);
   if (m.begun) {
     waves(state, m, heroes);
+    crevices(state, m, heroes);
     hunter(state, m, heroes);
   }
+  notice(state, m, heroes);
+  if (state.tick % THINK === 0) rally(state, m);
   for (const u of state.units) {
     if (u.hp <= 0 || u.owner !== m.creatures) continue;
     const c = unitDef(state, u.type).creature;
@@ -37,7 +40,170 @@ export function updateCreatures(state: GameState): void {
     else if (c.kind === 'spitter') spitter(state, u, heroes);
     else if (c.kind === 'hunter') hunt(state, u, heroes);
     else if (c.kind === 'lurker' && !u.burrowed) charge(state, u, nearest(heroes, u));
+    // Nothing in sight: about its job (guarding its nest, wandering, with its pack, after its leader).
+    if (u.task && c.kind !== 'hunter' && c.kind !== 'lurker' && u.mode !== 'rush' && !seen(state, u, heroes)) roam(state, m, u);
   }
+}
+
+// ---------- the bugs' ways (v0.47): noticing the squad, nests that guard and send packs, crevices ----------
+
+/** Tiles: creatures this close to a hero firing hear it. */
+const HEAR = 10;
+/** Tiles round its nest a guard stays in. */
+const GUARD_R = 3;
+/** Tiles round its crevice a wanderer roams. */
+const WANDER_R = 6;
+/** A crevice lets nothing out while a hero is this close (tiles). */
+const CREVICE_CLEAR = 6;
+/** Ticks a pack searches round where the squad was before giving up. */
+const SEARCH = 15 * TICK_RATE;
+/** Ticks a sighting stays worth sending a pack after. */
+const STALE = 60 * TICK_RATE;
+/** Look for heroes this often (ticks). */
+const NOTICE_EVERY = 5;
+
+function mark(state: GameState, m: Mission, p: Vec): void {
+  m.lastSeen = { x: p.x, y: p.y, tick: state.tick };
+}
+
+/** What the creatures notice of the squad: a hero seen, a hero firing nearby (heard), a hit taken. */
+function notice(state: GameState, m: Mission, heroes: Unit[]): void {
+  if (!heroes.length) return;
+  const bugs = state.units.filter((u) => u.hp > 0 && u.owner === m.creatures && !u.burrowed);
+  for (const e of state.events) {
+    const shooter = getUnit(state, e.shooterId);
+    if (!shooter || !m.squad.includes(shooter.owner)) continue;
+    if (bugs.some((b) => d2(b, shooter) <= HEAR * HEAR)) { mark(state, m, shooter); break; }
+  }
+  if (state.tick % NOTICE_EVERY !== 0) return;
+  for (const u of bugs) {
+    const h = seen(state, u, heroes);
+    if (h) { mark(state, m, h); return; }
+    if (u.hurtBy && state.tick - u.hurtBy.tick <= NOTICE_EVERY) { mark(state, m, u.hurtBy); return; }
+  }
+}
+
+function hiveOf(state: GameState, id: EntityId | undefined) {
+  return id === undefined ? undefined : state.props.find((p) => p.id === id && p.hp > 0 && state.content.props[p.type]?.nest);
+}
+
+/** Back to its nest if it still stands, else wandering where it is. */
+function goHome(state: GameState, u: Unit): void {
+  u.pack = undefined;
+  u.leader = undefined;
+  u.task = hiveOf(state, u.home) ? 'guard' : 'wander';
+  if (u.order.type !== 'idle') order(u, { type: 'idle' });
+}
+
+/**
+ * Packs: a nest whose guards are enough sends them, together, to where the squad was last
+ * noticed (at once, more readily, once the bomb is planted). A pack follows newer sightings,
+ * searches round the last one a while, then goes home.
+ */
+function rally(state: GameState, m: Mission): void {
+  const now = state.tick;
+  for (const p of [...m.packs]) {
+    const members = state.units.filter((u) => u.hp > 0 && u.owner === m.creatures && u.pack === p.id && u.task === 'pack');
+    if (!members.length) { m.packs = m.packs.filter((x) => x !== p); continue; }
+    if (m.lastSeen && m.lastSeen.tick > p.at) { p.x = m.lastSeen.x; p.y = m.lastSeen.y; p.at = m.lastSeen.tick; p.searchUntil = null; }
+    if (p.searchUntil !== null && now > p.searchUntil) {
+      m.searched = Math.max(m.searched, p.at);
+      for (const u of members) goHome(state, u);
+      m.packs = m.packs.filter((x) => x !== p);
+    }
+  }
+  const w = m.waves;
+  const seenAt = m.lastSeen;
+  // Only after a sighting that is fresh and not searched already (or a pack already on its way).
+  if (!w || !seenAt || now - seenAt.tick > STALE || seenAt.tick <= m.searched) return;
+  const need = m.phase === 'extract' ? Math.max(2, Math.ceil(w.rallyAt / 2)) : w.rallyAt;
+  for (const hive of standingNests(state)) {
+    const guards = state.units.filter((u) => u.hp > 0 && u.owner === m.creatures && u.home === hive.id && u.task === 'guard');
+    if (guards.length < need) continue;
+    const id = m.nextPack++;
+    m.packs.push({ id, x: seenAt.x, y: seenAt.y, at: seenAt.tick, searchUntil: null });
+    for (const u of guards) { u.task = 'pack'; u.pack = id; }
+  }
+}
+
+/** A spot near `c` for this creature (spread by id, so a group does not stack on one point). */
+function spotNear(state: GameState, u: Unit, c: Vec, r: number): Vec {
+  const k = u.id % 8;
+  const dx = [1, 0.7, 0, -0.7, -1, -0.7, 0, 0.7][k]!, dy = [0, 0.7, 1, 0.7, 0, -0.7, -1, -0.7][k]!;
+  const p = { x: c.x + dx * r, y: c.y + dy * r };
+  return tileWalkable(state, Math.floor(p.x), Math.floor(p.y)) ? p : nearestFreeSpot(state, p.x, p.y) ?? c;
+}
+
+/** Somewhere open within `r` tiles of `c`, picked at random (a wander, a search). */
+function randomSpot(state: GameState, c: Vec, r: number): Vec | null {
+  for (let tries = 0; tries < 6; tries++) {
+    const x = c.x + (randomInt(state, 2001) / 1000 - 1) * r, y = c.y + (randomInt(state, 2001) / 1000 - 1) * r;
+    if (tileWalkable(state, Math.floor(x), Math.floor(y))) return { x, y };
+  }
+  return null;
+}
+
+const arrived = (u: Unit) => u.order.type === 'idle' || (u.order.type === 'move' && !u.path && d2(u, u.order) < 1);
+
+function roam(state: GameState, m: Mission, u: Unit): void {
+  if (u.mode === 'gather') u.mode = undefined;
+  switch (u.task) {
+    case 'guard': {
+      const hive = hiveOf(state, u.home);
+      if (!hive) { u.task = 'wander'; return; }
+      const c = { x: hive.tx + hive.w / 2, y: hive.ty + hive.h / 2 };
+      if (d2(u, c) > (GUARD_R + 1) * (GUARD_R + 1) && !(u.order.type === 'move' && d2(u.order, c) <= (GUARD_R + 1) * (GUARD_R + 1)))
+        order(u, { type: 'move', ...spotNear(state, u, c, GUARD_R - 0.5) });
+      return;
+    }
+    case 'wander': {
+      if (!arrived(u) || randomInt(state, 3) !== 0) return;
+      const c = u.crevice !== undefined ? m.crevices[u.crevice] ?? u : u;
+      const p = randomSpot(state, c, WANDER_R);
+      if (p) order(u, { type: 'move', x: p.x, y: p.y });
+      return;
+    }
+    case 'pack': {
+      const p = m.packs.find((x) => x.id === u.pack);
+      if (!p) { goHome(state, u); return; }
+      if (p.searchUntil === null) {
+        if (d2(u, p) < 2.5 * 2.5) { p.searchUntil = state.tick + SEARCH; return; }
+        const to = spotNear(state, u, p, 0.8);
+        if (u.order.type !== 'attackMove' || d2(u.order, to) > 1) order(u, { type: 'attackMove', x: to.x, y: to.y });
+      } else if (arrived(u) || u.order.type === 'attackMove') {
+        const s = randomSpot(state, p, 5);
+        if (s) order(u, { type: 'move', x: s.x, y: s.y });
+      }
+      return;
+    }
+    case 'escort': {
+      const leader = u.leader !== undefined ? getUnit(state, u.leader) : undefined;
+      if (!leader || leader.hp <= 0) { goHome(state, u); return; }
+      if (d2(u, leader) > 2.5 * 2.5) {
+        const to = spotNear(state, u, leader, 1.2);
+        if (u.order.type !== 'attackMove' || d2(u.order, to) > 2) order(u, { type: 'attackMove', x: to.x, y: to.y });
+      }
+      return;
+    }
+  }
+}
+
+/** Crevices: now and then a few creatures crawl out of each (none with a hero close by) and wander near it. */
+function crevices(state: GameState, m: Mission, heroes: Unit[]): void {
+  const cw = m.creviceWaves;
+  if (!cw || state.tick < m.nextCrevice) return;
+  m.nextCrevice = state.tick + cw.every;
+  m.crevices.forEach((c, i) => {
+    if (heroes.some((h) => d2(h, c) < CREVICE_CLEAR * CREVICE_CLEAR)) return;
+    const out = state.units.filter((u) => u.hp > 0 && u.owner === m.creatures && u.crevice === i).length;
+    const n = Math.min(cw.size, cw.cap - out);
+    for (let k = 0; k < n; k++) {
+      const u = spawn(state, m, cw.kinds[randomInt(state, cw.kinds.length)]!, c, k);
+      if (!u) continue;
+      u.task = 'wander';
+      u.crevice = i;
+    }
+  });
 }
 
 function squadHeroes(state: GameState, m: Mission): Unit[] {
@@ -330,8 +496,13 @@ function waves(state: GameState, m: Mission, heroes: Unit[]): void {
   for (let i = 0; i < n; i++) {
     const u = spawn(state, m, w.kinds[randomInt(state, w.kinds.length)]!, nest, i);
     if (!u) continue;
-    if (home !== undefined) u.home = home;
-    // A wave comes as a pack: it is already together, so it charges.
+    if (home !== undefined) {
+      // From a nest that stands on the map: it guards the nest until there are enough to send.
+      u.home = home;
+      u.task = 'guard';
+      continue;
+    }
+    // From a hidden spot: a wave comes as a pack, already together, so it charges.
     u.mode = 'rush';
     if (target) u.order = { type: 'attackMove', x: target.x, y: target.y };
   }
@@ -343,7 +514,8 @@ function hunter(state: GameState, m: Mission, heroes: Unit[]): void {
   if (!b) return;
   if (b.unitId !== null) {
     if ((getUnit(state, b.unitId)?.hp ?? 0) > 0) return;
-    // Down: it crawls away and comes back stronger.
+    // Down: it crawls away and comes back stronger; the ones it led are on their own again.
+    for (const u of state.units) if (u.hp > 0 && u.task === 'escort' && u.leader === b.unitId) goHome(state, u);
     b.unitId = null;
     b.falls++;
     b.at = state.tick + b.back;
@@ -361,4 +533,11 @@ function hunter(state: GameState, m: Mission, heroes: Unit[]): void {
   b.unitId = u.id;
   b.at = null;
   charge(state, u, nearest(heroes, u));
+  // It leads: the guards of the nearest nest still standing come along behind it.
+  let best: ReturnType<typeof standingNests>[number] | undefined, bd = Infinity;
+  for (const hv of standingNests(state)) {
+    const d = d2({ x: hv.tx + hv.w / 2, y: hv.ty + hv.h / 2 }, u);
+    if (d < bd - 1e-9 && state.units.some((g) => g.hp > 0 && g.home === hv.id && g.task === 'guard')) { bd = d; best = hv; }
+  }
+  if (best) for (const g of state.units) if (g.hp > 0 && g.home === best.id && g.task === 'guard') { g.task = 'escort'; g.leader = u.id; }
 }
