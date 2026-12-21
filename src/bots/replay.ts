@@ -10,7 +10,7 @@ export const BUILD = '0.30.0';
  * bump it whenever a change makes the same commands give a different game
  * (BUILD can move on for client, tools or maps without breaking replays).
  */
-export const SIM_RULES = '0.13';
+export const SIM_RULES = '0.14';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];

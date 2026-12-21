@@ -203,6 +203,8 @@ export interface ObsObjective {
   done: boolean;
   /** Can be worked now. */
   active: boolean;
+  /** The worker was just hit: the work goes at half speed for a moment (v0.48). */
+  slowed?: boolean;
 }
 
 export interface ObsMission {
@@ -347,6 +349,7 @@ function observeMission(state: GameState): ObsMission {
       id: o.id, kind: o.kind, x: o.x, y: o.y, radius: o.radius,
       progress: o.hold > 0 ? Math.min(1, o.progress / o.hold) : o.done ? 1 : 0,
       by: o.by, done: o.done, active: objectiveActive(m, o),
+      ...(o.by && state.tick < o.slowUntil ? { slowed: true } : {}),
     })),
     bombIn: m.bombAt !== null ? Math.max(0, (m.bombAt - state.tick) / TICK_RATE) : null,
     squad: [...m.squad],
