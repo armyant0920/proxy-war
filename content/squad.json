@@ -390,6 +390,279 @@
           "size": 0.12
         }
       ]
+    },
+    "cracked_concrete": {
+      "name": "龜裂水泥",
+      "base": "#6e6c68",
+      "patches": [
+        "#62605c",
+        "#7a7772",
+        "#67645e"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#4e4c49"
+      },
+      "marks": [
+        {
+          "kind": "crack",
+          "color": "#3d3b38",
+          "density": 0.55,
+          "size": 0.28
+        },
+        {
+          "kind": "pebble",
+          "color": "#585652",
+          "density": 0.45,
+          "size": 0.08
+        },
+        {
+          "kind": "speck",
+          "color": "#484642",
+          "density": 0.9,
+          "size": 0.04
+        }
+      ]
+    },
+    "lab_tiles": {
+      "name": "實驗室地磚",
+      "base": "#8d9293",
+      "patches": [
+        "#838889",
+        "#959a9b"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 1,
+        "color": "#6b7073"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#6c706b",
+          "density": 0.04,
+          "size": 0.35
+        },
+        {
+          "kind": "scratch",
+          "color": "#a2a7a8",
+          "density": 0.2,
+          "size": 0.14
+        },
+        {
+          "kind": "crack",
+          "color": "#585d60",
+          "density": 0.14,
+          "size": 0.2
+        }
+      ]
+    },
+    "hazard_bay": {
+      "name": "警示機房",
+      "base": "#646560",
+      "patches": [
+        "#5a5b56",
+        "#6f706a"
+      ],
+      "pattern": {
+        "kind": "stripes",
+        "size": 0.65,
+        "color": "#524f41"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#3d3d39",
+          "density": 0.08,
+          "size": 0.48
+        },
+        {
+          "kind": "scratch",
+          "color": "#8a8a82",
+          "density": 0.25,
+          "size": 0.16
+        },
+        {
+          "kind": "rivet",
+          "color": "#464743",
+          "density": 0.4,
+          "size": 0.05
+        }
+      ]
+    },
+    "flooded_corridor": {
+      "name": "積水走廊",
+      "base": "#59636a",
+      "patches": [
+        "#4f5961",
+        "#636e75",
+        "#4b565e"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#40494f",
+        "light": "#6f7b82"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#3e4a52",
+          "density": 0.09,
+          "size": 0.55
+        },
+        {
+          "kind": "bubble",
+          "color": "#8897a1",
+          "density": 0.16,
+          "size": 0.08
+        },
+        {
+          "kind": "crack",
+          "color": "#384046",
+          "density": 0.18,
+          "size": 0.22
+        }
+      ]
+    },
+    "gravel_quarry": {
+      "name": "碎石礦坑",
+      "base": "#7c7469",
+      "patches": [
+        "#6f675d",
+        "#898074",
+        "#746d63"
+      ],
+      "marks": [
+        {
+          "kind": "pebble",
+          "color": "#5e574e",
+          "density": 1.6,
+          "size": 0.09
+        },
+        {
+          "kind": "speck",
+          "color": "#4f4941",
+          "density": 2.2,
+          "size": 0.04
+        },
+        {
+          "kind": "crack",
+          "color": "#4d4740",
+          "density": 0.22,
+          "size": 0.25
+        }
+      ]
+    },
+    "burned_ground": {
+      "name": "焦土",
+      "base": "#625b55",
+      "patches": [
+        "#57514c",
+        "#6b625a",
+        "#665d56"
+      ],
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#373432",
+          "density": 0.075,
+          "size": 0.8
+        },
+        {
+          "kind": "pebble",
+          "color": "#84796b",
+          "density": 0.3,
+          "size": 0.16
+        },
+        {
+          "kind": "speck",
+          "color": "#a0927e",
+          "density": 0.2,
+          "size": 0.07
+        },
+        {
+          "kind": "crack",
+          "color": "#393532",
+          "density": 0.12,
+          "size": 0.38
+        }
+      ]
+    },
+    "frost_ground": {
+      "name": "結霜地面",
+      "base": "#858d91",
+      "patches": [
+        "#7e888d",
+        "#90999c",
+        "#858f93"
+      ],
+      "marks": [
+        {
+          "kind": "speck",
+          "color": "#b1b9b9",
+          "density": 0.55,
+          "size": 0.08
+        },
+        {
+          "kind": "scratch",
+          "color": "#aab3b5",
+          "density": 0.2,
+          "size": 0.22
+        },
+        {
+          "kind": "stain",
+          "color": "#687579",
+          "density": 0.035,
+          "size": 0.5
+        },
+        {
+          "kind": "crack",
+          "color": "#626e73",
+          "density": 0.06,
+          "size": 0.25
+        }
+      ]
+    },
+    "light_infestation": {
+      "name": "輕微感染",
+      "base": "#68666b",
+      "patches": [
+        "#5b525e",
+        "#727378"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#4d4951"
+      },
+      "marks": [
+        {
+          "kind": "vein",
+          "color": "#5f4756",
+          "density": 0.35,
+          "size": 0.32
+        },
+        {
+          "kind": "stain",
+          "color": "#4c3b48",
+          "density": 0.06,
+          "size": 0.42
+        },
+        {
+          "kind": "bubble",
+          "color": "#7b6273",
+          "density": 0.14,
+          "size": 0.08
+        },
+        {
+          "kind": "scratch",
+          "color": "#8a878f",
+          "density": 0.2,
+          "size": 0.16
+        }
+      ]
     }
   }
 }
