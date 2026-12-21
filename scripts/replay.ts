@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { BUILD, parseReplay, replayCompatible, runReplay } from '../src/bots/replay';
-import { timeline } from '../src/bots/replay-report';
+import { deviceReport, timeline } from '../src/bots/replay-report';
 import { hashState, TICK_RATE, unitDef } from '../src/sim/index';
 
 const args = process.argv.slice(2);
@@ -27,6 +27,8 @@ if (tl !== undefined || r.mission) {
   if (!replayCompatible(r)) console.log(`warning: recorded with build ${r.build}, this is ${BUILD}; rules differ, the result will not match`);
   console.log(`seed ${r.seed}  build ${r.build}  ${r.mission ? `小隊闖關「${r.mission.level.name}」` : '對戰'}  到 tick ${r.tick}  指令 ${r.commands.length}  下令 ${r.talk?.length ?? 0} 次`);
   console.log(timeline(r, { every: tl ? Number(tl) : undefined, from: from ? Number(from) : undefined, until: to ? Number(to) : undefined }));
+  const c = (r as { client?: import('../src/client/client-log').ClientLog }).client;
+  if (c) console.log(deviceReport(c));
   const end = runReplay(r);
   console.log(hashState(end) === r.hash ? `hash ✓ 重建結果和錄下的一致` : `hash ✗ 重建結果和錄下的不一致（版本或規則不同？）`);
   process.exit(0);

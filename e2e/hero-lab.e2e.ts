@@ -435,6 +435,11 @@ describe('英雄測試區', () => {
     expect(rec.mission?.humans).toEqual([0]);
     expect(rec.talk?.map((t) => t.words)).toContain('獵鷹去開關');
     expect(rec.commands.length).toBeGreaterThan(0);
+    // The device's side (v0.47.1): smoothness, the sticks each second, fingers and buttons.
+    const dev = (rec as { client?: { device: { dpr: number }; fps: unknown[]; sticks: unknown[]; input: unknown[] } }).client;
+    expect(dev?.device.dpr).toBeGreaterThan(0);
+    expect(dev?.sticks.length).toBeGreaterThan(0);
+    expect(Array.isArray(dev?.input)).toBe(true);
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
     expect(errors).toEqual([]);
   }, 120_000);

@@ -51,3 +51,24 @@ describe('squad mission replays (匯出這一局)', () => {
     expect(part).toContain('—— 0:25.0 ——');
   });
 });
+
+describe('the device report (v0.47.1)', () => {
+  it('shows smoothness, seconds the aim stick was pushed with nothing fired, refused shots, and the last fingers', async () => {
+    const { deviceReport } = await import('../src/bots/replay-report');
+    const text = deviceReport({
+      device: { ua: 'Phone', dpr: 3, screen: '390×844', view: '844×390', cores: 8 },
+      fps: [{ t: 5000, fps: 24, worst: 180, sim: 4, draw: 12, gl: 6, other: 1, stalls: 7, steps: 2.1 }],
+      sticks: [
+        { t: 1000, tick: 20, move: true, aim: 60, shots: 8, refused: 0 },
+        { t: 2000, tick: 40, move: true, aim: 60, shots: 0, refused: 0 },
+        { t: 3000, tick: 60, move: true, aim: 60, shots: 3, refused: 3, why: 'STUNNED' },
+      ],
+      input: [{ t: 900, ev: 'down', id: 7, kind: 'touch', at: 'field-right', move: 6, aim: 7 }],
+    });
+    expect(text).toContain('像素比 3');
+    expect(text).toMatch(/5s\s+24\s+180ms/);
+    expect(text).toContain('瞄準搖桿推著卻沒有開槍的秒數：1（2s）');
+    expect(text).toContain('3 次 STUNNED');
+    expect(text).toMatch(/down\s+7 touch\s+field-right/);
+  });
+});
