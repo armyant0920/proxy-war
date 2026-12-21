@@ -31,7 +31,9 @@
 }
 ```
 
-`layout` 一個字一格：`#` 岩石、`.` 地面、`1`～`4` 英雄出生點、`S` 開關、`D` 閘門、`B` 炸彈點、`X` 撤離點、`r` 石堆、`c` 掩體（2 格寬）、`x` 木箱、`n` 巢穴；`creatures` 裡列出的字是那種怪物（例如 `"m": "swarmer"`）。另有 `waves`、`boss`（見「蟲群」）。秒數與距離都在關卡檔裡，模擬不寫死。
+`layout` 一個字一格：`#` 岩石、`.` 地面、`1`～`4` 英雄出生點、`S` 開關、`D` 閘門、`B` 炸彈點、`X` 撤離點、`r` 石堆、`c` 掩體（2 格寬）、`x` 木箱、`n` 巢穴；`creatures` 裡列出的字是那種怪物（例如 `"m": "swarmer"`）。另有 `waves`、`boss`（見「蟲群」）。秒數與距離都在關卡檔裡，模擬不寫死。`H` 是蟲巢（2×2）、`g` 燃氣瓶、`k` 等怪物字元見關卡的 `creatures`。
+
+地表（v0.45，只影響畫面）：`"ground": { "default": "sand", "key": { "m": "metal", "g": "grate" }, "layout": [...] }`，`layout` 和關卡的 `layout` 一樣大，`key` 裡的字是那種地表，其他格是 `default`。地表配方在內容的 `grounds`（`docs/content.md`「地表」）。第一關：西邊降落區沙地、中間基地金屬地板、炸彈房格柵地板，蟲巢周圍是肉質地面，打掉蟲巢就消失。
 
 內容：`content/squad.json` 疊在英雄測試區的內容（`content/hero-lab.json`）上，目前只多了閘門（`unbreakable` 打不壞）。`npm run content:validate` 會一起檢查關卡能不能建立。
 

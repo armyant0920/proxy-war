@@ -163,7 +163,7 @@ export interface Observation {
   incomePerSec: number;
   pop: { used: number; queued: number; cap: number };
   /** Static, public map info. Start positions are public, as in most 1v1 RTS maps. */
-  map: { width: number; height: number; terrain: Uint8Array; starts: Vec[] };
+  map: { width: number; height: number; terrain: Uint8Array; starts: Vec[]; ground?: { names: string[]; tiles: Uint8Array } };
   /** Per tile: 0 unexplored, 1 explored, 2 visible. */
   vision: Uint8Array;
   units: ObsUnit[];
@@ -290,6 +290,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
       height: state.map.height,
       terrain: state.map.terrain,
       starts: state.map.starts.map((p) => ({ ...p })),
+      ...(state.map.ground ? { ground: state.map.ground } : {}),
     },
     vision: state.vision[pid]!.slice(),
     units,

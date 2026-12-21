@@ -4,7 +4,7 @@ import { DEFAULT_SOURCE } from './index';
 import type { Content, ContentSource } from './types';
 
 /** Tables an overlay can add entries to (or replace entries of). */
-const TABLES = ['units', 'buildings', 'skills', 'talents', 'heroes', 'statuses', 'props'] as const;
+const TABLES = ['units', 'buildings', 'skills', 'talents', 'heroes', 'statuses', 'props', 'grounds'] as const;
 
 /**
  * A content pack with another pack's entries laid over it, table by table:
