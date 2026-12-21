@@ -43,9 +43,15 @@ export async function toggleFullscreen(): Promise<'on' | 'off' | 'refused'> {
 
 /** What to show when full screen was refused: where the player gets a bigger view instead. */
 export function bigScreenHelpHtml(inClaude: boolean, touch: boolean): string {
+  if (touch && inClaude)
+    return `<h3>放大畫面</h3>
+      <p>在 Claude App 裡，遊戲不能切換全螢幕。想要全螢幕，可以用手機的瀏覽器（例如 Chrome）打開遊戲，進去後再按一次「全螢幕」。</p>
+      <p>不開全螢幕也可以玩：把手機轉成橫向，小隊闖關和英雄測試區上方的按鈕都收在「☰ 選單」裡，戰場會用到整個畫面；兩指開合可以縮放戰場。</p>
+      <p><a class="btn" href="${GAME_PAGE_URL}" target="_blank" rel="noopener">用瀏覽器打開遊戲</a> <button data-action="closeOverlay">知道了</button></p>
+      <p class="dim">瀏覽器裡一樣用你的 Claude 訂閱。</p>`;
   if (touch)
     return `<h3>放大畫面</h3>
-      <p>這支手機不支援全螢幕。把手機轉成橫向，畫面會用到整個寬度；兩指開合可以縮放戰場。</p>
+      <p>這個瀏覽器不支援全螢幕（例如 iPhone 的 Safari）。把手機轉成橫向，畫面會用到整個寬度；小隊闖關和英雄測試區上方的按鈕都收在「☰ 選單」裡；兩指開合可以縮放戰場。</p>
       <p><button data-action="closeOverlay">知道了</button></p>`;
   if (inClaude)
     return `<h3>放大畫面</h3>
