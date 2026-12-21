@@ -11,8 +11,9 @@ import { createMission, step, type ObsObjective } from '../sim/index';
 import { HIVE_LEVEL, SQUAD_CONTENT } from '../content/squad';
 import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
+import { GameMusic } from '../audio/game-music';
 import { unlockAudio } from '../audio/synth';
-import { isMuted, setMuted } from '../audio/store';
+import { isMusicOff, isMuted, setMusicOff, setMuted } from '../audio/store';
 import type { Effect, SkillDef } from '../content/types';
 import { Renderer } from './render';
 import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
@@ -106,6 +107,7 @@ export class HeroLab {
   private spoke = new Map<string, number>();
   private endShown = false;
   private sounds = new GameSounds();
+  private music = new GameMusic();
   /** The frame meter (key P): time spent per part, for telling where a stutter comes from. */
   /**
    * The frame meter (P). Per frame: game steps, 2D drawing, 3D drawing, and our other script
@@ -175,6 +177,7 @@ export class HeroLab {
         <button class="sq-only" data-hl="export" title="把這一局存成檔案，拖進和 Claude 的對話就能一起查發生了什麼">匯出這一局</button>
         <span class="grow"></span>
         <button data-hl="mute" title="遊戲音效（在「更多 → 音效編輯器」可以改）">聲音：開</button>
+        <button class="sq-only" data-hl="music" title="背景音樂（在「更多 → 音效編輯器」的「音樂」可以改）">音樂：開</button>
         <button data-hl="help" title="快捷鍵 H">操作說明</button>
         <button data-hl="close">返回</button>
       </div>
@@ -306,6 +309,7 @@ export class HeroLab {
 
   close(): void {
     this.root.hidden = true;
+    this.music.stop();
     setPalette(null);
     cancelAnimationFrame(this.raf);
     this.h3d.reset();
@@ -500,6 +504,7 @@ export class HeroLab {
     if (this.scene === 'squad') this.squadNews(now);
     const me = this.hero();
     this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
+    if (this.scene === 'squad') this.music.update(this.obs, me ? { x: me.x, y: me.y } : null);
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
     this.h3d.events(this.obs.events, this.obs, now);
     for (const e of this.obs.events) if (e.fx === 'area' && e.shape === 'circle') this.shake = Math.max(this.shake, 9);
@@ -1609,6 +1614,8 @@ export class HeroLab {
   private renderTop(): void {
     const mute = this.root.querySelector('[data-hl="mute"]');
     if (mute) mute.textContent = isMuted() ? '聲音：關' : '聲音：開';
+    const music = this.root.querySelector('[data-hl="music"]');
+    if (music) music.textContent = isMusicOff() ? '音樂：關' : '音樂：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
       const [k, v] = (b.dataset.hl ?? '').split(':');
       b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el) || (k === 'perfoff' && this.diagOff(v!)));
@@ -1684,6 +1691,7 @@ export class HeroLab {
       case 'restart': this.newField(); this.renderTop(); return;
       case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
+      case 'music': setMusicOff(!isMusicOff()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
       case 'perfoff': {
         if (v === 'fog' || v === 'fx') this.renderer.off[v] = !this.renderer.off[v];

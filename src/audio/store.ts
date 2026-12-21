@@ -2,6 +2,8 @@
 // built-in ones. Also whether sound is on.
 import { DEFAULT_SOUNDS } from './sounds';
 import type { Recipe } from './recipe';
+import type { Song } from './music';
+import { DEFAULT_SONGS } from './songs';
 
 const KEY = 'proxy-war:sounds';
 const MUTE = 'proxy-war:muted';
@@ -34,4 +36,28 @@ export function isMuted(): boolean {
 }
 export function setMuted(m: boolean): void {
   try { localStorage.setItem(MUTE, m ? '1' : '0'); } catch { /* not kept */ }
+}
+
+const SONGS = 'proxy-war:songs';
+const MUSIC_OFF = 'proxy-war:music-off';
+
+function loadSongs(): Record<string, Song> {
+  try { return JSON.parse(localStorage.getItem(SONGS) ?? '{}') as Record<string, Song>; } catch { return {}; }
+}
+export function songFor(id: string): Song | undefined {
+  return loadSongs()[id] ?? DEFAULT_SONGS[id];
+}
+export function isCustomSong(id: string): boolean {
+  return id in loadSongs();
+}
+export function saveSong(id: string, s: Song | null): void {
+  const all = loadSongs();
+  if (s) all[id] = s; else delete all[id];
+  try { localStorage.setItem(SONGS, JSON.stringify(all)); } catch { /* not kept */ }
+}
+export function isMusicOff(): boolean {
+  try { return localStorage.getItem(MUSIC_OFF) === '1'; } catch { return false; }
+}
+export function setMusicOff(off: boolean): void {
+  try { localStorage.setItem(MUSIC_OFF, off ? '1' : '0'); } catch { /* not kept */ }
 }
