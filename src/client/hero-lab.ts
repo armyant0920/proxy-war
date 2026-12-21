@@ -1220,9 +1220,9 @@ export class HeroLab {
     const bomb = m.objectives.find((o) => o.kind === 'bomb');
     const bar = (v: number) => `<i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i>`;
     const line = m.phase === 'door'
-      ? `兩個開關要<b>同時</b>有人按住，閘門才會打開 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">按住的人：${sw.filter((o) => o.by).length} / ${sw.length}</span>`
+      ? `兩個開關要<b>同時</b>有人按住，閘門才會打開 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">按住的人：${sw.filter((o) => o.by).length} / ${sw.length}${sw.some((o) => o.slowed) ? '・<b>被攻擊，變慢了</b>' : ''}</span>`
       : m.phase === 'bomb'
-        ? `到閘門後面的炸彈點裝炸彈（被打會中斷）${bar(bomb?.progress ?? 0)}`
+        ? `到閘門後面的炸彈點裝炸彈（被打會變慢）${bar(bomb?.progress ?? 0)}${bomb?.slowed ? '<br><span class="dim"><b>被攻擊，變慢了</b></span>' : ''}`
         : m.phase === 'extract'
           ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
           : m.phase === 'won' ? '任務成功' : '任務失敗';
@@ -1667,7 +1667,7 @@ export class HeroLab {
       <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
       <p><b>下令</b>：${this.touch ? '按住 🎙 說話，或在輸入框打字' : '按住 <b>V</b> 說話（放開送出），或按 <b>Enter</b> 打字'}。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
       <ul><li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
-      <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打會中斷，進度會保留</li>
+      <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
       <li>${ctl}</li>

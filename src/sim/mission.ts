@@ -94,7 +94,7 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
   state.vision.forEach((v) => v.fill(0));
   for (const p of props) if (content.props[p.type]) placeProp(state, p.type, p.tx, p.ty);
   const objective = (kind: MissionObjective['kind'], at: { x: number; y: number }, radius: number, hold: number): MissionObjective =>
-    ({ id: state.nextId++, kind, x: at.x, y: at.y, radius, hold, progress: 0, by: 0, byHp: 0, done: false });
+    ({ id: state.nextId++, kind, x: at.x, y: at.y, radius, hold, progress: 0, by: 0, byHp: 0, slowUntil: 0, done: false });
   const mission: Mission = {
     phase: switches.length ? 'door' : 'bomb',
     objectives: [
@@ -117,6 +117,7 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
       ? { first: Math.round(level.waves.first * TICK_RATE), every: Math.round(level.waves.every * TICK_RATE), size: level.waves.size, cap: level.waves.cap, kinds: [...level.waves.kinds], extractEvery: Math.round((level.waves.extractEvery ?? level.waves.every) * TICK_RATE), perNest: level.waves.perNest ?? level.waves.cap, rallyAt: level.waves.rallyAt ?? level.waves.perNest ?? level.waves.cap }
       : null,
     nextWave: level.waves ? Math.round(level.waves.first * TICK_RATE) : 0,
+    hurtSlow: Math.round((level.hurtSlow ?? 1.5) * TICK_RATE),
     lastSeen: null,
     packs: [],
     nextPack: 1,
@@ -204,11 +205,8 @@ export function updateMission(state: GameState): void {
     if (!objectiveActive(m, o) || o.kind === 'extract') { o.by = 0; continue; }
     let worker = o.by ? heroes.find((u) => u.id === o.by) : undefined;
     if (worker && !(worker.order.type === 'interact' && worker.order.objectiveId === o.id && near(worker, o))) worker = undefined;
-    if (worker && worker.hp < o.byHp) {
-      // Hit while working: stops (the work done so far is kept).
-      worker.order = { type: 'idle' };
-      worker = undefined;
-    }
+    // Hit while working: it keeps at it, at half speed for a moment (v0.48; it used to stop).
+    if (worker && worker.hp < o.byHp) o.slowUntil = state.tick + m.hurtSlow;
     if (!worker) worker = heroes.find((u) => u.order.type === 'interact' && u.order.objectiveId === o.id && near(u, o));
     o.by = worker ? worker.id : 0;
     o.byHp = worker ? worker.hp : 0;
@@ -216,7 +214,8 @@ export function updateMission(state: GameState): void {
   if (m.phase === 'door') {
     const sw = m.objectives.filter((o) => o.kind === 'switch');
     // The switches only turn while every one of them is held at once; let one go and they reset.
-    if (sw.every((o) => o.by)) for (const o of sw) o.progress++;
+    // Any switch slowed by a hit slows them all (they only turn together).
+    if (sw.every((o) => o.by)) { const slow = sw.some((o) => state.tick < o.slowUntil); if (!slow || state.tick % 2 === 0) for (const o of sw) o.progress++; }
     else for (const o of sw) o.progress = 0;
     if (sw.every((o) => o.progress >= o.hold)) {
       for (const o of sw) { o.done = true; o.by = 0; }
@@ -226,7 +225,7 @@ export function updateMission(state: GameState): void {
     }
   } else if (m.phase === 'bomb') {
     const b = m.objectives.find((o) => o.kind === 'bomb')!;
-    if (b.by) b.progress++;
+    if (b.by && (state.tick >= b.slowUntil || state.tick % 2 === 0)) b.progress++;
     if (b.progress >= b.hold) {
       b.done = true;
       b.by = 0;

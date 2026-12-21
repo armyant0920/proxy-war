@@ -307,9 +307,11 @@ export interface MissionObjective {
   hold: number;
   /** Ticks of work done. */
   progress: number;
-  /** The hero working it now (0: nobody), and its hp then (taking damage stops the work). */
+  /** The hero working it now (0: nobody), and its hp then (taking damage slows the work). */
   by: EntityId;
   byHp: number;
+  /** Until this tick the work goes at half speed: the worker was hit (v0.48). */
+  slowUntil: number;
   done: boolean;
 }
 
@@ -339,6 +341,8 @@ export interface Mission {
   builtNests: number;
   waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number; perNest: number; rallyAt: number } | null;
   nextWave: number;
+  /** Ticks a hit slows work on a switch or the bomb. */
+  hurtSlow: number;
   /** Where the creatures last noticed the squad (seen, heard firing, hurt by it), and when (v0.47). */
   lastSeen: { x: number; y: number; tick: number } | null;
   /** Packs out of a nest: where they are going, since when, and until when they search there. */
@@ -378,6 +382,8 @@ export interface Level {
    * map are there from the start all the same.
    */
   waitForOrders?: boolean;
+  /** Seconds a hit slows a switch or the bomb to half speed (default 1.5; v0.48). */
+  hurtSlow?: number;
   /**
    * How the floor looks (content `grounds`; picture only): `default` everywhere, and in
    * `layout` (same size as the level's) each character listed in `key` is that ground.

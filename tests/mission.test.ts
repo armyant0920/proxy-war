@@ -42,7 +42,7 @@ describe('squad mission', () => {
     expect(s.props.some((p) => p.type === 'door')).toBe(false);
   });
 
-  it('the bomb: getting hit stops the work (progress kept); planting starts the clock; everyone out wins', () => {
+  it('the bomb: getting hit slows the work to half speed a moment (v0.48: it used to stop); planting starts the clock; everyone out wins', () => {
     const s = quiet();
     for (const o of obj(s, 'switch')) o.done = true;
     s.mission!.phase = 'bomb';
@@ -56,10 +56,16 @@ describe('squad mission', () => {
     const done = bomb.progress;
     expect(done).toBeGreaterThan(20);
     h.hp -= 50; // hit
-    run(s, 3);
-    expect(h.order.type).not.toBe('interact'); // stopped (its instincts take over)
-    expect(bomb.progress).toBe(done);
-    applyCommand(s, 2, { type: 'interact', objectiveId: bomb.id });
+    run(s, 1);
+    expect(observe(s, 0).mission!.objectives.find((o) => o.id === bomb.id)!.slowed).toBe(true);
+    const at = bomb.progress;
+    run(s, 20);
+    expect(h.order.type).toBe('interact'); // still at it
+    expect(bomb.progress - at).toBe(10); // half speed
+    run(s, 20);
+    expect(observe(s, 0).mission!.objectives.find((o) => o.id === bomb.id)!.slowed).toBeUndefined();
+    expect(bomb.progress - at).toBe(26); // 1.5 s at half speed (15 of 29 ticks), then full speed (11)
+    void done;
     run(s, bomb.hold);
     expect(s.mission!.phase).toBe('extract');
     expect(observe(s, 0).mission!.bombIn).toBeGreaterThan(50);
