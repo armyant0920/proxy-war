@@ -13,6 +13,7 @@ import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
 import { GameMusic } from '../audio/game-music';
 import { DeviceLog } from './client-log';
+import { lineFor } from './lines';
 import { unlockAudio } from '../audio/synth';
 import { isMusicOff, isMuted, setMusicOff, setMuted } from '../audio/store';
 import type { Effect, SkillDef } from '../content/types';
@@ -1133,9 +1134,11 @@ export class HeroLab {
       if (m.phase === 'bomb') this.toast('閘門打開了！到炸彈點裝炸彈');
       else if (m.phase === 'extract') this.toast(`炸彈裝好了！${Math.round(m.bombIn ?? 0)} 秒內全員到撤離點`);
     }
-    const say = (u: ObsUnit, key: string, text: string, every = 8000) => {
+    const say = (u: ObsUnit, key: string, every = 8000) => {
       const k = `${u.owner}:${key}`;
       if (now - (this.spoke.get(k) ?? -1e9) < every) return;
+      const text = lineFor(key, SQUAD_NAMES.find((n) => n.seat === u.owner)?.name ?? '');
+      if (!text) return;
       this.spoke.set(k, now);
       this.bubbles = this.bubbles.filter((b) => b.id !== u.id);
       this.bubbles.push({ id: u.id, text, until: now + 2600 });
@@ -1145,9 +1148,22 @@ export class HeroLab {
       const p = this.prev?.units.find((v) => v.id === u.id);
       const o = u.order?.type === 'interact' ? m.objectives.find((x) => x.id === (u.order as { objectiveId: number }).objectiveId) : undefined;
       const po = p?.order?.type === 'interact' ? (p.order as { objectiveId: number }).objectiveId : -1;
-      if (o && po !== o.id) say(u, 'job', o.kind === 'bomb' ? '我來裝炸彈，掩護我！' : '我去按這個開關！', 4000);
-      if (p && p.hp / p.maxHp >= 0.35 && u.hp / u.maxHp < 0.35) say(u, 'hurt', '我受傷了，先退一下！');
+      if (o && po !== o.id) say(u, o.kind === 'bomb' ? 'job_bomb' : 'job_switch', 4000);
+      if (p && p.hp / p.maxHp >= 0.35 && u.hp / u.maxHp < 0.35) say(u, 'hurt');
+      if (u.order?.type === 'dodge' && p && p.order?.type !== 'dodge') say(u, 'dodge', 10000);
     }
+    // Something everyone notices: the nearest teammate to you says it.
+    const me = this.obs.units.find((u) => u.owner === 0 && this.obs.content.units[u.type]?.hero);
+    const anyone = (key: string) => {
+      if (!mates.length) return;
+      let near = mates[0]!;
+      if (me) for (const u of mates) if (Math.hypot(u.x - me.x, u.y - me.y) < Math.hypot(near.x - me.x, near.y - me.y)) near = u;
+      say(near, key, 3000);
+    };
+    if (pm && m.nests && pm.nests && m.nests.left < pm.nests.left) anyone('hive_down');
+    if (pm && pm.phase !== m.phase && m.phase === 'extract') anyone('extract');
+    if (m.hunter && pm?.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) anyone('hunter');
+    if (pm && m.returning.length > pm.returning.length) anyone('ally_down');
     // The hunter: it comes, it falls, it comes back stronger.
     const hu = m.hunter, ph = pm?.hunter;
     if (hu && ph) {
@@ -1162,7 +1178,7 @@ export class HeroLab {
       const e = this.obs.units.find((u) => !this.obs.allies.includes(u.owner))!;
       let near = mates[0]!;
       for (const u of mates) if (Math.hypot(u.x - e.x, u.y - e.y) < Math.hypot(near.x - e.x, near.y - e.y)) near = u;
-      say(near, 'foe', '前面有敵人！', 6000);
+      say(near, 'foe', 6000);
     }
     this.bubbles = this.bubbles.filter((b) => b.until > now);
     if ((m.phase === 'won' || m.phase === 'lost') && !this.endShown) this.showEnd(m.phase === 'won');

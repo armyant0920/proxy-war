@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { checkPack, jsonIn } from '../scripts/pack-check';
+import { HIVE_LEVEL } from '../src/content/squad';
+import { DEFAULT_SONGS } from '../src/audio/songs';
+import LINES from '../content/lines.json';
+
+describe('checking what comes back from outsourced work (v0.47.3)', () => {
+  it('takes the JSON out of a whole AI reply', () => {
+    expect(jsonIn('Claude 3, 2026-12-22\n```json\n{"a":1}\n```\n說明')).toEqual({ a: 1 });
+    expect(jsonIn('here you go: {"b":2} thanks')).toEqual({ b: 2 });
+  });
+
+  it('levels: the first level passes; broken ones say what is wrong in plain words', () => {
+    expect(checkPack('level', HIVE_LEVEL)).toEqual([]);
+    const noBomb = { ...HIVE_LEVEL, layout: HIVE_LEVEL.layout.map((r) => r.replace('B', '.')) };
+    expect(checkPack('level', noBomb).join('|')).toContain('炸彈點 B 要剛好一個');
+    const ragged = { ...HIVE_LEVEL, layout: [...HIVE_LEVEL.layout.slice(0, -1), HIVE_LEVEL.layout.at(-1)!.slice(1)] };
+    expect(checkPack('level', ragged).join('|')).toContain('每一行要一樣長');
+    // Wall the way out in: unreachable.
+    const ex = HIVE_LEVEL.layout.findIndex((r) => r.includes('X'));
+    const x = HIVE_LEVEL.layout[ex]!.indexOf('X');
+    const walled = HIVE_LEVEL.layout.map((r, y) => [...r].map((c, i) => (Math.abs(y - ex) <= 1 && Math.abs(i - x) <= 1 && c !== 'X') || (Math.abs(y - ex) === 2 && Math.abs(i - x) <= 2) || (Math.abs(i - x) === 2 && Math.abs(y - ex) <= 2) ? '#' : c).join(''));
+    expect(checkPack('level', { ...HIVE_LEVEL, layout: walled }).join('|')).toContain('撤離點');
+    expect(checkPack('level', { ...HIVE_LEVEL, creatures: { ...HIVE_LEVEL.creatures, q: 'dragon' } }).join('|')).toContain('沒有這種蟲');
+  });
+
+  it('lines, music and grounds', () => {
+    expect(checkPack('lines', LINES)).toEqual([]);
+    expect(checkPack('lines', { foe: { 老鷹: ['這句話實在是太長了放不進對話泡泡裡面'] } }).join('|')).toMatch(/不認得的隊員「老鷹」.*1～16 個字/);
+    expect(checkPack('music', DEFAULT_SONGS)).toEqual([]);
+    expect(checkPack('music', { battle: DEFAULT_SONGS.combat }).join('|')).toContain('不認得的用途「battle」');
+    expect(checkPack('grounds', { mud: { name: '泥地', base: '#5a4a3a', marks: [{ kind: 'puddle', color: '#333333', density: 1 }] } }).join('|')).toContain('grounds.mud.marks[0].kind');
+  });
+});
