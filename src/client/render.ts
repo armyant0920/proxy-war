@@ -93,6 +93,35 @@ const C = {
   plinth: '#6f6656', slab: '#9a917e', fog: [18, 20, 28] as const,
 };
 
+/** A crack in the ground creatures crawl out of: a dark split with a faint purple glow inside. */
+export function crevice(g: CanvasRenderingContext2D, x: number, y: number, S: number): void {
+  g.save();
+  const glow = g.createRadialGradient(x, y, 0, x, y, S * 1.1);
+  glow.addColorStop(0, 'rgba(150,70,140,0.45)');
+  glow.addColorStop(1, 'rgba(150,70,140,0)');
+  g.fillStyle = glow;
+  g.fillRect(x - S * 1.2, y - S * 1.2, S * 2.4, S * 2.4);
+  // A jagged split (top edge, then back along the bottom edge), and a few hairline branches.
+  const top = [[-0.8, 0.12], [-0.5, -0.06], [-0.3, 0.02], [-0.05, -0.16], [0.2, -0.08], [0.45, -0.22], [0.75, -0.1]];
+  const bottom = [[0.75, -0.1], [0.42, -0.08], [0.22, 0.06], [-0.04, 0.0], [-0.28, 0.14], [-0.52, 0.06], [-0.8, 0.12]];
+  g.beginPath();
+  [...top, ...bottom].forEach(([px, py], i) => (i ? g.lineTo(x + px! * S, y + py! * S) : g.moveTo(x + px! * S, y + py! * S)));
+  g.closePath();
+  g.fillStyle = '#1b1016';
+  g.fill();
+  g.strokeStyle = '#1b1016';
+  g.lineWidth = Math.max(1, S * 0.04);
+  g.beginPath();
+  g.moveTo(x - 0.3 * S, y + 0.08 * S); g.lineTo(x - 0.42 * S, y + 0.38 * S);
+  g.moveTo(x + 0.2 * S, y - 0.08 * S); g.lineTo(x + 0.3 * S, y - 0.45 * S);
+  g.moveTo(x + 0.55 * S, y - 0.15 * S); g.lineTo(x + 0.82 * S, y + 0.12 * S);
+  g.stroke();
+  g.strokeStyle = 'rgba(205,120,190,0.65)';
+  g.lineWidth = Math.max(1, S * 0.035);
+  g.beginPath(); g.moveTo(x - 0.5 * S, y + 0.03 * S); g.lineTo(x - 0.05 * S, y - 0.06 * S); g.lineTo(x + 0.45 * S, y - 0.14 * S); g.stroke();
+  g.restore();
+}
+
 function shade(hex: string, k: number): string {
   // k < 0 darkens towards black, k > 0 lightens towards white
   const n = parseInt(hex.slice(1), 16);
@@ -393,6 +422,7 @@ export class Renderer {
       this.rockRef = obs.map.terrain;
     }
     g.drawImage(this.rockLayer, 0, 0);
+    for (const cv of obs.mission?.crevices ?? []) crevice(g, cv.x * S, cv.y * S, S);
     this.terrainCanvas = c;
     this.terrainRef = obs.map.terrain;
     this.floorKey = floor.key;

@@ -178,6 +178,7 @@ describe('creatures', () => {
     const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
     s.mission!.boss = null;
     applyCommand(s, 0, { type: 'startMission' });
+    for (const p of [0, 1, 2, 3]) hero(s, p).hp = 100000; // standing still all along: kept alive
     const hives = s.props.filter((p) => s.content.props[p.type]?.nest);
     expect(hives.length).toBe(3);
     expect(observe(s, 0).mission!.nests).toEqual({ left: 3, total: 3 });
@@ -200,7 +201,11 @@ describe('creatures', () => {
     run(s, 2);
     const after = new Set(s.units.map((u) => u.id));
     run(s, s.mission!.waves!.every * 3);
-    expect(s.units.filter((u) => !after.has(u.id) && u.owner === CREATURE_SEAT).length).toBe(0);
+    const later = s.units.filter((u) => !after.has(u.id) && u.owner === CREATURE_SEAT);
+    expect(later.filter((u) => u.crevice === undefined).length).toBe(0);
+    // The crevices still let a few out now and then (v0.47): a cleared map is quiet, not empty.
+    run(s, s.mission!.creviceWaves!.every + 1);
+    expect(s.units.filter((u) => u.hp > 0 && u.crevice !== undefined).length).toBeGreaterThan(0);
   });
 
   it('a hive does not send anything out while a hero stands next to it', () => {
@@ -329,5 +334,98 @@ describe('the hunter (v0.44.1)', () => {
     const b = s.units.find((u) => u.type === 'hunter')!;
     expect(b).toBeTruthy();
     expect(b.x).toBeLessThan(33);
+  });
+});
+
+describe('the bugs\' ways (v0.47)', () => {
+  const center = (p: { tx: number; ty: number; w: number; h: number }) => ({ x: p.tx + p.w / 2, y: p.ty + p.h / 2 });
+  function quietStart(): GameState {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
+    s.mission!.boss = null;
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    applyCommand(s, 0, { type: 'startMission' });
+    return s;
+  }
+
+  it('out of a hive, creatures guard it until the squad is noticed; none go hunting on their own', () => {
+    const s = quietStart();
+    s.mission!.creviceWaves = null;
+    run(s, 20 * 90);
+    expect(s.mission!.lastSeen).toBeNull();
+    const fromHives = s.units.filter((u) => u.home !== undefined);
+    expect(fromHives.length).toBeGreaterThan(6);
+    for (const u of fromHives) {
+      const hv = s.props.find((p) => p.id === u.home)!;
+      expect(u.task).toBe('guard');
+      expect(dist(u, center(hv))).toBeLessThan(5);
+    }
+  });
+
+  it('a hero firing within earshot is noticed; enough guards go as a pack to that spot, search it, then go home', () => {
+    const s = quietStart();
+    s.mission!.creviceWaves = null;
+    run(s, 20 * 25); // the first wave is out, guarding its hive
+    const hv = s.props.find((p) => s.units.some((u) => u.home === p.id))!;
+    const need = s.mission!.waves!.rallyAt;
+    expect(s.units.filter((u) => u.home === hv.id && u.task === 'guard').length).toBeGreaterThanOrEqual(need);
+    // A hero fires 9 tiles west of that hive, out of the guards' sight.
+    const h = hero(s, 0);
+    h.x = center(hv).x - 8.5; h.y = center(hv).y; h.fx = -1; h.fy = 0;
+    const [r] = step(s, [{ player: 0, command: { type: 'useSkill', slot: 0, x: h.x - 5, y: h.y } }]);
+    expect(r!.ok).toBe(true);
+    run(s, 1);
+    expect(s.mission!.lastSeen).toMatchObject({ x: h.x, y: h.y });
+    const spot = { x: h.x, y: h.y };
+    // Move the hero well away (unseen), so the pack finds nobody there.
+    h.x = 5.5; h.y = 20.5; h.hp = 100000;
+    run(s, 20);
+    const pack = s.units.filter((u) => u.home === hv.id && u.task === 'pack');
+    expect(pack.length).toBeGreaterThanOrEqual(need);
+    run(s, 20 * 12);
+    for (const u of pack.filter((u) => u.hp > 0)) expect(dist(u, spot)).toBeLessThan(7);
+    expect(s.mission!.packs[0]!.searchUntil).not.toBeNull();
+    run(s, 20 * 30);
+    for (const u of pack.filter((u) => u.hp > 0)) expect(u.task).toBe('guard');
+  });
+
+  it('crevices let a few out now and then (never with a hero close by); they wander near it', () => {
+    const s = quietStart();
+    s.mission!.waves = null;
+    const cw = s.mission!.creviceWaves!;
+    const c0 = s.mission!.crevices[0]!;
+    const h = hero(s, 0);
+    h.x = c0.x + 2; h.y = c0.y + 2; h.hp = 100000; h.fx = 1; h.fy = 0;
+    run(s, s.mission!.nextCrevice - s.tick + 1);
+    expect(s.units.filter((u) => u.crevice === 0).length).toBe(0);
+    expect(s.units.filter((u) => u.crevice === 1).length).toBe(cw.size);
+    h.x = 5.5; h.y = 20.5;
+    for (let k = 0; k < 4; k++) run(s, cw.every);
+    for (const i of [0, 1, 2]) expect(s.units.filter((u) => u.crevice === i).length).toBeLessThanOrEqual(cw.cap);
+    for (const u of s.units.filter((u) => u.crevice !== undefined && u.task === 'wander')) {
+      const c = s.mission!.crevices[u.crevice!]!;
+      expect(dist(u, c)).toBeLessThan(9);
+    }
+  });
+
+  it('the hunter leads: the guards of the nearest hive come along behind it; when it falls they are on their own', () => {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    s.mission!.creviceWaves = null;
+    applyCommand(s, 0, { type: 'startMission' });
+    for (const p of [0, 1, 2, 3]) hero(s, p).hp = 100000;
+    run(s, 20 * 40 + 20);
+    const boss = s.units.find((u) => u.type === 'hunter')!;
+    expect(boss).toBeTruthy();
+    const escort = s.units.filter((u) => u.task === 'escort');
+    expect(escort.length).toBeGreaterThan(0);
+    for (const u of escort) expect(u.leader).toBe(boss.id);
+    const homes = new Map(escort.map((u) => [u.id, { x: u.x, y: u.y }]));
+    run(s, 20 * 10);
+    // Off after it: each one left its hive and is near the hunter (spitters keep some distance).
+    for (const u of escort.filter((u) => u.hp > 0)) { expect(dist(u, homes.get(u.id)!)).toBeGreaterThan(5); expect(dist(u, boss)).toBeLessThan(16); }
+    boss.hp = 0;
+    run(s, 20);
+    // On their own again (home, or straight off as a pack after where the squad was seen).
+    for (const u of escort.filter((u) => u.hp > 0)) { expect(u.task).not.toBe('escort'); expect(u.leader).toBeUndefined(); }
   });
 });

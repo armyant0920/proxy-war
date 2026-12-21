@@ -40,6 +40,7 @@ function mapText(s: TalkSituation): string {
     const tx = Math.floor(x), ty = Math.floor(y);
     if (tx >= 0 && ty >= 0 && tx < W && ty < H) rows[ty]![tx] = c;
   };
+  for (const c of obs.mission?.crevices ?? []) put(Math.floor(c.x), Math.floor(c.y), 'V');
   for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) put(x, y, p.type === 'door' ? 'D' : p.type === 'gas' ? 'G' : obs.content.props[p.type]?.nest ? 'H' : 'o');
   obs.mission?.objectives.forEach((o) => put(o.x, o.y, o.kind === 'switch' ? 'S' : o.kind === 'bomb' ? 'B' : 'X'));
   for (const u of obs.units) {
@@ -95,7 +96,7 @@ ${spots || '- none'}
 Bug nests standing: ${(obs.props ?? []).filter((p) => p.hp > 0 && obs.content.props[p.type]?.nest).map((p) => `(${(p.tx + p.w / 2).toFixed(1)}, ${(p.ty + p.h / 2).toFixed(1)}) health ${Math.round((p.hp / p.maxHp) * 100)}%`).join('; ') || 'none'}.
 Enemies in sight: ${foes.length ? foes.map((u) => `${obs.content.units[u.type]?.name ?? u.type} at (${u.x.toFixed(0)}, ${u.y.toFixed(0)})`).slice(0, 12).join('; ') : 'none'}.
 
-Map (x goes right, y goes down; north is up; one character per tile): # rock, . floor, o obstacle (cover: blocks shots), G gas canister (explodes when shot or hit by a grenade, hurting everyone near), H bug nest (waves of bugs come out of it while it stands; shoot it down to stop them), D closed door, S switch, B bomb site, X way out, C captain, 1 2 3 teammates, e enemy.
+Map (x goes right, y goes down; north is up; one character per tile): # rock, . floor, o obstacle (cover: blocks shots), G gas canister (explodes when shot or hit by a grenade, hurting everyone near), H bug nest (bugs come out of it and guard it; once they notice the squad — seeing it, hearing it fire, being hit — they go as a pack to where it was last noticed; shoot the nest down to stop them), V crevice (a few bugs crawl out now and then and wander near it; it cannot be closed), D closed door, S switch, B bomb site, X way out, C captain, 1 2 3 teammates, e enemy.
 ${mapText(s)}
 
 The captain says: "${words.replace(/"/g, "'")}"
