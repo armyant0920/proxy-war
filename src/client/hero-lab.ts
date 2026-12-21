@@ -12,6 +12,7 @@ import { HIVE_LEVEL, SQUAD_CONTENT } from '../content/squad';
 import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
 import { GameMusic } from '../audio/game-music';
+import { DeviceLog } from './client-log';
 import { unlockAudio } from '../audio/synth';
 import { isMusicOff, isMuted, setMusicOff, setMuted } from '../audio/store';
 import type { Effect, SkillDef } from '../content/types';
@@ -108,6 +109,9 @@ export class HeroLab {
   private endShown = false;
   private sounds = new GameSounds();
   private music = new GameMusic();
+  /** What this device went through (smoothness, sticks, fingers), carried by 匯出這一局. */
+  private dlog = new DeviceLog();
+  private stepsThisFrame = 0;
   /** The frame meter (key P): time spent per part, for telling where a stutter comes from. */
   /**
    * The frame meter (P). Per frame: game steps, 2D drawing, 3D drawing, and our other script
@@ -251,7 +255,7 @@ export class HeroLab {
   /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
   private async exportMatch(): Promise<void> {
     if (this.scene !== 'squad' || !this.state.mission) return;
-    const r = makeReplay(this.state, this.matchLog, { mission: { level: HIVE_LEVEL, humans: [0] }, talk: this.talkLog, pid: 0 });
+    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: HIVE_LEVEL, humans: [0] }, talk: this.talkLog, pid: 0 }), client: this.dlog.log };
     const secs = Math.floor(this.state.tick / TICK_RATE);
     const name = `proxy-war 小隊闖關 ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
     const msg = await saveFile(name, JSON.stringify(r));
@@ -410,6 +414,7 @@ export class HeroLab {
         this.tick(t);
         n++;
       }
+      this.stepsThisFrame = n;
       if (this.acc >= TICK_MS) this.acc = 0;
     }
     const simT = performance.now() - s0;
@@ -477,6 +482,10 @@ export class HeroLab {
     const other = Math.max(0, performance.now() - f0 - simT - drawT);
     pf.other += other;
     pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0, other };
+    this.dlog.frame(dt, simT, drawT - (pf.gl - gl0), pf.gl - gl0, other, this.stepsThisFrame);
+    const a = this.aimStick;
+    this.dlog.sticks(this.state.tick, !!this.stick, a ? Math.hypot(a.x - a.x0, a.y - a.y0) : null, () => ({ music: this.scene === 'squad' && !isMusicOff(), sound: !isMuted() }));
+    this.stepsThisFrame = 0;
   }
 
   private tick(now: number): void {
@@ -490,6 +499,7 @@ export class HeroLab {
     } else res = stepSandbox(this.state, cmds, this.settings);
     res.forEach((r, i) => {
       if (cmds[i]!.command.type !== 'useSkill') return;
+      this.dlog.shot(r.ok, r.ok ? undefined : r.reason);
       // Counts for tests (and for problem reports): skills the game took and refused.
       const d = this.root.dataset;
       if (r.ok) d.casts = String(Number(d.casts ?? 0) + 1);
@@ -608,6 +618,7 @@ export class HeroLab {
           else if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
         } else if (e.button === 0) { this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
         else if (e.button === 2) this.lobbing = e.pointerId; // the right button: a grenade, thrown on letting go
+        this.dlog.input('down', e, e.clientX - r.left < r.width * 0.5 ? 'field-left' : 'field-right', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
       }
       if (this.mode === 'follow') {
@@ -638,11 +649,13 @@ export class HeroLab {
       } else if (e.button === 2) this.moveOrAttack();
     });
     const up = (e: PointerEvent) => {
+      this.dlog.input(e.type === 'pointercancel' ? 'cancel' : 'up', e, 'field', this.stick?.id ?? null, this.aimStick?.id ?? null);
       if (this.stick?.id === e.pointerId) this.stick = null;
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
+    cv.addEventListener('lostpointercapture', (e) => this.dlog.input('lost', e, 'field', this.stick?.id ?? null, this.aimStick?.id ?? null));
     // Squad mission: the button for the job at hand (a mission spot the hero stands at).
     (this.root.querySelector('#hlAct') as HTMLElement).addEventListener('pointerdown', (e) => { e.preventDefault(); this.interact(); });
     // Phone skill buttons: press, drag to aim, let go to use; a tap uses it straight ahead.
@@ -660,6 +673,7 @@ export class HeroLab {
         this.touch ||= e.pointerType === 'touch';
         if (w) this.selectWeapon(Number(w.dataset.weapon));
         if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w ? 'button' : 'skill' };
+        this.dlog.input('down', e, w ? 'weapon' : 'skill', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
       }
       if (MANUAL(this.mode)) {
@@ -720,6 +734,7 @@ export class HeroLab {
     });
     const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
     window.addEventListener('pointerup', (e) => {
+      if (this.isOpen) this.dlog.input('up', e, 'page', this.stick?.id ?? null, this.aimStick?.id ?? null);
       if (this.lobbing === e.pointerId) { this.lobbing = null; this.lobAtMouse(); }
       if (this.aimStick?.id === e.pointerId) this.releaseAim();
       if (this.firing?.id === e.pointerId) {
@@ -737,6 +752,7 @@ export class HeroLab {
       this.armed = null;
     });
     window.addEventListener('pointercancel', (e) => {
+      if (this.isOpen) this.dlog.input('cancel', e, 'page', this.stick?.id ?? null, this.aimStick?.id ?? null);
       if (this.armed?.touch?.id === e.pointerId) this.armed = null;
       if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;

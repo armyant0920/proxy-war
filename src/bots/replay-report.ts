@@ -138,3 +138,22 @@ export function timeline(r: ReplayFile, opts: TimelineOptions = {}): string {
   if (s.over) say(s.tick, `結束：${s.winner === null ? '平手' : s.mission?.phase === 'won' ? '任務成功' : '任務失敗'}`);
   return out.join('\n');
 }
+
+/** The player's device during the match (exported from the page): smoothness, sticks, fingers. */
+export function deviceReport(c: import('../client/client-log').ClientLog): string {
+  const out: string[] = ['', '—— 玩家裝置 ——', `${c.device.ua}`, `畫面 ${c.device.view}（螢幕 ${c.device.screen}，像素比 ${c.device.dpr}）${c.device.cores ? `，${c.device.cores} 核` : ''}${c.device.memory ? `，記憶體約 ${c.device.memory} GB` : ''}`];
+  out.push('', '順暢度（每 5 秒）：秒  每秒張數  最慢一張  遊戲/畫面/3D/其他 ms  卡住(>50ms)  每張步數');
+  for (const f of c.fps) out.push(`  ${(f.t / 1000).toFixed(0).padStart(4)}s  ${String(f.fps).padStart(3)}  ${String(f.worst).padStart(5)}ms  ${f.sim}/${f.draw}/${f.gl}/${f.other}  ${f.stalls}  ${f.steps}`);
+  // Seconds the aim stick was pushed but nothing was fired, or shots were refused.
+  const dry = c.sticks.filter((s) => s.aim !== null && s.aim > 20 && s.shots === 0);
+  const refused = c.sticks.filter((s) => s.refused > 0);
+  out.push('', `瞄準搖桿推著卻沒有開槍的秒數：${dry.length}${dry.length ? `（${dry.slice(0, 12).map((s) => `${(s.t / 1000).toFixed(0)}s`).join(' ')}${dry.length > 12 ? ' …' : ''}）` : ''}`);
+  out.push(`開槍被拒絕的秒數：${refused.length}${refused.length ? `（${refused.slice(0, 8).map((s) => `${(s.t / 1000).toFixed(0)}s ${s.refused} 次 ${s.why ?? ''}`).join('、')}）` : ''}`);
+  const music = c.sticks.filter((s) => s.music).length;
+  out.push(`音樂開著的秒數：${music} / ${c.sticks.length}；音效開著的秒數：${c.sticks.filter((s) => s.sound).length}`);
+  const held = c.sticks.filter((s) => s.aim !== null);
+  out.push(`瞄準搖桿算是按著的秒數：${held.length} / ${c.sticks.length}`);
+  out.push('', '手指（最近的）：時間  事件  指標  位置  之後的移動/瞄準搖桿');
+  for (const i of c.input.slice(-60)) out.push(`  ${(i.t / 1000).toFixed(1).padStart(6)}s  ${i.ev.padEnd(6)}  ${String(i.id).padStart(3)} ${i.kind}  ${i.at.padEnd(11)}  ${i.move ?? '-'} / ${i.aim ?? '-'}`);
+  return out.join('\n');
+}
