@@ -85,6 +85,8 @@ export interface Unit {
   lastCombat: number;
   /** Where the one that last hurt it stood, and when (instincts turn to look). */
   hurtBy?: { x: number; y: number; tick: number };
+  /** Who last threw a blast it had to step out of, from where, and when (it shoots that one first). */
+  shelledBy?: { id: EntityId; x: number; y: number; tick: number };
   /** The nest (an obstacle id) it came out of (each nest keeps only so many out at once). */
   home?: EntityId;
   /** Timed effects from skills (sorted by skill name; one per skill). */

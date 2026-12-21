@@ -38,6 +38,14 @@ export class GameSounds {
       const tile = Math.floor(u.y) * w + Math.floor(u.x);
       if (obs.vision[tile] === 2) at(u.x, u.y, 'bug_death', 0.05);
     }
+    // Obstacles broken where you can see them (a hive, a gas canister, a crate).
+    const left = new Set(obs.props.map((p) => p.id));
+    for (const p of prev.props) {
+      if (left.has(p.id) || p.type === 'door') continue; // doors opening have their own sound
+      const cx = p.tx + p.w / 2, cy = p.ty + p.h / 2;
+      if (obs.vision[Math.floor(cy) * w + Math.floor(cx)] !== 2) continue;
+      at(cx, cy, p.type === 'hive' ? 'hive_break' : p.type === 'gas' ? 'gas_boom' : 'prop_break', 0.1);
+    }
     // Your hero hurt.
     const mine = (o: Observation): ObsUnit | undefined => o.hero?.unitId != null ? o.units.find((u) => u.id === o.hero!.unitId) : undefined;
     const h1 = mine(obs), h0 = mine(prev);

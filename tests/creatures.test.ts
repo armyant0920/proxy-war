@@ -305,3 +305,29 @@ describe('creatures', () => {
     expect(warned).toBe(true);
   });
 });
+
+describe('the hunter (v0.44.1)', () => {
+  it('never comes out behind the closed doors; with no hidden spot it can walk from, it waits', () => {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 3, []);
+    applyCommand(s, 0, { type: 'startMission' });
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    s.mission!.waves = null;
+    const heroes = [0, 1, 2, 3].map((p) => s.units.find((u) => u.id === s.players[p]!.hero!.unitId)!);
+    // Two by each hidden spot on this side of the doors: the only ones left are behind them.
+    const spots = [[22.5, 2.5], [21.5, 2.5], [22.5, 27.5], [21.5, 27.5]];
+    heroes.forEach((h, i) => { h.x = spots[i]![0]!; h.y = spots[i]![1]!; h.hp = 100000; h.order = { type: 'idle' }; });
+    for (let i = 0; i < 20 * 60; i++) {
+      for (const [i2, h] of heroes.entries()) { h.x = spots[i2]![0]!; h.y = spots[i2]![1]!; }
+      step(s);
+    }
+    const boss = s.units.find((u) => u.type === 'hunter');
+    expect(s.mission!.phase).toBe('door');
+    expect(boss).toBeUndefined();
+    // Step away from one: it comes out there, on this side.
+    for (const h of heroes) { h.x = 5.5; h.y = 20.5; }
+    for (let i = 0; i < 20 * 3 && !s.units.some((u) => u.type === 'hunter'); i++) step(s);
+    const b = s.units.find((u) => u.type === 'hunter')!;
+    expect(b).toBeTruthy();
+    expect(b.x).toBeLessThan(33);
+  });
+});
