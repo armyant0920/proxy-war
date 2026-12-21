@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPack, jsonIn } from '../scripts/pack-check';
+import { checkDelivery, checkPack, jsonIn, unwrap } from '../scripts/pack-check';
 import { HIVE_LEVEL } from '../src/content/squad';
 import { DEFAULT_SONGS } from '../src/audio/songs';
 import LINES from '../content/lines.json';
@@ -30,5 +30,16 @@ describe('checking what comes back from outsourced work (v0.47.3)', () => {
     expect(checkPack('music', DEFAULT_SONGS)).toEqual([]);
     expect(checkPack('music', { battle: DEFAULT_SONGS.combat }).join('|')).toContain('不認得的用途「battle」');
     expect(checkPack('grounds', { mud: { name: '泥地', base: '#5a4a3a', marks: [{ kind: 'puddle', color: '#333333', density: 1 }] } }).join('|')).toContain('grounds.mud.marks[0].kind');
+  });
+
+  it('every delivery is signed inside the JSON (who made it travels with it); music tracks must line up', () => {
+    const songs = { win: DEFAULT_SONGS.win };
+    expect(checkDelivery('music', songs)[0]).toContain('沒有署名');
+    expect(checkDelivery('music', { by: ' ', date: '2026-12-22', songs })[0]).toContain('署名 "by" 是空的');
+    expect(checkDelivery('music', { by: 'Claude Opus 5.5', date: '2026-12-22', songs })).toEqual([]);
+    expect(unwrap('music', { by: 'Claude Opus 5.5', date: '2026-12-22', songs })).toEqual({ by: 'Claude Opus 5.5', date: '2026-12-22', body: songs });
+    const short = structuredClone(DEFAULT_SONGS.win!);
+    short.tracks[0]!.notes = short.tracks[0]!.notes.split(' ').slice(2).join(' ');
+    expect(checkPack('music', { win: short }).join('|')).toMatch(/對不齊/);
   });
 });

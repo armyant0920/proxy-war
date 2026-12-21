@@ -1,13 +1,15 @@
 // Checks what came back from an outsourced work package (docs/briefs/) before it goes into the game:
 //   npm run pack:check -- <kind> <file>
 // kind: level | lines | grounds | music | sounds. The file may be the AI's whole reply: the first
-// JSON code block (or the first {...}) in it is taken. Problems are listed in plain words.
+// JSON code block (or the first {...}) in it is taken. Problems are listed in plain words. A
+// delivery must be signed: { "by": which AI, "date", "<grounds|songs|sounds|lines|level>": ... }
+// (--own skips that, for the game's own files).
 import { readFileSync } from 'node:fs';
 import { createMission, step, type Level } from '../src/sim/index';
 import { SQUAD_CONTENT, SQUAD_SOURCE } from '../src/content/squad';
 import { overlaySource } from '../src/content/lab';
 import { validateContent, compileContent } from '../src/content/compile';
-import { checkSong } from '../src/audio/music';
+import { checkSong, songSteps, tokens, type Song } from '../src/audio/music';
 import { MUSIC_SLOTS } from '../src/audio/songs';
 import { check as checkRecipe } from '../src/audio/recipe';
 import { SLOTS } from '../src/audio/sounds';
@@ -73,6 +75,29 @@ export function checkLevel(x: unknown): string[] {
   return out;
 }
 
+/** Where each kind's content sits in a signed delivery: { by, date, <key>: ... }. */
+export const PACK_KEY: Record<string, string> = { level: 'level', lines: 'lines', grounds: 'grounds', music: 'songs', sounds: 'sounds' };
+
+/** A delivery's signature and content. Unsigned content (our own files) comes back as is, with no `by`. */
+export function unwrap(kind: string, x: unknown): { by?: string; date?: string; body: unknown } {
+  const k = PACK_KEY[kind];
+  if (k && x && typeof x === 'object' && !Array.isArray(x) && k in x) {
+    const o = x as Record<string, unknown>;
+    return { by: typeof o.by === 'string' && o.by.trim() ? o.by.trim() : undefined, date: typeof o.date === 'string' ? o.date : undefined, body: o[k] };
+  }
+  return { body: x };
+}
+
+/** Problems with a delivery, signature included (every outsourced delivery must say who made it). */
+export function checkDelivery(kind: string, x: unknown): string[] {
+  const k = PACK_KEY[kind];
+  const d = unwrap(kind, x);
+  const sign = !k ? [] : !(x && typeof x === 'object' && k in (x as object))
+    ? [`沒有署名：最外層要有 "by"（哪個 AI、哪個版本）、"date" 和 "${k}"（內容）`]
+    : d.by ? [] : ['署名 "by" 是空的：要寫哪個 AI、哪個版本'];
+  return [...sign, ...checkPack(kind, d.body)];
+}
+
 export function checkPack(kind: string, x: unknown): string[] {
   switch (kind) {
     case 'level': return checkLevel(x);
@@ -90,6 +115,15 @@ export function checkPack(kind: string, x: unknown): string[] {
       for (const [id, song] of Object.entries(x as Record<string, unknown>)) {
         if (!MUSIC_SLOTS.some((m) => m.id === id)) out.push(`不認得的用途「${id}」（可以用：${MUSIC_SLOTS.map((m) => m.id).join('、')}）`);
         for (const e of checkSong(song)) out.push(`${id}：${e}`);
+        // Every track a whole number of times round the song: a track a step short drifts against the others.
+        const sg = song as Song;
+        if (!checkSong(song).length) {
+          const n = songSteps(sg);
+          for (const t of sg.tracks) {
+            const len = tokens(t.notes).length;
+            if (n % len) out.push(`${id}：音軌「${t.instrument}」有 ${len} 步，和最長的 ${n} 步對不齊（每小節要剛好 ${4 * (sg.steps ?? 4)} 步）`);
+          }
+        }
       }
       return out;
     }
@@ -107,14 +141,17 @@ export function checkPack(kind: string, x: unknown): string[] {
 }
 
 if (process.argv[1]?.endsWith('pack-check.ts')) {
-  const [kind, file] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const own = args.includes('--own');
+  const [kind, file] = args.filter((a) => a !== '--own');
   if (!kind || !file) {
-    console.error('usage: npm run pack:check -- <level|lines|grounds|music|sounds> <file>');
+    console.error('usage: npm run pack:check -- <level|lines|grounds|music|sounds> <file> [--own]   (--own: our own files, no signature needed)');
     process.exit(1);
   }
   let x: unknown;
   try { x = jsonIn(readFileSync(file, 'utf8')); } catch (e) { console.log(`✗ 讀不出 JSON：${(e as Error).message}`); process.exit(1); }
-  const errs = checkPack(kind, x);
+  const errs = own ? checkPack(kind, unwrap(kind, x).body) : checkDelivery(kind, x);
   if (errs.length) { console.log(`✗ ${errs.length} 個問題：`); for (const e of errs) console.log(`  - ${e}`); process.exit(1); }
-  console.log('✓ 格式沒問題，可以套進遊戲');
+  const by = unwrap(kind, x).by;
+  console.log(`✓ 格式沒問題，可以套進遊戲${by ? `（製作：${by}${unwrap(kind, x).date ? `｜${unwrap(kind, x).date}` : ''}）` : ''}`);
 }
