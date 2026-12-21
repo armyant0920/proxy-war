@@ -35,7 +35,11 @@
       "w": 2,
       "h": 2,
       "hp": 900,
-      "nest": true
+      "nest": true,
+      "creep": {
+        "ground": "flesh",
+        "radius": 3.5
+      }
     }
   },
   "units": {
@@ -277,6 +281,113 @@
               "time": 0.25
             }
           ]
+        }
+      ]
+    }
+  },
+  "grounds": {
+    "sand": {
+      "name": "沙地",
+      "base": "#cbbb91",
+      "patches": [
+        "#c0ae84",
+        "#d6c8a0"
+      ],
+      "marks": [
+        {
+          "kind": "speck",
+          "color": "#b0a078",
+          "density": 0.42,
+          "size": 0.12
+        },
+        {
+          "kind": "tuft",
+          "color": "#9a9a5e",
+          "density": 0.18,
+          "size": 0.12
+        },
+        {
+          "kind": "pebble",
+          "color": "#a39985",
+          "density": 0.05,
+          "size": 0.1
+        }
+      ]
+    },
+    "metal": {
+      "name": "金屬地板",
+      "base": "#737880",
+      "patches": [
+        "#6a6f77",
+        "#7e838a"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#50555c",
+        "light": "#8f959c"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#3d4248",
+          "density": 0.04,
+          "size": 0.45
+        },
+        {
+          "kind": "scratch",
+          "color": "#a3a9b0",
+          "density": 0.3,
+          "size": 0.15
+        }
+      ]
+    },
+    "grate": {
+      "name": "格柵地板",
+      "base": "#545a60",
+      "patches": [
+        "#4b5056"
+      ],
+      "pattern": {
+        "kind": "grate",
+        "size": 0.3,
+        "color": "#2e3236",
+        "light": "#6e747a"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#2a2d30",
+          "density": 0.1,
+          "size": 0.5
+        }
+      ]
+    },
+    "flesh": {
+      "name": "蟲巢肉質",
+      "base": "#5d3652",
+      "patches": [
+        "#6d3f60",
+        "#4d2b44"
+      ],
+      "pattern": {
+        "kind": "cells",
+        "size": 0.9,
+        "color": "#3b1f34",
+        "light": "#a0608a"
+      },
+      "marks": [
+        {
+          "kind": "vein",
+          "color": "#2e1529",
+          "density": 0.35,
+          "size": 0.2
+        },
+        {
+          "kind": "bubble",
+          "color": "#b86e9c",
+          "density": 0.3,
+          "size": 0.12
         }
       ]
     }

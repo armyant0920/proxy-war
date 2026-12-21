@@ -201,6 +201,16 @@
         "$ref": "#/definitions/prop"
       }
     },
+    "grounds": {
+      "type": "object",
+      "description": "地表外觀（選填，只影響畫面）：底色、斑塊、花紋、散落的痕跡；格式見 docs/content.md「地表」",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/ground"
+      }
+    },
     "heroRules": {
       "type": "object",
       "required": [
@@ -796,6 +806,27 @@
         "unbreakable": {
           "type": "boolean",
           "description": "打不壞（例如只有任務能打開的閘門）"
+        },
+        "creep": {
+          "type": "object",
+          "required": [
+            "ground",
+            "radius"
+          ],
+          "properties": {
+            "ground": {
+              "type": "string"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 12
+            }
+          },
+          "description": "站著時周圍地面變成這種地表（例如蟲巢的肉質）"
+        },
+        "nest": {
+          "type": "boolean"
         }
       }
     },
@@ -1344,6 +1375,101 @@
           }
         }
       ]
+    },
+    "ground": {
+      "type": "object",
+      "required": [
+        "name",
+        "base"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "patches": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        },
+        "pattern": {
+          "type": "object",
+          "required": [
+            "kind",
+            "color"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "plates",
+                "grate",
+                "cells",
+                "stripes"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "light": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 8
+            }
+          }
+        },
+        "marks": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "color",
+              "density"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "speck",
+                  "tuft",
+                  "pebble",
+                  "crack",
+                  "stain",
+                  "rivet",
+                  "bubble",
+                  "vein",
+                  "scratch"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "density": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0.03,
+                "maximum": 2
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

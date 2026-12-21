@@ -61,6 +61,18 @@ function parse(level: Level): Parsed {
   if (!bomb || !exit) throw new Error('a level needs a bomb site (B) and a way out (X)');
   // Seats 0-3 start at 1-4; the creatures' seat is listed at the bomb site (it has no base).
   const map: GameMap = { width, height, terrain, starts: [...starts, bomb], points: [] };
+  if (level.ground) {
+    const g = level.ground;
+    const names = [g.default, ...new Set(Object.values(g.key ?? {}))].filter((n, i, a) => a.indexOf(n) === i);
+    const tiles = new Uint8Array(width * height);
+    (g.layout ?? []).forEach((row, y) => {
+      for (let x = 0; x < width && y < height; x++) {
+        const id = g.key?.[row[x] ?? ''];
+        if (id) tiles[y * width + x] = names.indexOf(id);
+      }
+    });
+    map.ground = { names, tiles };
+  }
   return { map, starts, switches, bomb, exit, props, creatures, nests };
 }
 
@@ -68,6 +80,7 @@ function parse(level: Level): Parsed {
 export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
   const { map, starts, switches, bomb, exit, props, creatures, nests } = parse(level);
   if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
+  for (const g of map.ground?.names ?? []) if (!content.grounds?.[g]) throw new Error(`unknown ground ${g} (content grounds)`);
   // createGame puts an HQ and start units on each start; a mission has neither.
   const state = createGame({ seed, map, content: { ...content, startUnits: [] }, heroes: false, teams: [0, 0, 0, 0, 1] });
   state.content = content;

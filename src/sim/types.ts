@@ -20,6 +20,8 @@ export interface GameMap {
   points: Vec[];
   /** Set for maps loaded from a map file (src/maps); generated maps have none. */
   file?: { id: string; name: string; hash: string; source: unknown };
+  /** How the floor looks where (ground ids from content `grounds`, an index per tile); picture only. */
+  ground?: { names: string[]; tiles: Uint8Array };
 }
 
 export type Order =
@@ -354,6 +356,11 @@ export interface Level {
    * map are there from the start all the same.
    */
   waitForOrders?: boolean;
+  /**
+   * How the floor looks (content `grounds`; picture only): `default` everywhere, and in
+   * `layout` (same size as the level's) each character listed in `key` is that ground.
+   */
+  ground?: { default: string; key?: Record<string, string>; layout?: string[] };
   /** Seconds. */
   respawn: number;
   switchHold: number;

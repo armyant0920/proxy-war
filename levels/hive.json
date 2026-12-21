@@ -38,6 +38,45 @@
     "back": 25,
     "grow": 0.35
   },
+  "ground": {
+    "default": "sand",
+    "key": {
+      "m": "metal",
+      "g": "grate"
+    },
+    "layout": [
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg",
+      ".............mmmmmmmmmmmmmmmmmmmmmgggggggggggggg"
+    ]
+  },
   "layout": [
     "################################################",
     "#............#........n....g..H..#............n#",

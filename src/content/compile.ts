@@ -1,4 +1,4 @@
-import type { Content, ContentSource, SkillDef, TalentDef } from './types';
+import { GROUND_MARKS, GROUND_PATTERNS, type Content, type ContentSource, type SkillDef, type TalentDef } from './types';
 
 /** Simulation ticks per second (engine constant, not content). */
 export const TICK_RATE = 20;
@@ -192,6 +192,47 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.h`, pr.h, 1, 8);
     num(`${p}.hp`, pr.hp, 1);
     if (pr.unbreakable !== undefined && typeof pr.unbreakable !== 'boolean') err(`${p}.unbreakable`, 'must be true or false');
+  }
+  const grounds = (isObj(s.grounds) ? s.grounds : {}) as unknown as Record<string, Record<string, unknown>>;
+  if (s.grounds !== undefined && !isObj(s.grounds)) err('grounds', 'must be an object');
+  const hex = (path: string, v: unknown) => { if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) err(path, 'must be a colour like "#a0b1c2"'); };
+  for (const [k, gr] of Object.entries(grounds)) {
+    const p = `grounds.${k}`;
+    if (!isObj(gr)) { err(p, 'must be an object'); continue; }
+    str(`${p}.name`, gr.name);
+    hex(`${p}.base`, gr.base);
+    if (gr.patches !== undefined) {
+      if (!Array.isArray(gr.patches) || gr.patches.length > 4) err(`${p}.patches`, 'must be a list of up to 4 colours');
+      else gr.patches.forEach((c, i) => hex(`${p}.patches[${i}]`, c));
+    }
+    if (gr.pattern !== undefined) {
+      const pt = gr.pattern as Record<string, unknown>;
+      if (!isObj(pt)) err(`${p}.pattern`, 'must be an object');
+      else {
+        if (!(GROUND_PATTERNS as readonly string[]).includes(pt.kind as string)) err(`${p}.pattern.kind`, `must be one of ${GROUND_PATTERNS.join(', ')}`);
+        hex(`${p}.pattern.color`, pt.color);
+        if (pt.light !== undefined) hex(`${p}.pattern.light`, pt.light);
+        num(`${p}.pattern.size`, pt.size, 0.25, 8, true);
+      }
+    }
+    if (gr.marks !== undefined) {
+      if (!Array.isArray(gr.marks) || gr.marks.length > 8) err(`${p}.marks`, 'must be a list of up to 8 marks');
+      else gr.marks.forEach((mk, i) => {
+        const q = `${p}.marks[${i}]`;
+        if (!isObj(mk)) { err(q, 'must be an object'); return; }
+        if (!(GROUND_MARKS as readonly string[]).includes(mk.kind as string)) err(`${q}.kind`, `must be one of ${GROUND_MARKS.join(', ')}`);
+        hex(`${q}.color`, mk.color);
+        num(`${q}.density`, mk.density, 0, 3);
+        num(`${q}.size`, mk.size, 0.03, 2, true);
+      });
+    }
+  }
+  for (const [k, pr] of Object.entries(props)) {
+    if (!isObj(pr) || pr.creep === undefined) continue;
+    const c = pr.creep as Record<string, unknown>;
+    if (!isObj(c)) { err(`props.${k}.creep`, 'must be an object'); continue; }
+    if (typeof c.ground !== 'string' || !grounds[c.ground]) err(`props.${k}.creep.ground`, 'must be a ground in grounds');
+    num(`props.${k}.creep.radius`, c.radius, 0.5, 12);
   }
 
   /** An effect tree: known blocks, numbers or "$key" of the skill's p, known statuses. */
@@ -424,6 +465,7 @@ export function compileContent(src: ContentSource): Content {
     },
     statuses: JSON.parse(JSON.stringify(src.statuses ?? {})),
     props: JSON.parse(JSON.stringify(src.props ?? {})),
+    grounds: JSON.parse(JSON.stringify(src.grounds ?? {})),
     heroIds: Object.keys(src.heroes),
     hq: Object.keys(src.buildings).find((k) => src.buildings[k]!.main)!,
     hash: hashSource(src),

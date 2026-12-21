@@ -27,10 +27,30 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `skills.*.weapon` | 選填（v0.33）：`true` 表示是武器（跟隨視角按住開火、和其他武器切換）；模擬裡和一般技能一樣 |
 | `statuses` | 選填（v0.31）：狀態，例如暈眩、緩速；effects 技能用 `status` 積木給 |
 | `props` | 選填（v0.31）：障礙物，例如石堆、掩體；擋路也擋技能子彈，打得壞（v0.36 `unbreakable: true` 打不壞，例如任務的閘門；v0.43 `onBreak`：打破時在中間執行的效果積木，例如燃氣瓶的爆炸，範圍用 `who: "all"` 敵我都傷；v0.44 `nest: true`：小隊任務的蟲巢，波次從它出來，打掉就停） |
+| `grounds` | 選填（v0.45）：地表外觀，只影響畫面。見下方「地表」。障礙物的 `creep: { ground, radius }`：站著時周圍這麼多格變成那種地表（蟲巢的肉質），打掉就消失 |
 | 單位的 `creature` | 選填（v0.39）：小隊闖關的怪物行為（`kind`：`swarm`、`spitter`、`lurker`、`hunter`，與各自的參數），見 `docs/squad.md`「蟲群」（v0.40：`lurker` 的參數改為 `trigger`、`sense`） |
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
 | `heroes` | 英雄：技能（依欄位順序）、各等級的二選一天賦；key 必須是一個 `hero: true` 的單位 |
 | `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |
+
+### 地表（`grounds`，v0.45）
+
+遊戲用配方即時畫出地面，沒有圖檔。關卡用 `ground`（`docs/squad.md`「關卡檔」）決定哪裡是哪一種；沒有指定的地圖都是內建沙地。
+
+```json
+"metal": {
+  "name": "金屬地板",
+  "base": "#737880",
+  "patches": ["#6a6f77", "#7e838a"],
+  "pattern": { "kind": "plates", "size": 2, "color": "#50555c", "light": "#8f959c" },
+  "marks": [{ "kind": "scratch", "color": "#a3a9b0", "density": 0.3, "size": 0.15 }]
+}
+```
+
+- `base`：底色。`patches`：最多 4 種顏色的大塊柔和斑塊（磨損、髒污）。
+- `pattern`（選填，一種）：`plates` 金屬板（`size` 格一塊，有 `light` 時加亮邊與四角鉚釘）、`grate` 格柵、`cells` 有機細胞紋、`stripes` 斜條紋（警示區）。
+- `marks`（最多 8 種）：散落的痕跡，`density` 是每格幾個（0～3），`size` 是格數。種類：`speck` 小點、`tuft` 草叢、`pebble` 小石、`crack` 裂縫、`stain` 汙漬、`rivet` 鉚釘、`bubble` 氣泡、`vein` 血管紋、`scratch` 刮痕。
+- 顏色一律 `#rrggbb`；不要用接近隊伍色（藍、紅、黃、綠）的鮮豔顏色當大面積底色。
 
 逐欄說明與範圍在 `content/content.schema.json`。VS Code 開 `content/*.json` 時會依它提示欄位和說明。
 

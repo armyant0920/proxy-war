@@ -14,6 +14,8 @@ import {
 import { Camera, playerColor, SELECT_COLOR } from './view';
 import type { ArtSkin } from '../art/bake';
 import { SkillFx } from './skill-fx';
+import { paintFloor, SAND, withCreep } from './ground';
+import type { GroundDef } from '../content/types';
 
 // Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
 // game state, only observations. A unit's body is drawn exactly at its
@@ -349,8 +351,33 @@ export class Renderer {
   }
 
   // ---------- terrain ----------
+  /** The rocks (walls) and their shadows, on their own see-through layer: built once per map. */
+  private rockLayer: HTMLCanvasElement | null = null;
+  private rockRef: Uint8Array | null = null;
+  /** What the floor was last painted from (the grounds and the standing creep-makers). */
+  private floorKey = '';
+
+  /** The floor's grounds per tile, with a hive's creep while it stands (content `grounds`). */
+  private floorOf(obs: Observation): { defs: GroundDef[]; tiles: Uint8Array; key: string } {
+    const { width, height } = obs.map;
+    const grounds = obs.content.grounds ?? {};
+    const mg = obs.map.ground;
+    const names = mg ? mg.names : ['$sand'];
+    const base = mg ? mg.tiles : new Uint8Array(width * height);
+    const creeps: { x: number; y: number; ground: string; radius: number; seed: number }[] = [];
+    for (const p of obs.props) {
+      const c = obs.content.props?.[p.type]?.creep;
+      if (c && grounds[c.ground] && p.hp > 0) creeps.push({ x: p.tx + p.w / 2, y: p.ty + p.h / 2, ground: c.ground, radius: c.radius, seed: p.id * 131 + p.tx * 7 + p.ty });
+    }
+    const { tiles, names: all } = withCreep(base, names, width, height, creeps);
+    const defs = all.map((n) => grounds[n] ?? SAND);
+    return { defs, tiles, key: `${all.join(',')}|${creeps.map((c) => c.seed).join(',')}` };
+  }
+
   private ensureTerrain(obs: Observation): HTMLCanvasElement {
-    if (this.terrainCanvas && this.terrainRef === obs.map.terrain && !isLost(this.terrainCanvas)) return this.terrainCanvas;
+    const floor = this.floorOf(obs);
+    const sameMap = this.terrainRef === obs.map.terrain;
+    if (this.terrainCanvas && sameMap && this.floorKey === floor.key && !isLost(this.terrainCanvas)) return this.terrainCanvas;
     const S = 24;
     const { width, height, terrain } = obs.map;
     const c = document.createElement('canvas');
@@ -360,27 +387,30 @@ export class Renderer {
     const g = c.getContext('2d')!;
     let seed = width * 131 + height;
     for (let i = 0; i < terrain.length; i += 7) seed = (seed * 31 + terrain[i]! + i) | 0;
-    const r = rng(seed);
-    g.fillStyle = C.ground;
-    g.fillRect(0, 0, c.width, c.height);
-    // soft large patches, then specks and tufts for scale
-    g.globalAlpha = 0.35;
-    for (let i = 0; i < (width * height) / 40; i++) {
-      g.fillStyle = r() < 0.5 ? C.ground2 : C.ground3;
-      g.beginPath();
-      g.ellipse(r() * c.width, r() * c.height, (1.5 + r() * 4) * S, (1 + r() * 3) * S, r() * 3, 0, Math.PI * 2);
-      g.fill();
+    paintFloor(g, floor.defs, floor.tiles, width, height, S, seed);
+    if (!this.rockLayer || this.rockRef !== obs.map.terrain || isLost(this.rockLayer)) {
+      this.rockLayer = this.buildRocks(obs, S, seed);
+      this.rockRef = obs.map.terrain;
     }
-    g.globalAlpha = 1;
+    g.drawImage(this.rockLayer, 0, 0);
+    this.terrainCanvas = c;
+    this.terrainRef = obs.map.terrain;
+    this.floorKey = floor.key;
+    // Blast marks stay when only the floor changed (a hive broke); a new map starts clean.
+    if (!sameMap) this.decals = [];
+    return c;
+  }
+
+  /** Rocks: blur the rock tiles into a smooth field, threshold it, then shade (lit top rim, darker
+   *  south face, cast shadow), so there are no tile corners or bumps; loose stones round them. */
+  private buildRocks(obs: Observation, S: number, seed: number): HTMLCanvasElement {
+    const { width, height, terrain } = obs.map;
+    const c = document.createElement('canvas');
+    c.width = width * S;
+    c.height = height * S;
+    const g = c.getContext('2d')!;
+    const r = rng(seed ^ 0x5bd1e995);
     const rock = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && terrain[y * width + x] === 1;
-    for (let i = 0; i < width * height * 0.6; i++) {
-      const x = r() * width, y = r() * height;
-      if (rock(Math.floor(x), Math.floor(y))) continue;
-      g.fillStyle = r() < 0.7 ? C.speck : C.tuft;
-      g.fillRect(x * S, y * S, S * 0.12, S * 0.07);
-    }
-    // rocks: blur the rock tiles into a smooth field, threshold it, then shade
-    // (lit top rim, darker south face, cast shadow) — no tile corners or bumps
     const Q = 4, fw = width * Q, fh = height * Q;
     let field = new Float32Array(fw * fh);
     for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) field[y * fw + x] = rock(Math.floor(x / Q), Math.floor(y / Q)) ? 1 : 0;
@@ -403,7 +433,7 @@ export class Renderer {
       const i = y0 * fw + x0;
       return (field[i]! * (1 - ax) + field[i + 1]! * ax) * (1 - ay) + (field[i + fw]! * (1 - ax) + field[i + fw + 1]! * ax) * ay;
     };
-    const img = g.getImageData(0, 0, c.width, c.height);
+    const img = g.createImageData(c.width, c.height);
     const d = img.data;
     const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
     const body = hex(C.rock), top = hex(C.rockTop), dark = hex(C.rockDark);
@@ -416,22 +446,18 @@ export class Renderer {
         else if (at(px, py - rim) < TH || at(px - rim, py) < TH) col = top; // lit rim
         const n = ((px * 73856093) ^ (py * 19349663)) & 15;
         const j = (n - 7) * 1.2;
-        d[k] = col[0]! + j; d[k + 1] = col[1]! + j; d[k + 2] = col[2]! + j;
+        d[k] = col[0]! + j; d[k + 1] = col[1]! + j; d[k + 2] = col[2]! + j; d[k + 3] = 255;
       } else if (at(px - S * 0.3, py - S * 0.4) >= TH) {
-        d[k] = d[k]! * 0.78; d[k + 1] = d[k + 1]! * 0.76; d[k + 2] = d[k + 2]! * 0.72; // cast shadow
+        d[k + 3] = 60; // cast shadow (darkens whatever floor lies under it)
       }
     }
     g.putImageData(img, 0, 0);
-    // loose stones around the rocks
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (rock(x, y) || !(rock(x + 1, y) || rock(x - 1, y) || rock(x, y + 1) || rock(x, y - 1)) || r() > 0.25) continue;
       const sx = (x + 0.2 + r() * 0.6) * S, sy = (y + 0.2 + r() * 0.6) * S, rr = (0.1 + r() * 0.12) * S;
       g.fillStyle = C.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
       g.fillStyle = C.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
     }
-    this.terrainCanvas = c;
-    this.terrainRef = obs.map.terrain;
-    this.decals = [];
     return c;
   }
 

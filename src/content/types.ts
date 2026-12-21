@@ -224,6 +224,7 @@ export interface Content {
   statuses: Record<string, StatusDef>;
   /** Destructible obstacles a map can place. */
   props: Record<string, PropDef>;
+  grounds: Record<string, GroundDef>;
   /** Hero ids in pick order (the first is the default). */
   heroIds: HeroId[];
   /** The building type that is a side's HQ (main: true). */
@@ -255,6 +256,27 @@ export interface ContentSource {
   heroRules: HeroRules;
   statuses?: Record<string, StatusDef>;
   props?: Record<string, PropDef>;
+  /** How the floor looks in different places (squad missions; a map without any uses plain sand). Picture only. */
+  grounds?: Record<string, GroundDef>;
+}
+
+/** Marks scattered on a ground (count per tile = density). */
+export const GROUND_MARKS = ['speck', 'tuft', 'pebble', 'crack', 'stain', 'rivet', 'bubble', 'vein', 'scratch'] as const;
+/** A pattern laid over the whole ground. */
+export const GROUND_PATTERNS = ['plates', 'grate', 'cells', 'stripes'] as const;
+
+/**
+ * A floor's look, drawn by the game from this recipe (no picture files): a base colour, soft
+ * patches, an optional pattern, and scattered marks. Purely how it looks; it changes nothing in play.
+ */
+export interface GroundDef {
+  name: string;
+  /** "#rrggbb". */
+  base: string;
+  /** Soft blotches of these colours over the base. */
+  patches?: string[];
+  pattern?: { kind: (typeof GROUND_PATTERNS)[number]; color: string; light?: string; /** tiles */ size?: number };
+  marks?: { kind: (typeof GROUND_MARKS)[number]; color: string; /** per tile, 0..3 */ density: number; /** tiles */ size?: number }[];
 }
 
 /** A destructible obstacle (rock pile, cover): blocks movement and shots until destroyed. */
@@ -292,4 +314,6 @@ export interface PropDef {
   onBreak?: Effect[];
   /** A creature nest (squad missions): waves come out of it while it stands; breaking it stops them. */
   nest?: boolean;
+  /** The ground around it looks like this (a ground id) out to `radius` tiles while it stands (a hive's creep). */
+  creep?: { ground: string; radius: number };
 }
