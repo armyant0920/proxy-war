@@ -11,7 +11,7 @@ import { pointVisibleTo } from './fog';
 import { tileWalkable } from './map';
 import { secsToTicks } from './effects';
 import type { Effect } from '../content/types';
-import type { GameState, Mission, Order, PlayerId, Unit, Vec } from './types';
+import type { EntityId, GameState, Mission, Order, PlayerId, Unit, Vec } from './types';
 
 /** How hurt (share of hp) before falling back behind a teammate. */
 const HURT = 0.35;
@@ -28,6 +28,10 @@ const DODGE_AHEAD = 40;
 const DODGE_MARGIN = 0.8;
 /** Ticks after being hurt by something it cannot see that it turns to look for it. */
 const LOOK_FOR_ATTACKER = 40;
+/** Ticks it stays out after the last blast is over, so lobs in a row don't send it back and forth. */
+const DODGE_SETTLE = 12;
+/** Ticks it remembers who was lobbing at it (shoots that one first, looks for it if unseen). */
+const SHELLED_MEMORY = 120;
 
 /** 16 directions, unit vectors (built with sqrt only). */
 const DIRS: Vec[] = (() => {
@@ -84,7 +88,7 @@ export function updateInstincts(state: GameState): void {
 }
 
 /** A place about to be hit, or still burning: where, how far, from when to when (ticks). */
-interface Zone { x: number; y: number; r: number; from: number; until: number }
+interface Zone { x: number; y: number; r: number; from: number; until: number; by: EntityId; bx: number; by_y: number }
 
 /** The biggest area in a list of effects (a grenade's blast, an acid splash), and how long it lingers (ticks). */
 function blastOf(effects: Effect[]): { r: number; lingers: number } {
@@ -112,11 +116,15 @@ function dangers(state: GameState, squadOwner: PlayerId): Zone[] {
     const b = blastOf(p.effects);
     const r = p.kind === 'area' ? Math.max(p.shape?.radius ?? 0, b.r) : b.r || 1.5;
     if (r <= 0) continue;
-    out.push({ x: p.x, y: p.y, r, from: p.at, until: p.at + b.lingers + 1 });
+    // Who threw it: where it stands now if the squad sees it, else where it threw from.
+    const c = state.units.find((e) => e.id === p.casterId && e.hp > 0);
+    const cx = c && pointVisibleTo(state, c.x, c.y, squadOwner) ? c.x : p.fromX ?? c?.x ?? p.x;
+    const cy = c && pointVisibleTo(state, c.x, c.y, squadOwner) ? c.y : p.fromY ?? c?.y ?? p.y;
+    out.push({ x: p.x, y: p.y, r, from: p.at, until: p.at + b.lingers + 1, by: c ? p.casterId : -1, bx: cx, by_y: cy });
   }
   for (const s of state.strikes) {
     if (allied(state, s.owner, squadOwner) || !pointVisibleTo(state, s.x, s.y, squadOwner)) continue;
-    out.push({ x: s.x, y: s.y, r: s.radius, from: s.at, until: s.at + 1 });
+    out.push({ x: s.x, y: s.y, r: s.radius, from: s.at, until: s.at + 1, by: -1, bx: s.x, by_y: s.y });
   }
   return out;
 }
@@ -149,17 +157,33 @@ function dodge(state: GameState, u: Unit, zones: Zone[]): void {
     if (best) break;
   }
   if (!best) return;
-  const until = Math.max(...(threats.length ? threats : all).map((z) => z.until));
+  const until = Math.max(...(threats.length ? threats : all).map((z) => z.until)) + DODGE_SETTLE;
+  // Remember who is lobbing at it (the one whose blast is nearest to going off).
+  const thrower = (threats.length ? threats : all).filter((z) => z.by >= 0).sort((a, b) => a.from - b.from || a.by - b.by)[0];
+  if (thrower) u.shelledBy = { id: thrower.by, x: thrower.bx, y: thrower.by_y, tick: now };
   const resume: Order | null = u.order.type === 'dodge' ? u.order.resume : u.order;
   u.order = { type: 'dodge', x: best.x, y: best.y, until, resume };
   u.path = null;
   u.pathGoal = null;
 }
 
+/** The reach of its longest gun (not a thrown weapon). */
+function longestReach(state: GameState, skills: string[]): number {
+  let len = 0;
+  for (const id of skills) {
+    const s = state.content.skills[id];
+    if (s?.weapon && s.target !== 'point') len = Math.max(len, s.range ?? 0);
+  }
+  return len;
+}
+
 /** Hurt by something it cannot see (a spitter beyond its cone): turn toward where the hit came from. */
 function lookForAttacker(state: GameState, u: Unit, enemies: Unit[]): void {
-  const h = u.hurtBy;
-  if (!h || state.tick - h.tick > LOOK_FOR_ATTACKER) return;
+  const hb = u.hurtBy && state.tick - u.hurtBy.tick <= LOOK_FOR_ATTACKER ? u.hurtBy : undefined;
+  // Something lobbing at it from out of sight counts as much as something that hit it.
+  const sb = u.shelledBy && state.tick - u.shelledBy.tick <= LOOK_FOR_ATTACKER ? u.shelledBy : undefined;
+  const h = hb && (!sb || hb.tick >= sb.tick) ? hb : sb;
+  if (!h) return;
   // Already looking at something it can shoot: no need.
   if (u.targetId !== null && enemies.some((e) => e.id === u.targetId && pointVisibleTo(state, e.x, e.y, u.owner))) return;
   const n = norm(h.x - u.x, h.y - u.y);
@@ -222,6 +246,14 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
   const h = state.players[u.owner]?.hero;
   if (!h) return;
   let t = u.targetId !== null ? enemies.find((e) => e.id === u.targetId && !e.burrowed) : undefined;
+  // Whoever is lobbing at it comes first when it can be seen and reached (a rifle outranges the lobs).
+  const sb = u.shelledBy && state.tick - u.shelledBy.tick <= SHELLED_MEMORY ? u.shelledBy : undefined;
+  if (sb && t?.id !== sb.id) {
+    const thrower = enemies.find((e) => e.id === sb.id && !e.burrowed && pointVisibleTo(state, e.x, e.y, u.owner));
+    const reach = longestReach(state, h.id ? state.content.heroes[h.id]!.skills : []);
+    const close = t && d2(t, u) < 2.5 * 2.5; // something at its throat still comes first
+    if (thrower && d2(thrower, u) <= reach * reach && !close) t = thrower;
+  }
   if (!t) {
     // Nothing chosen yet: the nearest enemy it can see. A buried one (a mound) only a grenade reaches.
     const seenFoes = enemies.filter((e) => pointVisibleTo(state, e.x, e.y, u.owner));

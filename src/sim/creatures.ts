@@ -242,8 +242,40 @@ function hiddenNest(state: GameState, m: Mission, heroes: Unit[]): Vec | undefin
   const centre = heroes.length
     ? { x: heroes.reduce((a, h) => a + h.x, 0) / heroes.length, y: heroes.reduce((a, h) => a + h.y, 0) / heroes.length }
     : state.map.starts[m.squad[0]!]!;
-  const ok = m.nests.filter((n) => !pointVisibleTo(state, n.x, n.y, m.squad[0]!) && !heroes.some((h) => d2(h, n) < NEST_CLEAR * NEST_CLEAR));
+  const open = reachable(state, centre);
+  const ok = m.nests.filter((n) => open[Math.floor(n.y) * state.map.width + Math.floor(n.x)] === 1
+    && !pointVisibleTo(state, n.x, n.y, m.squad[0]!) && !heroes.some((h) => d2(h, n) < NEST_CLEAR * NEST_CLEAR));
   return nearest(ok, centre);
+}
+
+/**
+ * Tiles anything can walk to from a point (1), through what can be broken (crates, cover) but
+ * not through walls or what cannot (a closed door): a hidden spawn behind a closed door is out.
+ */
+function reachable(state: GameState, from: Vec): Uint8Array {
+  const { width: w, height: h } = state.map;
+  const blocked = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) blocked[i] = state.map.terrain[i] === 0 ? 0 : 1;
+  for (const p of state.props)
+    if (state.content.props[p.type]?.unbreakable)
+      for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) if (x >= 0 && y >= 0 && x < w && y < h) blocked[y * w + x] = 1;
+  const seen = new Uint8Array(w * h);
+  const sx = Math.floor(from.x), sy = Math.floor(from.y);
+  if (sx < 0 || sy < 0 || sx >= w || sy >= h) return seen;
+  const queue = [sy * w + sx];
+  seen[queue[0]!] = 1;
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q]!, x = i % w, y = (i - x) / w;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const j = ny * w + nx;
+      if (seen[j] || blocked[j]) continue;
+      seen[j] = 1;
+      queue.push(j);
+    }
+  }
+  return seen;
 }
 
 function spawn(state: GameState, m: Mission, type: string, at: Vec, i: number): Unit | null {
@@ -318,8 +350,10 @@ function hunter(state: GameState, m: Mission, heroes: Unit[]): void {
     return;
   }
   if (b.at === null || state.tick < b.at) return;
-  const nest = hiddenNest(state, m, heroes) ?? m.nests[0];
-  if (!nest) return;
+  // Only out of a hidden spot the squad can walk to (not behind a closed door, not in plain
+  // sight): with none right now, it tries again in a second.
+  const nest = hiddenNest(state, m, heroes);
+  if (!nest) { b.at = state.tick + TICK_RATE; return; }
   const u = spawn(state, m, b.type, nest, 0);
   if (!u) return;
   u.power = 1 + b.grow * b.falls;

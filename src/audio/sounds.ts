@@ -21,6 +21,11 @@ export const SLOTS: Slot[] = [
   { id: 'burrow_burst', name: '鑽地蟲撲出', when: '鑽地蟲從地下撲出來', group: '蟲群' },
   { id: 'bug_death', name: '蟲死亡', when: '一隻蟲被打死', group: '蟲群' },
   { id: 'hunter_roar', name: '獵殺者出現', when: '獵殺者出現或更強地回來', group: '蟲群' },
+  { id: 'spine', name: '刺針蟲射針', when: '刺針蟲瞄準（紅線）之後射出一根骨針，沿直線飛', group: '蟲群' },
+  { id: 'rend', name: '獵殺者撕裂', when: '獵殺者預兆之後往前撕抓一大片', group: '蟲群' },
+  { id: 'hive_break', name: '蟲巢被打掉', when: '一個蟲巢（肉塊）被打爛，之後不再出蟲', group: '蟲群' },
+  { id: 'gas_boom', name: '燃氣瓶爆炸', when: '燃氣瓶被打破爆炸，敵我都會傷到，可能連環引爆', group: '任務' },
+  { id: 'prop_break', name: '障礙物打破', when: '木箱、掩體這類障礙物被打破', group: '任務' },
   { id: 'hero_hit', name: '自己受傷', when: '自己的英雄被打到', group: '小隊' },
   { id: 'hero_down', name: '隊員倒下', when: '小隊有人倒下', group: '小隊' },
   { id: 'door_open', name: '閘門打開', when: '兩個開關撐滿，閘門打開', group: '任務' },
@@ -43,6 +48,28 @@ export const DEFAULT_SOUNDS: Record<string, Recipe> = {
   ] },
   frag: { volume: 0.35, vary: 0.1, layers: [
     { wave: 'noise', duration: 0.3, attack: 0.08, gain: 0.6, filter: { type: 'bandpass', freq: 500, freqEnd: 1600, q: 1.5 } },
+  ] },
+  spine: { volume: 0.4, vary: 0.1, layers: [
+    { wave: 'noise', duration: 0.12, gain: 0.8, filter: { type: 'highpass', freq: 2200, freqEnd: 5000 } },
+    { wave: 'sawtooth', duration: 0.1, freq: 900, freqEnd: 260, gain: 0.25, filter: { type: 'lowpass', freq: 2600 } },
+  ] },
+  rend: { volume: 0.6, vary: 0.08, layers: [
+    { wave: 'noise', duration: 0.32, attack: 0.03, gain: 0.9, filter: { type: 'bandpass', freq: 2600, freqEnd: 500, q: 1.1 } },
+    { wave: 'sawtooth', duration: 0.3, freq: 140, freqEnd: 70, gain: 0.45, filter: { type: 'lowpass', freq: 700 } },
+  ] },
+  hive_break: { volume: 0.7, vary: 0.05, layers: [
+    { wave: 'noise', duration: 0.8, gain: 0.9, filter: { type: 'lowpass', freq: 900, freqEnd: 90 } },
+    { wave: 'sine', duration: 0.7, freq: 110, freqEnd: 35, gain: 0.8 },
+    { wave: 'sine', start: 0.15, duration: 0.05, freq: 300, freqEnd: 700, gain: 0.3, repeat: { times: 5, every: 0.09 } },
+  ] },
+  gas_boom: { volume: 0.85, vary: 0.06, layers: [
+    { wave: 'noise', duration: 1.1, gain: 1, filter: { type: 'lowpass', freq: 2200, freqEnd: 140 } },
+    { wave: 'sine', duration: 0.8, freq: 65, freqEnd: 25, gain: 1 },
+    { wave: 'noise', start: 0.05, duration: 0.5, attack: 0.1, gain: 0.4, filter: { type: 'bandpass', freq: 700, q: 0.7 } },
+  ] },
+  prop_break: { volume: 0.4, vary: 0.15, layers: [
+    { wave: 'noise', duration: 0.18, gain: 0.8, filter: { type: 'bandpass', freq: 1300, freqEnd: 500, q: 1.4 } },
+    { wave: 'square', duration: 0.05, freq: 210, freqEnd: 120, gain: 0.25, filter: { type: 'lowpass', freq: 1200 } },
   ] },
   frag_boom: { volume: 0.8, vary: 0.06, layers: [
     { wave: 'noise', duration: 0.9, gain: 1, filter: { type: 'lowpass', freq: 1400, freqEnd: 120 } },
