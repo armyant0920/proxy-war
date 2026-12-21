@@ -245,6 +245,7 @@ export class HeroLab {
       toast: (msg) => this.toast(msg),
     }, matchMedia('(pointer: coarse)').matches);
     this.root.querySelector('.hl-stage')!.appendChild(this.talk.el);
+    this.root.querySelector('.hl-stage')!.appendChild(this.talk.editorEl);
     this.root.addEventListener('click', (e) => this.onClick(e));
     this.bindInput();
   }
@@ -405,7 +406,7 @@ export class HeroLab {
     this.updateSteer();
     const s0 = performance.now();
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
-    const waiting = this.scene === 'squad' && this.helpOpen;
+    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing);
     if (!this.paused && !waiting) {
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
@@ -560,6 +561,7 @@ export class HeroLab {
       this.held.add(k);
       if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
       // Orders: hold V to speak, Enter to type.
+      if (this.scene === 'squad' && this.talk.padKey(k)) { e.preventDefault(); return; }
       if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
       if (this.scene === 'squad' && k === 'enter') { e.preventDefault(); this.held.clear(); this.talk.focus(); return; }
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
@@ -606,6 +608,7 @@ export class HeroLab {
     this.root.addEventListener('pointerdown', () => unlockAudio(), true);
     window.addEventListener('keydown', () => { if (this.isOpen) unlockAudio(); });
     cv.addEventListener('pointerdown', (e) => {
+      if (this.scene === 'squad') this.talk.dismiss();
       const r = cv.getBoundingClientRect();
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
       else if (this.mode === 'moba') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: false };
@@ -1233,7 +1236,7 @@ export class HeroLab {
       : '';
     const hunt = m.phase !== 'won' && m.phase !== 'lost' && m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
     const wait = !m.begun && m.phase !== 'won' && m.phase !== 'lost'
-      ? `<br><span class="wait">${this.touch ? '隊員等你下令（按住右上的 🎙 說話或打字），第一個命令下去才開始計時' : '隊員等你下令：按住 <b>V</b> 說話，或按 <b>Enter</b> 打字。第一個命令下去，任務才開始計時'}</span>`
+      ? `<br><span class="wait">${this.touch ? '隊員等你下令（點右上的「📣 下令」），第一個命令下去才開始計時' : '隊員等你下令：點「📣 下令」、按住 <b>V</b> 說話，或按 <b>Enter</b> 打字。第一個命令下去，任務才開始計時'}</span>`
       : '';
     const spot = (id: number) => {
       const o = m.objectives.find((x) => x.id === id);
@@ -1665,7 +1668,7 @@ export class HeroLab {
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
       <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
-      <p><b>下令</b>：${this.touch ? '按住 🎙 說話，或在輸入框打字' : '按住 <b>V</b> 說話（放開送出），或按 <b>Enter</b> 打字'}。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
+      <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（打開時也可以按方向鍵）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
       <ul><li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
       <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
