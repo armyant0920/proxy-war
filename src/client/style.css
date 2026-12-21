@@ -533,3 +533,14 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-perfoff[hidden] { display: none; }
 #herolab .hl-perfoff button { font-size: 12px; padding: 2px 8px; }
 #herolab .hl-perfoff button.on { background: #6a2a22; color: #ffd8d0; }
+
+/* Phones (landscape or narrow): the top bar would cover a big part of the field (and wraps to
+   several rows without full screen), so it folds into one small 「選單」 button over the field. */
+#herolab .hl-menu { display: none; }
+@media (pointer: coarse) and (max-height: 600px), (pointer: coarse) and (max-width: 600px), (max-height: 460px) {
+  #herolab .hl-top { display: none; }
+  #herolab.menu-open .hl-top { display: flex; position: absolute; top: 0; left: 0; right: 0; z-index: 8; background: rgba(20,24,16,0.97); padding: 46px 8px 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.5); }
+  /* Between the mission panel (top left, kept narrow here) and the talk bar (top right). */
+  #herolab .hl-mission { max-width: min(340px, 42%); font-size: 12.5px; padding: 6px 10px; line-height: 1.4; }
+  #herolab .hl-menu { display: block; position: absolute; z-index: 9; top: 6px; right: min(316px, calc(50% - 10px)); min-height: 34px; padding: 4px 12px; font-size: 14px; border-radius: 17px; background: rgba(20,24,16,0.85); border: 1px solid #4b5640; color: #e9e4d0; }
+}

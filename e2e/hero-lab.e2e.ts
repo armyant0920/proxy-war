@@ -1,7 +1,7 @@
 // 測試中 → 英雄測試區: open it from the menu, use every skill with mouse and keys, switch the
 // control style, level up and take a talent, send enemies, and on a phone use a skill button.
 import { afterAll, describe, expect, it } from 'vitest';
-import { closeBrowser, JARGON, openGame, toastOnTop } from './helpers';
+import { closeBrowser, JARGON, openGame, toastOnTop, topBar } from './helpers';
 import type { Page } from 'playwright';
 
 afterAll(closeBrowser);
@@ -63,7 +63,7 @@ describe('英雄測試區', () => {
     expect(await cooldown(page, 2)).toBeGreaterThan(5);
 
     // Click-to-move style: Q W E R.
-    await page.click('#herolab [data-hl="mode:moba"]');
+    await topBar(page, '[data-hl="mode:moba"]');
     expect(await shown(page, '#herolab .hl-top')).toContain('點地移動');
     // Its message shows over the test area, not under it (#60).
     expect(await toastOnTop(page, '點地移動：')).toBe(true);
@@ -73,7 +73,7 @@ describe('英雄測試區', () => {
     await cooling(page, 3);
 
     // Level up: a talent choice appears and goes away once picked.
-    await page.click('#herolab [data-hl=level]');
+    await topBar(page, '[data-hl=level]');
     await page.waitForSelector('#hlTalent:not([hidden])');
     const tal = await shown(page, '#hlTalent');
     expect(tal).toContain('選一個天賦');
@@ -82,15 +82,15 @@ describe('英雄測試區', () => {
     await page.waitForSelector('#hlTalent', { state: 'hidden' });
 
     // Enemies, the top-down camera, reset; nothing breaks.
-    await page.click('#herolab [data-hl=wave]');
-    await page.click('#herolab [data-hl="waves:12"]');
-    await page.click('#herolab [data-hl="el:90"]');
+    await topBar(page, '[data-hl=wave]');
+    await topBar(page, '[data-hl="waves:12"]');
+    await topBar(page, '[data-hl="el:90"]');
     await page.waitForTimeout(1500);
-    await page.click('#herolab [data-hl=reset]');
+    await topBar(page, '[data-hl=reset]');
     await page.waitForTimeout(300);
     const all = await shown(page, '#herolab');
     expect(JARGON.exec(all)).toBeNull();
-    await page.click('#herolab [data-hl=close]');
+    await topBar(page, '[data-hl=close]');
     await page.waitForSelector('#herolab', { state: 'hidden' });
     expect(errors).toEqual([]);
   }, 120_000);
@@ -133,7 +133,7 @@ describe('英雄測試區', () => {
     await page.click('#mmPanel [data-action=mmHeroLab]');
     await page.waitForSelector('#herolab:not([hidden])');
     await page.click('#hlHelp [data-hl=help]');
-    await page.click('#herolab [data-hl="mode:follow"]');
+    await topBar(page, '[data-hl="mode:follow"]');
     const help = await shown(page, '#hlHelp');
     expect(help).toContain('只看得到前方');
     expect(JARGON.exec(help)).toBeNull();
@@ -158,7 +158,7 @@ describe('英雄測試區', () => {
     await phone.click('#mmPanel [data-action=mmHeroLab]');
     await phone.waitForSelector('#herolab:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
-    await phone.tap('#herolab [data-hl="mode:follow"]');
+    await topBar(phone, '[data-hl="mode:follow"]');
     await phone.tap('#hlHelp [data-hl=help]');
     // Both thumbs at once: the left one on the stick, the right one holding fire and sliding to turn.
     const cdp = await phone.context().newCDPSession(phone);
@@ -202,7 +202,7 @@ describe('英雄測試區', () => {
     await phone.click('#mmPanel [data-action=mmHeroLab]');
     await phone.waitForSelector('#herolab:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
-    await phone.tap('#herolab [data-hl="mode:twin"]');
+    await topBar(phone, '[data-hl="mode:twin"]');
     const help = await shown(phone, '#hlHelp');
     expect(help).toContain('瞄準搖桿');
     expect(JARGON.exec(help)).toBeNull();
@@ -240,7 +240,7 @@ describe('英雄測試區', () => {
     await page.click('#mmPanel [data-action=mmHeroLab]');
     await page.waitForSelector('#herolab:not([hidden])');
     await page.click('#hlHelp [data-hl=help]');
-    await page.click('#herolab [data-hl="mode:twin"]');
+    await topBar(page, '[data-hl="mode:twin"]');
     await page.click('#hlHelp [data-hl=help]');
     await page.keyboard.press('2'); // the shotgun: its countdown is long enough to see
     await page.mouse.move(300, 600);
@@ -275,7 +275,7 @@ describe('英雄測試區', () => {
     await phone.click('#mmPanel [data-action=mmHeroLab]');
     await phone.waitForSelector('#herolab:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
-    await phone.tap('#herolab [data-hl="mode:twin"]');
+    await topBar(phone, '[data-hl="mode:twin"]');
     await phone.tap('#hlHelp [data-hl=help]');
     const cdp = await phone.context().newCDPSession(phone);
     const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
@@ -315,7 +315,7 @@ describe('英雄測試區', () => {
     await phone.click('#mmPanel [data-action=mmHeroLab]');
     await phone.waitForSelector('#herolab:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
-    await phone.tap('#herolab [data-hl="mode:follow"]');
+    await topBar(phone, '[data-hl="mode:follow"]');
     await phone.tap('#hlHelp [data-hl=help]');
     const cdp = await phone.context().newCDPSession(phone);
     const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
@@ -427,7 +427,7 @@ describe('英雄測試區', () => {
     // The typed order was a real one: the mission's clock runs.
     expect(await roster()).not.toContain('等你下令');
     // 匯出這一局: a file with every command and what the captain said, to look into together.
-    await page.click('#herolab [data-hl=export]');
+    await topBar(page, '[data-hl=export]');
     await page.waitForFunction(() => ((window as unknown as { __saved: unknown[] }).__saved ?? []).length > 0);
     const file = await page.evaluate(() => (window as unknown as { __saved: { filename: string; data: string }[] }).__saved.at(-1)!);
     expect(file.filename).toMatch(/^proxy-war 小隊闖關 \d+ \d+m\d\ds\.json$/);

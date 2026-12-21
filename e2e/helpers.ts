@@ -128,3 +128,14 @@ export async function toastOnTop(page: Page, text: string): Promise<boolean> {
     return !!hit && box.contains(hit);
   }, text);
 }
+
+/** Press a button on the hero lab's top bar; on a phone that bar is folded into 「☰ 選單」, opened first. */
+export async function topBar(page: Page, sel: string): Promise<void> {
+  const target = `#herolab .hl-top ${sel}`;
+  if (!(await page.isVisible(target)) && (await page.isVisible('#herolab .hl-menu'))) {
+    if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await page.tap('#herolab .hl-menu');
+    else await page.click('#herolab .hl-menu');
+  }
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await page.tap(target);
+  else await page.click(target);
+}

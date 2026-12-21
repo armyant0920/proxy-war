@@ -187,6 +187,7 @@ export class HeroLab {
       </div>
       <div class="hl-stage">
         <canvas id="hlCanvas"></canvas>
+        <button class="hl-menu" data-hl="menu" aria-expanded="false" title="操作、視角、聲音、匯出、說明、返回">☰ 選單</button>
         <div class="hl-hud" id="hlHud"></div>
         <div class="hl-talent" id="hlTalent" hidden></div>
         <div class="hl-mission" id="hlMission" hidden></div>
@@ -1702,6 +1703,16 @@ export class HeroLab {
     const b = (e.target as HTMLElement).closest('[data-hl]') as HTMLElement | null;
     if (!b) return;
     const [k, v] = (b.dataset.hl ?? '').split(':');
+    // Phones: the bar is folded into 「選單」; picking anything in it folds it back.
+    if (k === 'menu') {
+      const open = this.root.classList.toggle('menu-open');
+      b.setAttribute('aria-expanded', String(open));
+      return;
+    }
+    if (this.root.classList.contains('menu-open') && b.closest('.hl-top')) {
+      this.root.classList.remove('menu-open');
+      this.root.querySelector('.hl-menu')?.setAttribute('aria-expanded', 'false');
+    }
     switch (k) {
       case 'close': this.close(); return;
       case 'restart': this.newField(); this.renderTop(); return;
