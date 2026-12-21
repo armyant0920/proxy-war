@@ -31,7 +31,9 @@
 
 開發這邊做出新的格式或發現適合外包的資源時，會在回報裡提出並更新這張表。
 
-**成品回來時**：把 AI 的整段回覆存成檔案（或直接貼給開發的 Claude），用 `npm run pack:check -- <level|lines|grounds|music|sounds> 檔案` 檢查，會用白話列出哪裡不對；通過了就能套進遊戲。
+**署名**：每份工作包都要求製作者署名。資料類（地表、音樂、音效、台詞、關卡）署名寫在 JSON 裡面（最外層 `by`、`date`，內容放在 `grounds`／`songs`／`sounds`／`lines`／`level`），成品被單獨複製出去也帶著，檢查器沒看到署名會退件；文字類（設定稿、建議）第一行寫「製作：AI 名稱與版本｜日期」。整合時把署名記進 `integration.md`。
+
+**成品回來時**：把 AI 的整段回覆存成檔案（或直接貼給開發的 Claude），用 `npm run pack:check -- <level|lines|grounds|music|sounds> 檔案` 檢查（遊戲自己的檔案加 `--own`，不需要署名），會用白話列出哪裡不對；通過了就能套進遊戲。
 
 ## 派工方式
 
