@@ -131,3 +131,25 @@ describe('squad orders (M7 stage 6)', () => {
     expect(s.mission!.begun).toBe(true);
   });
 });
+
+describe('upgrades under orders (v0.56.1)', () => {
+  it('teammates following, holding or working still take their upgrades when the squad levels up; the captain is left to choose', async () => {
+    const { s, bots, run } = game();
+    const { squadXp } = await import('../src/sim/growth');
+    bots[0]!.order = { kind: 'follow' };
+    bots[1]!.order = { kind: 'hold', x: hero(s, 2).x, y: hero(s, 2).y };
+    bots[2]!.order = { kind: 'work', objectiveId: s.mission!.objectives[0]!.id };
+    squadXp(s, s.mission!.growth!.levels[2]!); // two levels at once
+    run(40);
+    const levels = s.mission!.growth!.level - 1;
+    expect(levels).toBeGreaterThanOrEqual(2);
+    for (const p of [1, 2, 3]) {
+      expect(s.players[p]!.hero!.talents).toHaveLength(levels);
+      expect(s.players[p]!.hero!.offers).toBeUndefined();
+    }
+    expect(s.players[0]!.hero!.talents).toHaveLength(0);
+    expect(s.players[0]!.hero!.offers).toHaveLength(3);
+    // As given straight to orderCommands (what the game page calls for each teammate).
+    expect(orderCommands(observe(s, 0), 0, { kind: 'follow' }, [0]).some((c) => c.type === 'chooseTalent')).toBe(false);
+  });
+});
