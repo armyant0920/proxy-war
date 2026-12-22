@@ -51,6 +51,19 @@ function around(o: { x: number; y: number }, i: number, r: number): { x: number;
   return { x: o.x + side[0]! * r, y: o.y + side[1]! * r };
 }
 
+/**
+ * A squad level reached (or supplies taken): a teammate takes an upgrade on its own, whatever
+ * it was told (the one it has fewest of; ties: the first offered). People choose their own.
+ */
+export function upgradeCommand(obs: Observation, seat: number, humans: number[]): Command | null {
+  const offers = obs.hero?.talentChoice;
+  if (!offers?.length || humans.includes(seat)) return null;
+  const had = (t: string) => obs.hero!.talents.filter((x) => x === t).length;
+  let best = 0;
+  offers.forEach((t, i) => { if (had(t) < had(offers[best]!)) best = i; });
+  return { type: 'chooseTalent', option: best };
+}
+
 type Job = { work?: ObsObjective; guard?: { x: number; y: number }; go?: { x: number; y: number }; follow?: boolean };
 
 export function squadPlan(obs: Observation, humans: number[] = []): Map<number, Job> {
@@ -129,14 +142,8 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
 
 /** The commands seat `seat` should give its hero now (nothing if it is already on the job). */
 export function squadCommands(obs: Observation, seat: number, humans: number[] = []): Command[] {
-  // A squad level reached: take an upgrade (the one it has fewest of; ties: the first offered).
-  const offers = obs.hero?.talentChoice;
-  if (offers?.length && !humans.includes(seat)) {
-    const had = (t: string) => obs.hero!.talents.filter((x) => x === t).length;
-    let best = 0;
-    offers.forEach((t, i) => { if (had(t) < had(offers[best]!)) best = i; });
-    return [{ type: 'chooseTalent', option: best }];
-  }
+  const up = upgradeCommand(obs, seat, humans);
+  if (up) return [up];
   const job = squadPlan(obs, humans).get(seat);
   const me = heroes(obs).get(seat);
   if (!job || !me) return [];
