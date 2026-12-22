@@ -54,6 +54,7 @@
 - `npm run package:host` — 免安裝主機程式（`dist-host/`）；「Host executables」工作流程可在 Windows、macOS、Linux 打包並試跑，只能手動啟動
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
+- `npm run quality [-- --strict]` — 程式碼品質報告（行數、依賴方向、循環引用、`any`、註解），和 `docs/quality-baseline.json` 比較；規範在 `docs/quality-patrol.md`「程式碼品質」
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）
 - `npm run build:mcp` — 打包 MCP 橋接（`dist-mcp/proxy-war-mcp.mjs`，內含遊戲頁面）；給 AI 的工具描述與戰況文字用英文
 - `npm run package:mcpb` — Claude 桌面版擴充套件（`dist-mcpb/proxy-war.mcpb`）；`node scripts/smoke-mcp.mjs` 用 Claude 桌面版的方式跑橋接並檢查能自己開局
