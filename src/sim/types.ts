@@ -373,6 +373,8 @@ export interface Mission {
  */
 export interface Level {
   name: string;
+  /** One or two plain sentences for the level list: what is special here. */
+  brief?: string;
   /** The squad's hero (all four the same for now). */
   hero: string;
   /** Creatures placed on the map: layout character → unit type (e.g. "m": a swarm creature). */

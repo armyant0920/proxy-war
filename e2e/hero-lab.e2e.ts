@@ -424,6 +424,24 @@ describe('英雄測試區', () => {
     expect(errors).toEqual([]);
   }, 120_000);
 
+  it('squad levels: the list in the briefing, each with what is special about it; the pick is played, remembered and exported', async () => {
+    const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { delay: 50 } });
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmSquad]');
+    await page.waitForSelector('#herolab.squad:not([hidden])');
+    expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(4);
+    await page.click('#hlHelp [data-hl="pick:depot"]');
+    await page.waitForFunction(() => document.querySelector('#hlHelp .hl-levels .on')?.textContent?.includes('燃料倉庫'));
+    expect(await page.locator('#hlHelp .hl-brief').innerText()).toContain('爆囊蟲');
+    expect(JARGON.exec(await page.locator('#hlHelp').innerText())).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('proxy-war:squad-level'))).toBe('depot');
+    await page.click('#hlHelp [data-hl=help]');
+    await topBar(page, '[data-hl=export]');
+    await page.waitForFunction(() => ((window as unknown as { __saved: unknown[] }).__saved ?? []).length > 0);
+    const file = await page.evaluate(() => (window as unknown as { __saved: { data: string }[] }).__saved.at(-1)!);
+    expect((JSON.parse(file.data) as { mission: { level: { name: string } } }).mission.level.name).toContain('燃料倉庫');
+  }, 60_000);
+
   it('squad mission inside Claude where there is no voice: no mic button, and V says where voice works', async () => {
     const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { delay: 50 } });
     await page.click('[data-action=mmMore]');

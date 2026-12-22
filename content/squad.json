@@ -175,7 +175,7 @@
     },
     "brute": {
       "name": "重鎚獸",
-      "hp": 2600,
+      "hp": 6000,
       "damage": 25,
       "range": 1.2,
       "cooldown": 1.4,
@@ -197,7 +197,7 @@
     },
     "mortar": {
       "name": "腐炮蟲",
-      "hp": 1800,
+      "hp": 3000,
       "damage": 10,
       "range": 1,
       "cooldown": 1.5,

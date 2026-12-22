@@ -1,5 +1,8 @@
 import squadOverlay from '../../content/squad.json';
 import hive from '../../levels/hive.json';
+import depot from '../../levels/depot.json';
+import webs from '../../levels/webs.json';
+import maul from '../../levels/maul.json';
 import type { Level } from '../sim/types';
 import { compileContent } from './compile';
 import { LAB_SOURCE, overlaySource } from './lab';
@@ -11,3 +14,11 @@ export const SQUAD_CONTENT: Content = compileContent(SQUAD_SOURCE);
 
 /** The first level (levels/hive.json). */
 export const HIVE_LEVEL = hive as unknown as Level;
+
+/** The squad levels, in order (levels/*.json). */
+export const SQUAD_LEVELS: { id: string; level: Level }[] = [
+  { id: 'hive', level: HIVE_LEVEL },
+  { id: 'depot', level: depot as unknown as Level },
+  { id: 'webs', level: webs as unknown as Level },
+  { id: 'maul', level: maul as unknown as Level },
+];

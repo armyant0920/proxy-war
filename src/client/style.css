@@ -454,6 +454,10 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-help[hidden] { display: none; }
 #herolab .hl-help h3 { margin: 10px 0 4px; }
 #herolab .hl-help ul { padding-left: 20px; margin: 6px 0; }
+#herolab .hl-levels { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+#herolab .hl-levels button { font-size: 13px; padding: 4px 8px; }
+#herolab .hl-levels button.on { background: #6f8a3a; color: #fff; border-color: #a6c46a; }
+#herolab .hl-brief { background: rgba(111,138,58,0.18); border-left: 3px solid #a6c46a; padding: 4px 8px; margin: 6px 0; }
 @media (max-width: 760px), (pointer: coarse) {
   /* Phone: every button stays on screen — the bar wraps onto more rows instead of scrolling sideways. */
   #herolab .hl-top { gap: 4px 6px; font-size: 13px; flex-wrap: wrap; white-space: normal; overflow-x: visible; padding: 4px 6px; min-height: 0; }
