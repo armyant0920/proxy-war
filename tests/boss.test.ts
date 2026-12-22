@@ -62,12 +62,13 @@ describe('the titan: a hard front, a soft back', () => {
     const s = createMission(ARENA, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
     const t = titan(s);
     const count = () => s.units.filter((u) => u.owner === CREATURE_SEAT && u.type !== 'titan').length;
-    t.hp = 9000 * 0.6;
+    const full = SQUAD_CONTENT.units.titan!.hp;
+    t.hp = full * 0.6;
     run(s, 1);
     expect(count()).toBe(6);
     run(s, 1);
     expect(count()).toBeLessThanOrEqual(6);
-    t.hp = 9000 * 0.3;
+    t.hp = full * 0.3;
     run(s, 1);
     expect(s.units.filter((u) => u.type === 'spitter').length).toBe(3);
   });

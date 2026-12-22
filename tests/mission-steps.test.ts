@@ -225,3 +225,25 @@ describe('supplies from hives (v0.55.1)', () => {
     expect(goers.length).toBe(1);
   });
 });
+
+describe('samples that take work (v0.56)', () => {
+  it('with seconds, a sample is worked like the bomb (an interact, slowed by hits), not taken by walking over', () => {
+    const lvl: Level = { ...LEVEL, steps: [{ do: 'collect', seconds: 2 }, { do: 'extract' }] };
+    const s = createMission(lvl, SQUAD_CONTENT);
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    const [a, b] = obj(s, 'sample');
+    const h = hero(s, 1);
+    put(h, a!);
+    run(s, 3);
+    expect(a!.done).toBe(false);
+    expect(observe(s, 1).mission!.objectives.find((o) => o.id === a!.id)!.timed).toBe(true);
+    applyCommand(s, 1, { type: 'interact', objectiveId: a!.id });
+    run(s, 42);
+    expect(a!.done).toBe(true);
+    expect(h.order.type).not.toBe('interact'); // freed when it is taken
+    put(h, b!);
+    applyCommand(s, 1, { type: 'interact', objectiveId: b!.id });
+    run(s, 42);
+    expect(s.mission!.phase).toBe('extract');
+  });
+});
