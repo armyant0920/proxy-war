@@ -98,63 +98,7 @@ const opponentName = (o: Opponent): string => (o === 'lead' ? '電腦（帶分�
 
 type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'guard' } | { kind: 'build'; type: BuildingType } | { kind: 'skill'; slot: number };
 
-document.getElementById('app')!.innerHTML = `
-  <div id="topbar"></div>
-  <div id="view">
-    <canvas id="game"></canvas>
-    <div id="debugbanner"></div>
-    <div id="sidebanner"></div>
-    <div id="toasts"></div>
-    <div id="replaybar"></div>
-    <div id="arttest" hidden></div>
-    <div id="dock"><div id="llmpanel" hidden></div><div id="notes"></div></div>
-  </div>
-  <div id="bottom">
-    <canvas id="minimap" width="220" height="151"></canvas>
-    <div id="info"></div>
-    <div id="commands"></div>
-    <div id="morecue" hidden>▼ 往下捲還有按鈕</div>
-  </div>
-  <div id="mainmenu" hidden></div>
-  <div id="overlay"><div class="card"></div></div>`;
-
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const canvas = $<HTMLCanvasElement>('game');
-const minimap = $<HTMLCanvasElement>('minimap');
-const topbar = $('topbar');
-topbar.innerHTML = '<span id="stats"></span><span id="sides"></span><span class="grow"></span><span id="controls"></span>';
-const sidesEl = $('sides');
-const statsEl = $('stats');
-const controlsEl = $('controls');
-const info = $('info');
-const commands = $('commands');
-const moreCue = $('morecue');
-moreCue.addEventListener('click', () => commands.scrollBy({ top: commands.clientHeight * 0.7, behavior: 'smooth' }));
-commands.addEventListener('scroll', () => {
-  const more = commands.scrollHeight - commands.scrollTop - commands.clientHeight > 4;
-  commands.classList.toggle('more', more);
-  moreCue.hidden = !more;
-});
-const toasts = $('toasts');
-const overlay = $('overlay');
-const overlayCard = overlay.querySelector('.card') as HTMLElement;
-const debugBanner = $('debugbanner');
-const sideBanner = $('sidebanner');
-const replayBar = $('replaybar');
-const notesEl = $('notes');
-const llmPanel = $('llmpanel');
-const mainMenu = $('mainmenu');
-mainMenu.innerHTML = mainMenuHtml(BUILD);
-const mmPanel = $('mmPanel');
-replayBar.innerHTML = `
-  <span class="tag">重播中</span>
-  <button data-action="pause" id="rbPlay"></button>
-  ${[1, 2, 4, 8].map((v) => `<button data-action="speed" data-v="${v}">${v}×</button>`).join('')}
-  <input id="rbSlider" type="range" min="0" value="0" step="20">
-  <span id="rbTime"></span>
-  <button data-action="takeOver" title="從目前這一刻開始自己操作，電腦接手另一方">接手繼續玩</button>
-  <button data-action="exitPlayback">離開重播</button>`;
-const rbSlider = $<HTMLInputElement>('rbSlider');
+import { $, canvas, minimap, topbar, sidesEl, statsEl, controlsEl, info, commands, moreCue, toasts, overlay, overlayCard, debugBanner, sideBanner, replayBar, notesEl, llmPanel, mainMenu, mmPanel, rbSlider } from './dom';
 
 class App {
   state!: GameState;
