@@ -5,7 +5,7 @@
 import { build, mergeStatic, pose, THREE, type ModelDef } from '../art/rig';
 
 /** How much bigger than its body the look is drawn (the big ones stand out; the body stays the same). */
-export const CREATURE_SIZE: Record<string, number> = { hunter: 1.7, brute: 2, mortar: 2 };
+export const CREATURE_SIZE: Record<string, number> = { hunter: 1.7, brute: 2, mortar: 2, titan: 2.8 };
 
 /** Still frames per clip. */
 const FRAMES: Record<string, number> = { idle: 4, walk: 6, attack: 5 };

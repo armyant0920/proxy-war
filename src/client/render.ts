@@ -1144,7 +1144,7 @@ export class Renderer {
       ctx.restore();
       return;
     }
-    const big = kind === 'hunter' ? 1.7 : kind === 'brute' || kind === 'turret' ? 2 : 1;
+    const big = kind === 'hunter' ? 1.7 : kind === 'brute' || kind === 'turret' ? (u.type === 'titan' ? 2.8 : 2) : 1;
     const R = rad * big;
     ctx.translate(s.x, s.y);
     ctx.fillStyle = 'rgba(30,15,10,0.3)';

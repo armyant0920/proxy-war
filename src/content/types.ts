@@ -315,6 +315,13 @@ export interface CreatureDef {
   gap?: number;
   /** Squad XP when it falls (squad missions with growth; v0.55). */
   xp?: number;
+  /**
+   * A hard front (v0.55.2): damage from in front is multiplied by `front`, from behind by `back`;
+   * it turns toward its target only slowly (`turn`: about the seconds to turn round), not while stunned.
+   */
+  armor?: { front: number; back: number; turn: number };
+  /** As its hp falls below each share (in order), it calls `summon.count` of `summon.type` round it. */
+  phases?: { below: number; summon?: { type: string; count: number } }[];
 }
 
 export interface PropDef {

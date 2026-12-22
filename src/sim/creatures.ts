@@ -1,6 +1,7 @@
 // Creatures in squad missions (M7 stage 4): each kind's behaviour (content `creature`), the waves
 // that come from the nests, and the hunter that keeps coming back. Run by the game itself (no
 // agent), the same way every time; everything in id order.
+import { inFront } from './boss';
 import { createUnit, getUnit } from './entities';
 import { unitDef } from './defs';
 import { castEffects, clearShot, resolveEffects, runEffects, secsToTicks } from './effects';
@@ -457,7 +458,8 @@ function brute(state: GameState, u: Unit, heroes: Unit[]): void {
   if (state.tick < u.busyUntil) return;
   const close = c.close;
   if (close && d2(h, u) <= close.within * close.within && ability(state, u, close.skill, h)) return;
-  if (c.ability && ability(state, u, c.ability, h)) return;
+  // An armoured one only swings at what is in front of it (it has to turn round first).
+  if (c.ability && (!c.armor || inFront(u, h)) && ability(state, u, c.ability, h)) return;
   charge(state, u, h);
   u.targetId = h.id;
 }

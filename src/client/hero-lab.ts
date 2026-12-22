@@ -1292,6 +1292,20 @@ export class HeroLab {
     const z = this.cam.zoom;
     const pulse = 0.5 + 0.5 * Math.sin(now / 260);
     this.ground((g) => {
+      // A hard-fronted creature: a pale wedge where its armour faces, a glowing spot on its back.
+      for (const u of this.obs.units) {
+        const a = this.obs.content.units[u.type]?.creature?.armor;
+        if (!a || u.hp <= 0) continue;
+        const c = this.cam.toScreen(u.x, u.y);
+        const ang = Math.atan2(u.fy, u.fx);
+        const r = 2.2 * z;
+        g.fillStyle = 'rgba(230,225,200,0.18)';
+        g.strokeStyle = 'rgba(230,225,200,0.6)';
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y, r, ang - Math.PI / 3, ang + Math.PI / 3); g.closePath(); g.fill(); g.stroke();
+        g.fillStyle = `rgba(255,106,58,${0.45 + 0.35 * pulse})`;
+        g.beginPath(); g.arc(c.x - u.fx * 1.4 * z, c.y - u.fy * 1.4 * z, 0.35 * z, 0, Math.PI * 2); g.fill();
+      }
       // Supplies on the ground: a green crate that pulses (walk over it to take it).
       for (const k of m.pickups ?? []) {
         const c = this.cam.toScreen(k.x, k.y);

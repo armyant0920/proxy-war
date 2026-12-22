@@ -16,6 +16,7 @@ import { updateInstincts } from './instincts';
 import { creatureFell, updateCreatures } from './creatures';
 import { creatureXp, propXp } from './growth';
 import { dropFrom } from './pickups';
+import { updateBosses } from './boss';
 
 export interface GameOptions {
   seed: number;
@@ -108,6 +109,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateUnits(state);
   updateStructures(state);
   separateUnits(state);
+  updateBosses(state);
   updateCapture(state);
   updateMission(state);
   cleanup(state);
