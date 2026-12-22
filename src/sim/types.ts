@@ -416,7 +416,7 @@ export interface LevelStep {
   target?: string;
   /** switches: the door group (layout character) they open. */
   opens?: string;
-  /** hold: seconds to hold the zone; its radius in tiles (default 3). */
+  /** hold: seconds to hold the zone; its radius in tiles (default 3). collect: seconds to take each sample (0: walk over it). */
   seconds?: number;
   radius?: number;
   text?: string;

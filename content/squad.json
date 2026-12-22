@@ -231,7 +231,7 @@
     },
     "titan": {
       "name": "甲殼巨獸",
-      "hp": 9000,
+      "hp": 20000,
       "damage": 30,
       "range": 1.4,
       "cooldown": 1.6,

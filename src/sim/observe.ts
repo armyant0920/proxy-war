@@ -199,6 +199,8 @@ export interface ObsObjective {
   x: number;
   y: number;
   radius: number;
+  /** sample: taken by working it for a while (absent: by walking over it). */
+  timed?: boolean;
   /** cargo: the hero carrying it (absent: on the ground). */
   carrier?: EntityId;
   /** 0..1 of the work done. */
@@ -361,6 +363,7 @@ function observeMission(state: GameState): ObsMission {
     objectives: m.objectives.map((o) => ({
       id: o.id, kind: o.kind, step: o.step, x: o.x, y: o.y, radius: o.radius,
       ...(o.carrier ? { carrier: o.carrier } : {}),
+      ...(o.kind === 'sample' && o.hold > 0 ? { timed: true } : {}),
       progress: o.hold > 0 ? Math.min(1, o.progress / o.hold) : o.done ? 1 : 0,
       by: o.by, done: o.done, active: objectiveActive(m, o),
       ...(o.by && state.tick < o.slowUntil ? { slowed: true } : {}),

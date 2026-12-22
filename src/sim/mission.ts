@@ -190,7 +190,7 @@ function stepObjectives(state: GameState, level: Level, steps: LevelStep[], pars
     else if (st.do === 'bomb') add(i, 'bomb', spots[0]!, st.radius ?? level.reach.bomb, sec(level.bombHold));
     else if (st.do === 'extract') add(i, 'extract', spots[0]!, st.radius ?? level.reach.extract, 0);
     else if (st.do === 'hold') add(i, 'hold', spots[0]!, st.radius ?? 3, sec(st.seconds ?? 30));
-    else if (st.do === 'collect') for (const p of spots) add(i, 'sample', p, st.radius ?? level.reach.switch, 0);
+    else if (st.do === 'collect') for (const p of spots) add(i, 'sample', p, st.radius ?? level.reach.switch, sec(st.seconds ?? 0));
     else if (st.do === 'carry') {
       for (const p of spots) add(i, 'cargo', p, level.reach.bomb, 0, { carrier: 0 });
       add(i, 'drop', parsed.marks[st.to ?? 'Y']![0]!, st.radius ?? level.reach.extract, 0);
@@ -269,7 +269,7 @@ function heroUnits(state: GameState): Unit[] {
 /** Who works the switches and the bomb: a hero with an interact order at the spot, its hp then. */
 function assignWorkers(state: GameState, m: Mission, heroes: Unit[]): void {
   for (const o of m.objectives) {
-    if (!objectiveActive(m, o) || (o.kind !== 'switch' && o.kind !== 'bomb')) { o.by = 0; continue; }
+    if (!objectiveActive(m, o) || !(o.kind === 'switch' || o.kind === 'bomb' || (o.kind === 'sample' && o.hold > 0))) { o.by = 0; continue; }
     let worker = o.by ? heroes.find((u) => u.id === o.by) : undefined;
     if (worker && !(worker.order.type === 'interact' && worker.order.objectiveId === o.id && near(worker, o))) worker = undefined;
     // Hit while working: it keeps at it, at half speed for a moment (v0.48; it used to stop).
@@ -343,8 +343,14 @@ const STEP: Partial<Record<MissionPhase, StepRun>> = {
     z.done = true;
     return true;
   },
-  collect(_state, _m, mine, heroes) {
-    for (const o of mine) if (!o.done && heroes.some((u) => near(u, o))) o.done = true;
+  collect(state, _m, mine, heroes) {
+    for (const o of mine) {
+      if (o.done) continue;
+      // Picked up by walking over it, or (with `seconds`) worked like the bomb: slowed by hits.
+      if (o.hold === 0) { if (heroes.some((u) => near(u, o))) o.done = true; continue; }
+      if (o.by && (state.tick >= o.slowUntil || state.tick % 2 === 0)) o.progress++;
+      if (o.progress >= o.hold) { o.done = true; o.by = 0; const w = heroes.find((u) => u.order.type === 'interact' && u.order.objectiveId === o.id); if (w) w.order = { type: 'idle' }; }
+    }
     return mine.every((o) => o.done);
   },
   carry: carryStep,

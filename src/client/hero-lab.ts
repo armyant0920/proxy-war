@@ -1218,7 +1218,7 @@ export class HeroLab {
     if (!h || !m) return undefined;
     const held = m.objectives.find((o) => o.kind === 'cargo' && o.carrier === h.id);
     if (held) return held;
-    return m.objectives.find((o) => o.active && HAND_JOB.has(o.kind) && !o.carrier && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
+    return m.objectives.find((o) => o.active && HAND_JOB.has(o.kind) && !o.carrier && (o.kind !== 'sample' || o.timed) && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
   }
 
   private working(): boolean {
@@ -1279,7 +1279,7 @@ export class HeroLab {
     const show = !!job && (!this.working() || !!job.carrier);
     act.hidden = !show;
     if (show) {
-      const t = job!.kind === 'bomb' ? '裝炸彈' : job!.kind === 'cargo' ? (job!.carrier ? '放下' : '搬起來') : '按住開關';
+      const t = job!.kind === 'bomb' ? '裝炸彈' : job!.kind === 'cargo' ? (job!.carrier ? '放下' : '搬起來') : job!.kind === 'sample' ? '採集' : '按住開關';
       if (act.textContent !== t) act.textContent = t;
     }
   }
@@ -1727,6 +1727,8 @@ export class HeroLab {
       <ul>${hasSwitches ? '<li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>' : '<li>這一關<b>沒有閘門</b>，直接去裝炸彈</li>'}
       <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      <li><b>其他任務</b>：有些關卡（例如示範關）要做的事不一樣：守住一個區域、搬東西（搬的人不能開火）、打倒指定的大怪、採集樣本。左上的「任務」一直會寫現在要做什麼</li>
+      <li><b>升級</b>：全隊共用經驗，打倒蟲、打掉蟲巢、完成任務都算；升級時畫面上方出現三個強化，點一個（只在這一關有效）。打掉蟲巢會留下綠色補給箱，走過去多一個強化、補血</li>
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
       <li>${ctl}</li>
       <li>不管命令是什麼，隊員都會自己還擊、看你沒在看的方向、掩護正在做任務的人；叫他們「自由行動」就會自己去做任務</li></ul>
@@ -1860,7 +1862,7 @@ export class HeroLab {
 const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標' };
 
 /** Spots the hero works with the action button (samples are picked up by walking over them). */
-const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo']);
+const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo', 'sample']);
 
 /** The mission panel's line for the newer kinds of step (v0.55). */
 const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: number) => string) => string>> = {
@@ -1873,9 +1875,10 @@ const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: nu
     return `把貨物搬到標記的地方（搬的人不能開火，走比較慢，隊友要掩護）<br><span class="dim">送到：${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・有人正在搬' : ''}</span>`;
   },
   hunt: () => '打倒標記的目標',
-  collect: (m) => {
+  collect: (m, bar) => {
     const q = m.objectives.filter((o) => o.kind === 'sample' && o.step === m.step.at);
-    return `走過去撿起所有樣本 <span class="dim">${q.filter((o) => o.done).length} / ${q.length}</span>`;
+    const w = q.find((o) => o.by && !o.done);
+    return `${q.some((o) => o.timed) ? '收集所有樣本（站在旁邊按「採集」，被打會變慢）' : '走過去撿起所有樣本'}${w ? ` ${bar(w.progress)}` : ''} <span class="dim">${q.filter((o) => o.done).length} / ${q.length}</span>`;
   },
 };
 

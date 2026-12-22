@@ -6,6 +6,7 @@ import maul from '../../levels/maul.json';
 import corridors from '../../levels/corridors.json';
 import corners from '../../levels/corners.json';
 import gasfield from '../../levels/gasfield.json';
+import outpost from '../../levels/outpost.json';
 import type { Level } from '../sim/types';
 import { compileContent } from './compile';
 import { LAB_SOURCE, overlaySource } from './lab';
@@ -28,4 +29,6 @@ export const SQUAD_LEVELS: { id: string; level: Level }[] = [
   { id: 'corridors', level: corridors as unknown as Level },
   { id: 'corners', level: corners as unknown as Level },
   { id: 'gasfield', level: gasfield as unknown as Level },
+  // 8: the open demo level (v0.56): steps, growth, supplies and the titan.
+  { id: 'outpost', level: outpost as unknown as Level },
 ];
