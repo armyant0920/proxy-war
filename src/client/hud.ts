@@ -64,7 +64,7 @@ export class Hud {
     }
     this.patch(controlsEl, 'controls', controls);
     if (this.app.lost && sideBanner.innerHTML) sideBanner.innerHTML = '';
-    const sides = this.app.lost ? '<span class="dim">這一局已經停止</span>' : this.sidesHtml() || (this.app.remote ? this.app.onlineLabel() : this.app.spectate ? '<span class="dim">觀戰中</span>' : '');
+    const sides = this.app.lost ? '<span class="dim">這一局已經停止</span>' : this.sidesHtml() || (this.app.remote ? this.app.onlineRooms.onlineLabel() : this.app.spectate ? '<span class="dim">觀戰中</span>' : '');
     if (sides !== this.sidesShown) {
       this.sidesShown = sides;
       sidesEl.innerHTML = sides;
