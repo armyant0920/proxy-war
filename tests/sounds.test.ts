@@ -17,6 +17,7 @@ describe('sound recipes', () => {
   it('the sliders scale time and pitch', () => {
     const r = DEFAULT_SOUNDS.frag_boom!;
     expect(length(scaled(r, { time: 2 }))).toBeCloseTo(length(r) * 2);
-    expect(scaled(r, { pitch: 2 }).layers[1]!.freq).toBeCloseTo(r.layers[1]!.freq! * 2);
+    const i = r.layers.findIndex((l) => l.freq !== undefined);
+    expect(scaled(r, { pitch: 2 }).layers[i]!.freq).toBeCloseTo(r.layers[i]!.freq! * 2);
   });
 });
