@@ -145,7 +145,7 @@ export function deviceReport(c: import('../client/client-log').ClientLog): strin
   out.push('', '順暢度（每 5 秒）：秒  每秒張數  最慢一張  遊戲/畫面/3D/其他 ms  卡住(>50ms)  每張步數');
   for (const f of c.fps) out.push(`  ${(f.t / 1000).toFixed(0).padStart(4)}s  ${String(f.fps).padStart(3)}  ${String(f.worst).padStart(5)}ms  ${f.sim}/${f.draw}/${f.gl}/${f.other}  ${f.stalls}  ${f.steps}`);
   // Seconds the aim stick was pushed but nothing was fired, or shots were refused.
-  const dry = c.sticks.filter((s) => s.aim !== null && s.aim > 20 && s.shots === 0);
+  const dry = c.sticks.filter((s) => s.aim !== null && s.aim > 20 && s.shots === 0 && !s.holds);
   const refused = c.sticks.filter((s) => s.refused > 0);
   out.push('', `瞄準搖桿推著卻沒有開槍的秒數：${dry.length}${dry.length ? `（${dry.slice(0, 12).map((s) => `${(s.t / 1000).toFixed(0)}s`).join(' ')}${dry.length > 12 ? ' …' : ''}）` : ''}`);
   out.push(`開槍被拒絕的秒數：${refused.length}${refused.length ? `（${refused.slice(0, 8).map((s) => `${(s.t / 1000).toFixed(0)}s ${s.refused} 次 ${s.why ?? ''}`).join('、')}）` : ''}`);

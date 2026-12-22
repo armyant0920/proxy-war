@@ -62,6 +62,9 @@ describe('the device report (v0.47.1)', () => {
         { t: 1000, tick: 20, move: true, aim: 60, shots: 8, refused: 0 },
         { t: 2000, tick: 40, move: true, aim: 60, shots: 0, refused: 0 },
         { t: 3000, tick: 60, move: true, aim: 60, shots: 3, refused: 3, why: 'STUNNED' },
+        // Aiming a grenade (it goes when let go) or working a switch: no shots meant, not counted.
+        { t: 4000, tick: 80, move: true, aim: 60, shots: 0, refused: 0, holds: 'throw' },
+        { t: 5000, tick: 100, move: false, aim: 60, shots: 0, refused: 0, holds: 'work' },
       ],
       input: [{ t: 900, ev: 'down', id: 7, kind: 'touch', at: 'field-right', move: 6, aim: 7 }],
     });
