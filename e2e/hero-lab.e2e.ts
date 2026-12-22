@@ -429,7 +429,7 @@ describe('英雄測試區', () => {
     await page.click('[data-action=mmMore]');
     await page.click('#mmPanel [data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
-    expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(4);
+    expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(7);
     await page.click('#hlHelp [data-hl="pick:depot"]');
     await page.waitForFunction(() => document.querySelector('#hlHelp .hl-levels .on')?.textContent?.includes('燃料倉庫'));
     expect(await page.locator('#hlHelp .hl-brief').innerText()).toContain('爆囊蟲');

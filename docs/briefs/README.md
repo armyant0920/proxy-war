@@ -21,7 +21,7 @@
 | 待辦 | 數量 | 怎麼發 | 狀態 |
 | --- | --- | --- | --- |
 | 之後關卡的新怪物設定稿（`creatures-next.md`） | 10 種 | 同題多發（2～4 家），Claude 綜合 | ✔ 收到 3 份，已綜合成 10 種（`integration.md`） |
-| 關卡草圖（`levels.md`：第 5～7 關） | 3 張 | 同題多發後挑；`npm run pack:check -- level` | ✅ 可以發（第 2～4 關 v0.52 已由 Claude 先做） |
+| 關卡草圖（`levels.md`：第 5～7 關） | 3 張 | 同題多發後挑；`npm run pack:check -- level` | ✔ 收到 Grok 的 3 張，修好後放進遊戲（`integration.md`「第五批」） |
 | 隊員台詞（`lines.md`：9 種情況 × 3 人，含個性） | 1 套 | 同題多發後挑；`npm run pack:check -- lines` | ✔ 收到 2 份（Grok、Gemini），用 Gemini 的改了 7 句（`integration.md`「第三批」） |
 | 音效精修包（`sounds.md`：遊戲現有的 22 個音效整批重做） | 22 個 | 單發或多發挑；`npm run pack:check -- sounds`，也能在音效編輯器直接貼上試聽 | ✔ 收到 2 份（Grok、Gemini），先用 Gemini 的（`integration.md`「第四批」） |
 | 蟲的模型精修（角色編輯器「小隊的蟲」→「複製給其他 AI」） | 9 種（突擊蟲、吐酸蟲、鑽地蟲、刺針蟲、獵殺者、爆囊蟲、縛網蟲、重鎚獸、腐炮蟲） | 單發，編輯器檢查格式與預算 | ✅ 可以發（v0.53 起蟲是 3D 模型，現在是 Claude 先做的第一版） |

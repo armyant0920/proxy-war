@@ -3,6 +3,9 @@ import hive from '../../levels/hive.json';
 import depot from '../../levels/depot.json';
 import webs from '../../levels/webs.json';
 import maul from '../../levels/maul.json';
+import corridors from '../../levels/corridors.json';
+import corners from '../../levels/corners.json';
+import gasfield from '../../levels/gasfield.json';
 import type { Level } from '../sim/types';
 import { compileContent } from './compile';
 import { LAB_SOURCE, overlaySource } from './lab';
@@ -21,4 +24,8 @@ export const SQUAD_LEVELS: { id: string; level: Level }[] = [
   { id: 'depot', level: depot as unknown as Level },
   { id: 'webs', level: webs as unknown as Level },
   { id: 'maul', level: maul as unknown as Level },
+  // 5-7: outsourced (Grok 4.5, docs/briefs/integration.md「第五批」), fixed to be playable.
+  { id: 'corridors', level: corridors as unknown as Level },
+  { id: 'corners', level: corners as unknown as Level },
+  { id: 'gasfield', level: gasfield as unknown as Level },
 ];
