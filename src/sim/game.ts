@@ -17,6 +17,7 @@ import { creatureFell, updateCreatures } from './creatures';
 import { creatureXp, propXp } from './growth';
 import { dropFrom } from './pickups';
 import { updateBosses } from './boss';
+import { updateStepWaves } from './step-waves';
 
 export interface GameOptions {
   seed: number;
@@ -105,6 +106,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateHeroes(state);
   updateEffects(state);
   updateCreatures(state);
+  updateStepWaves(state);
   updateInstincts(state);
   updateUnits(state);
   updateStructures(state);

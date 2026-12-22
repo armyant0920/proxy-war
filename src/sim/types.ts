@@ -105,6 +105,8 @@ export interface Unit {
   /** An armoured creature: where its hard front faces (turns slowly; v0.55.2), and the hp phases it has passed. */
   face?: Vec;
   phase?: number;
+  /** Sent by a step's waves (the step's index; v0.56.2). */
+  stepWave?: number;
   /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
   carrying?: EntityId;
   /** A bloater swelling: it bursts (and is gone) at this tick. Already burst: popped. */
@@ -348,7 +350,9 @@ export interface Mission {
    */
   phase: MissionPhase;
   /** The level's steps in order (each: what it is and what to tell the squad), and the current one. */
-  steps: { do: LevelStep['do']; text: string; opens?: string }[];
+  steps: { do: LevelStep['do']; text: string; opens?: string; waves?: LevelStep['waves'] }[];
+  /** When the current step started, for its waves, and how many it has sent (v0.56.2). */
+  stepAt?: { step: number; tick: number; sent: number };
   step: number;
   /** Doors by group (layout character): opened by a switches step. */
   doorGroups: Record<string, EntityId[]>;
@@ -417,6 +421,12 @@ export interface LevelStep {
   /** switches: the door group (layout character) they open. */
   opens?: string;
   /** hold: seconds to hold the zone; its radius in tiles (default 3). collect: seconds to take each sample (0: walk over it). */
+  /**
+   * While this step runs (v0.56.2): every `every` seconds `size` creatures (of `kinds`) come out
+   * of the hidden spots and cracks (`n`, `v`) out of sight and charge its spot; at most `cap`
+   * of them out at once (default 3 × size).
+   */
+  waves?: { every: number; size: number; kinds: string[]; cap?: number };
   seconds?: number;
   radius?: number;
   text?: string;
