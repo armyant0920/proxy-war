@@ -2,6 +2,12 @@
 
 每個版本一筆：為什麼改、解決什麼、重要決策。新的在上面。
 
+## v0.53.6 — 拆 `main.ts` 第 4 步：HUD 搬到 `client/hud.ts`（2026-12-22）
+
+- **為什麼**：品質巡檢（#132），拆分計畫 #133。
+- 純搬動、不改行為：上方列、資訊欄、指令按鈕（`updateHud`、`infoHtml`、`heroButtons`、`commandsHtml`、`sidesHtml`、`sideStatuses`、`patch`）搬進 `Hud` 類別，連同它自己記的「畫面上現在是什麼」；`App` 用 `this.hud` 呼叫。`fmtTime` 搬到 `client/text.ts` 讓兩邊共用。
+- **測試**：`tests/html-escape.test.ts` 是讀原始碼檢查這些函式有沒有跳脫名稱，改成 `main.ts` 和 `hud.ts` 都讀（使用者同意；檢查內容不變）。
+
 ## v0.53.5 — 拆 `main.ts` 第 3 步：事件綁定搬到 `client/input.ts`（2026-12-22）
 
 - **為什麼**：品質巡檢（#132），拆分計畫 #133。

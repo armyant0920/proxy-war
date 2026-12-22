@@ -1,4 +1,4 @@
-import type { Order, RejectReason } from '../sim/index';
+import { TICK_RATE, type Order, type RejectReason } from '../sim/index';
 
 export const REASON_TEXT: Record<RejectReason, string> = {
   GAME_OVER: '遊戲已結束',
@@ -161,3 +161,9 @@ export const TALENT_TEXT: Record<string, string> = {
   van_hp: '生命上限 +25%',
   van_leech: '攻擊時吸血 20%',
 };
+
+/** Game time as m:ss. */
+export function fmtTime(tick: number): string {
+  const s = Math.floor(tick / TICK_RATE);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
