@@ -8,6 +8,7 @@ import { TICK_RATE } from './config';
 import { createUnit, getUnit } from './entities';
 import { placeProp } from './effects';
 import { squadXp } from './growth';
+import { updatePickups } from './pickups';
 import { createGame } from './game';
 import { maxHp } from './heroes';
 import { nearestFreeSpot } from './map';
@@ -285,6 +286,7 @@ export function updateMission(state: GameState): void {
   if (!m || m.phase === 'won' || m.phase === 'lost') return;
   const heroes = heroUnits(state);
   assignWorkers(state, m, heroes);
+  updatePickups(state, heroes);
   const mine = m.objectives.filter((o) => o.step === m.step);
   const done = STEP[m.phase]?.(state, m, mine, heroes) ?? false;
   if (done) { nextStep(m, heroes); if (m.growth) squadXp(state, m.growth.step); }

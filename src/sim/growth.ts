@@ -36,10 +36,15 @@ export function squadXp(state: GameState, xp: number): void {
       const before = u && u.hp > 0 ? maxHp(state, u) : 0;
       h.level = g.level;
       if (u && u.hp > 0) u.hp += maxHp(state, u) - before;
-      h.owed = (h.owed ?? 0) + 1;
-      if (!h.offers?.length) offer(state, h);
+      owe(state, h);
     }
   }
+}
+
+/** One more upgrade for this hero to choose (offered now if none is waiting). */
+export function owe(state: GameState, h: HeroState): void {
+  h.owed = (h.owed ?? 0) + 1;
+  if (!h.offers?.length) offer(state, h);
 }
 
 /** Three different upgrades from the pool, by the game's seeded dice. */

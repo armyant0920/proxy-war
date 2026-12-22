@@ -1169,6 +1169,11 @@ export class HeroLab {
       say(near, key, 3000);
     };
     if (pm && m.nests && pm.nests && m.nests.left < pm.nests.left) anyone('hive_down');
+    if (m.taken && m.taken.tick !== pm?.taken?.tick) {
+      const d = this.obs.content.props[m.taken.kind]?.drop;
+      const who = m.taken.by === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === m.taken!.by)?.name ?? '隊友';
+      if (d) this.toast(`${who}撿到${d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
+    }
     if (pm && pm.phase !== m.phase && m.phase === 'extract') anyone('extract');
     if (m.hunter && pm?.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) anyone('hunter');
     if (pm && m.returning.length > pm.returning.length) anyone('ally_down');
@@ -1287,6 +1292,19 @@ export class HeroLab {
     const z = this.cam.zoom;
     const pulse = 0.5 + 0.5 * Math.sin(now / 260);
     this.ground((g) => {
+      // Supplies on the ground: a green crate that pulses (walk over it to take it).
+      for (const k of m.pickups ?? []) {
+        const c = this.cam.toScreen(k.x, k.y);
+        const r = 0.35 * z;
+        g.fillStyle = `rgba(120,230,140,${0.55 + 0.35 * pulse})`;
+        g.strokeStyle = 'rgba(230,255,230,0.95)';
+        g.lineWidth = 2;
+        g.fillRect(c.x - r, c.y - r, r * 2, r * 2);
+        g.strokeRect(c.x - r, c.y - r, r * 2, r * 2);
+        g.fillStyle = 'rgba(255,255,255,0.95)';
+        g.fillRect(c.x - r * 0.15, c.y - r * 0.6, r * 0.3, r * 1.2);
+        g.fillRect(c.x - r * 0.6, c.y - r * 0.15, r * 1.2, r * 0.3);
+      }
       for (const o of m.objectives) {
         if (o.kind === 'extract' && m.phase !== 'extract' && !o.done) {
           // The way out: shown faintly from the start.

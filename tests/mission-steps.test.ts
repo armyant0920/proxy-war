@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createMission, observe, step, CREATURE_SEAT, type GameState, type Level, type Unit } from '../src/sim/index';
 import { applyDamage, unitStats } from '../src/sim/heroes';
-import { SQUAD_CONTENT } from '../src/content/squad';
+import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
 import { createUnit } from '../src/sim/entities';
 import { squadCommands } from '../src/bots/squad';
 
@@ -193,5 +193,35 @@ describe('squad growth (v0.55)', () => {
     applyDamage(s, u, 100, bug);
     expect(hp - u.hp).toBeCloseTo(85);
     expect(unitStats(s, u).speed).toBeCloseTo(SQUAD_CONTENT.units[u.type]!.speed * 1.12);
+  });
+});
+
+describe('supplies from hives (v0.55.1)', () => {
+  it('a broken hive leaves a supply crate; the first hero over it gets an extra upgrade and hp back', () => {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0]);
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    const hive = s.props.find((p) => s.content.props[p.type]?.nest)!;
+    hive.hp = 0;
+    run(s, 1);
+    const crate = s.mission!.pickups![0]!;
+    expect(observe(s, 0).mission!.pickups).toEqual([crate]);
+    expect(s.mission!.growth!.xp).toBe(100);
+    const u = hero(s, 2);
+    u.hp = 50;
+    const owed = s.players[2]!.hero!.owed ?? 0;
+    put(u, crate);
+    run(s, 1);
+    expect(s.mission!.pickups).toHaveLength(0);
+    expect(s.players[2]!.hero!.owed).toBe(owed + 1);
+    expect(u.hp).toBeGreaterThan(50);
+    expect(observe(s, 0).mission!.taken).toMatchObject({ by: 2, kind: hive.type });
+  });
+
+  it('a spare teammate near supplies goes for them', () => {
+    const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, []);
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    s.mission!.pickups = [{ id: 999, kind: 'hive', x: hero(s, 3).x + 3, y: hero(s, 3).y }];
+    const goers = [0, 1, 2, 3].filter((seat) => squadCommands(observe(s, seat), seat).some((c) => c.type === 'move' && Math.abs(c.x - (hero(s, 3).x + 3)) < 0.01));
+    expect(goers.length).toBe(1);
   });
 });

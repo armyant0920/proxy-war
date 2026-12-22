@@ -230,6 +230,9 @@ export interface ObsMission {
   nests?: { left: number; total: number };
   /** Cracks in the ground that let out a few wandering creatures now and then (part of the map: always shown). */
   crevices?: Vec[];
+  /** Supplies on the ground (v0.55.1; what left them, a prop type: its `drop` says what they give), and the last taken. */
+  pickups?: { id: EntityId; kind: string; x: number; y: number }[];
+  taken?: { by: PlayerId; kind: string; tick: number };
   /** Squad growth in this mission (v0.55): level, XP, XP the level started at, XP the next level needs (null: the top). */
   growth?: { level: number; xp: number; from: number; next: number | null };
 }
@@ -371,6 +374,8 @@ function observeMission(state: GameState): ObsMission {
     ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null && m.begun ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
     begun: m.begun,
     ...(m.crevices.length ? { crevices: m.crevices.map((c) => ({ x: c.x, y: c.y })) } : {}),
+    ...(m.pickups?.length ? { pickups: m.pickups.map((k) => ({ ...k })) } : {}),
+    ...(m.taken ? { taken: { ...m.taken } } : {}),
     ...(m.growth ? { growth: { level: m.growth.level, xp: m.growth.xp, from: m.growth.levels[m.growth.level - 1] ?? 0, next: m.growth.levels[m.growth.level] ?? null } } : {}),
     ...(m.builtNests ? { nests: { left: state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest).length, total: m.builtNests } } : {}),
   };

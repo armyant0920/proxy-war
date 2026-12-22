@@ -332,4 +332,9 @@ export interface PropDef {
   creep?: { ground: string; radius: number };
   /** Squad XP when it breaks (squad missions with growth; v0.55). */
   xp?: number;
+  /**
+   * Supplies it leaves where it breaks (squad missions; v0.55.1): the first hero over them gets
+   * `upgrade` more upgrades to choose (with squad growth) and `heal` of its max hp back.
+   */
+  drop?: { name: string; upgrade?: number; heal?: number };
 }

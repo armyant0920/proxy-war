@@ -6,6 +6,8 @@ import type { Command, Observation, ObsObjective, ObsUnit } from '../sim/index';
 
 /** Tiles: enemies this close to a mission spot are dealt with before working it. */
 const CLEAR = 8;
+/** How far a spare teammate goes for supplies on the ground (tiles). */
+const LOOT = 12;
 
 const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
@@ -104,7 +106,13 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
     plan.set(best, { follow: true });
     helpers = helpers.filter((p) => p !== best);
   }
+  // Supplies lying near a spare teammate: it fetches them (the nearest one to each, once).
+  const loot = [...(m.pickups ?? [])];
   helpers.forEach((p, i) => {
+    const h0 = hs.get(p)!;
+    let near = -1;
+    loot.forEach((x, j) => { if (d2(h0, x) <= LOOT * LOOT && (near < 0 || d2(h0, x) < d2(h0, loot[near]!) - 1e-9)) near = j; });
+    if (near >= 0) { const x = loot.splice(near, 1)[0]!; plan.set(p, { go: { x: x.x, y: x.y } }); return; }
     const o = jobs[i % Math.max(1, jobs.length)];
     if (!o) return;
     // A little off the spot, on the side it comes from (not on top of the worker).

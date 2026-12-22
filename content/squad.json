@@ -40,7 +40,12 @@
         "ground": "flesh",
         "radius": 3.5
       },
-      "xp": 100
+      "xp": 100,
+      "drop": {
+        "name": "補給箱",
+        "upgrade": 1,
+        "heal": 0.5
+      }
     }
   },
   "units": {
