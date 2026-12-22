@@ -121,9 +121,10 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     if (placed && p.group) (doorGroups[p.group] ??= []).push(placed.id);
   }
   const steps = levelSteps(level);
+  for (const st of steps) for (const k of st.waves?.kinds ?? []) if (!content.units[k]) throw new Error(`step ${st.do}: unknown creature ${k} in its waves`);
   const mission: Mission = {
     phase: PHASE[steps[0]!.do],
-    steps: steps.map((st) => ({ do: st.do, text: st.text ?? '', ...(st.opens ? { opens: st.opens } : {}) })),
+    steps: steps.map((st) => ({ do: st.do, text: st.text ?? '', ...(st.opens ? { opens: st.opens } : {}), ...(st.waves ? { waves: { ...st.waves, kinds: [...st.waves.kinds] } } : {}) })),
     step: 0,
     doorGroups,
     objectives: stepObjectives(state, level, steps, parsed),

@@ -247,3 +247,27 @@ describe('samples that take work (v0.56)', () => {
     expect(s.mission!.phase).toBe('extract');
   });
 });
+
+describe('step waves (v0.56.2)', () => {
+  it('while a step with waves runs, packs come out of hidden spots out of sight and charge its spot; none near a hero; never more than the cap', () => {
+    const lvl: Level = {
+      ...LEVEL,
+      steps: [{ do: 'hold', seconds: 60, radius: 2.5, waves: { every: 2, size: 3, cap: 5, kinds: ['swarmer'] } }, { do: 'extract' }],
+      layout: LEVEL.layout.map((r, y) => (y === 6 ? r.slice(0, 23) + 'n' + r.slice(24) : y === 1 ? r.slice(0, 5) + 'n' + r.slice(6) : r)),
+    };
+    const s = createMission(lvl, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
+    s.units = s.units.filter((u) => u.owner !== CREATURE_SEAT);
+    s.mission!.begun = true;
+    const sent = () => s.units.filter((u) => u.stepWave === 0);
+    run(s, 30);
+    expect(sent()).toHaveLength(0); // the first comes `every` after the step starts
+    run(s, 15);
+    const first = sent();
+    expect(first).toHaveLength(3);
+    // From the far spot (the one by the start is next to the heroes), charging the zone.
+    const z = obj(s, 'hold')[0]!;
+    for (const u of first) { expect(u.x).toBeGreaterThan(15); expect(u.order).toMatchObject({ type: 'attackMove', x: z.x, y: z.y }); }
+    run(s, 40);
+    expect(sent().length).toBeLessThanOrEqual(5);
+  });
+});
