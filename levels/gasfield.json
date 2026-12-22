@@ -1,0 +1,122 @@
+{
+  "name": "燃氣陣地（第七關）",
+  "brief": "開闊的大廳到處是掩體和燃氣瓶，爆囊蟲和縛網蟲很多。炸彈房在正中間，裝炸彈時要守住兩側的門。",
+  "hero": "trooper_follow",
+  "creatures": {
+    "m": "swarmer",
+    "p": "spitter",
+    "u": "burrower",
+    "k": "stinger",
+    "b": "bloater",
+    "w": "webber"
+  },
+  "waitForOrders": true,
+  "respawn": 12,
+  "switchHold": 8,
+  "bombHold": 18,
+  "bombTimer": 45,
+  "reach": {
+    "switch": 1.3,
+    "bomb": 1.6,
+    "extract": 3
+  },
+  "waves": {
+    "first": 14,
+    "every": 22,
+    "size": 6,
+    "cap": 20,
+    "perNest": 9,
+    "kinds": [
+      "swarmer",
+      "swarmer",
+      "spitter",
+      "stinger",
+      "bloater",
+      "webber"
+    ],
+    "extractEvery": 10,
+    "rallyAt": 6
+  },
+  "crevices": {
+    "first": 18,
+    "every": 28,
+    "size": 3,
+    "cap": 4,
+    "kinds": [
+      "swarmer",
+      "burrower",
+      "webber"
+    ]
+  },
+  "boss": {
+    "type": "hunter",
+    "after": 32,
+    "back": 20,
+    "grow": 0.4
+  },
+  "ground": {
+    "default": "metal",
+    "key": {
+      "f": "flesh",
+      "g": "grate"
+    },
+    "layout": [
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "ffffffffffffffffffffffffffffffffffffffffff",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg",
+      "gggggggggggggggggggggggggggggggggggggggggg"
+    ]
+  },
+  "layout": [
+    "##########################################",
+    "#n........H................H.........n...#",
+    "#........................................#",
+    "#....m...............cc.............p....#",
+    "#........................................#",
+    "#.........g....cc..........cc....g.......#",
+    "#........................................#",
+    "#....cc..........................cc......#",
+    "#........................................#",
+    "#..............S......S..................#",
+    "#........................................#",
+    "#....k.....###########..........b........#",
+    "#..........#.........#...................#",
+    "#..........#....B....#......cc...........#",
+    "#..........#.........#...................#",
+    "#..........D.........D...................#",
+    "#..........D.........D...................#",
+    "#....w.....#.........#.............u.....#",
+    "#..........#.........#...................#",
+    "#..........###########......g............#",
+    "#........................................#",
+    "#....cc..........cc..............cc......#",
+    "#........................................#",
+    "#..1.2..............................3.4..#",
+    "#...................X....................#",
+    "##########################################"
+  ],
+  "by": "Grok 4.5 (xAI)",
+  "date": "2026-12-23"
+}
