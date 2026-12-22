@@ -3,7 +3,7 @@
 // agent), the same way every time; everything in id order.
 import { createUnit, getUnit } from './entities';
 import { unitDef } from './defs';
-import { castEffects, clearShot, resolveEffects } from './effects';
+import { castEffects, clearShot, resolveEffects, runEffects, secsToTicks } from './effects';
 import { maxHp, unitStats } from './heroes';
 import { TICK_RATE } from './config';
 import { nearestFreeSpot, tileWalkable } from './map';
@@ -35,13 +35,18 @@ export function updateCreatures(state: GameState): void {
     const c = unitDef(state, u.type).creature;
     if (!c) continue;
     if (c.kind === 'lurker') lurker(state, m, u, heroes);
+    if (u.popAt !== undefined && state.tick >= u.popAt) { u.popped = true; u.hp = 0; continue; }
+    if (u.volley) volley(state, u, heroes);
     if (state.tick % THINK !== u.id % THINK) continue;
     if (c.kind === 'swarm') swarm(state, m, u, heroes);
     else if (c.kind === 'spitter') spitter(state, u, heroes);
     else if (c.kind === 'hunter') hunt(state, u, heroes);
     else if (c.kind === 'lurker' && !u.burrowed) charge(state, u, nearest(heroes, u));
+    else if (c.kind === 'bloater') bloater(state, u, heroes);
+    else if (c.kind === 'brute') brute(state, u, heroes);
+    else if (c.kind === 'turret') turret(state, u, heroes);
     // Nothing in sight: about its job (guarding its nest, wandering, with its pack, after its leader).
-    if (u.task && c.kind !== 'hunter' && c.kind !== 'lurker' && u.mode !== 'rush' && !seen(state, u, heroes)) roam(state, m, u);
+    if (u.task && c.kind !== 'hunter' && c.kind !== 'lurker' && c.kind !== 'brute' && c.kind !== 'turret' && u.mode !== 'rush' && u.popAt === undefined && !seen(state, u, heroes)) roam(state, m, u);
   }
 }
 
@@ -392,6 +397,115 @@ function lurker(state: GameState, m: Mission, u: Unit, heroes: Unit[]): void {
   if (tileWalkable(state, Math.floor(nx), Math.floor(ny))) { u.x = nx; u.y = ny; }
 }
 
+// ---------- first batch of new creatures (v0.51): bloater, webber (a spitter), brute, mortar ----------
+
+/**
+ * A creature fell (cleanup, before it is removed): its death skill goes off where it fell (a
+ * bloater shot before it swelled still bursts, after a short warning). One that already burst does not.
+ */
+export function creatureFell(state: GameState, u: Unit): void {
+  const c = unitDef(state, u.type).creature;
+  if (!c?.onDeath || u.popped || !state.mission || u.owner !== state.mission.creatures) return;
+  u.popped = true;
+  const sk = state.content.skills[c.onDeath];
+  if (!sk?.effects) return;
+  const dx = u.fx || 1, dy = u.fy || 0;
+  runEffects(state, { owner: u.owner, casterId: u.id, skill: c.onDeath, x: u.x, y: u.y, dx, dy, px: u.x, py: u.y, range: sk.range }, resolveEffects(sk.effects, (sk.p ?? {}) as Record<string, number | undefined>));
+}
+
+/**
+ * Bloater: runs at the nearest hero it sees; close enough, it stops, swells (its ability: a
+ * warned blast round it that hurts everything, bugs and gas canisters too) and is gone when it bursts.
+ */
+function bloater(state: GameState, u: Unit, heroes: Unit[]): void {
+  if (u.popAt !== undefined) return;
+  const c = unitDef(state, u.type).creature!;
+  const h = seen(state, u, heroes);
+  if (!h) return;
+  u.mode = 'rush';
+  const trig = c.trigger ?? 1.8;
+  if (d2(h, u) <= trig * trig && c.ability) {
+    const sk = state.content.skills[c.ability];
+    if (!sk?.effects) return;
+    const p = (sk.p ?? {}) as Record<string, number | undefined>;
+    castEffects(state, u, c.ability, resolveEffects(sk.effects, p), 0, sk.range, h.x, h.y);
+    // Swelling: stands where it is until it bursts (when its blast goes off).
+    const fuse = secsToTicks(Number(p.delay ?? 0.8));
+    u.popAt = state.tick + fuse;
+    u.busyUntil = u.popAt + 1;
+    order(u, { type: 'idle' });
+    return;
+  }
+  charge(state, u, h);
+}
+
+/**
+ * Brute: holds the room round where it stands. It goes for heroes inside (or just at the edge
+ * of) its area, not after ones that back off out of it; its heavy blow is warned (step aside),
+ * and a hero right by it gets the stomp instead.
+ */
+function brute(state: GameState, u: Unit, heroes: Unit[]): void {
+  const c = unitDef(state, u.type).creature!;
+  const post = (u.post ??= { x: u.x, y: u.y });
+  const R = c.guard ?? 6;
+  const inArea = (p: Vec) => d2(p, post) <= (R + 2) * (R + 2);
+  const h = nearest(heroes.filter((x) => inArea(x) && unitVisibleTo(state, x, u.owner)), u);
+  if (!h) {
+    if (d2(u, post) > 1.5 * 1.5 && !(u.order.type === 'move' && d2(u.order, post) < 1)) order(u, { type: 'move', x: post.x, y: post.y });
+    return;
+  }
+  if (state.tick < u.busyUntil) return;
+  const close = c.close;
+  if (close && d2(h, u) <= close.within * close.within && ability(state, u, close.skill, h)) return;
+  if (c.ability && ability(state, u, c.ability, h)) return;
+  charge(state, u, h);
+  u.targetId = h.id;
+}
+
+/** After casting a warned blow, a creature stands still until it lands. */
+function holdForBlow(state: GameState, u: Unit, id: string): void {
+  const sk = state.content.skills[id];
+  const p = (sk?.p ?? {}) as Record<string, number | undefined>;
+  const t = secsToTicks(Number(p.delay ?? 0));
+  if (t > 0) {
+    u.busyUntil = Math.max(u.busyUntil, state.tick + t);
+    order(u, { type: 'idle' });
+  }
+}
+
+/**
+ * Mortar: never moves. When ready it picks the hero it sees (one standing still, or working a
+ * spot, above all) and fires a volley at where that hero is at each shot: keep moving.
+ */
+function turret(state: GameState, u: Unit, heroes: Unit[]): void {
+  const c = unitDef(state, u.type).creature!;
+  if (u.volley || !c.ability || (u.abilityAt ?? 0) > state.tick) return;
+  const sk = state.content.skills[c.ability];
+  if (!sk?.effects) return;
+  let h: Unit | undefined, best = Infinity;
+  for (const x of heroes) {
+    if (d2(x, u) > sk.range * sk.range || !unitVisibleTo(state, x, u.owner)) continue;
+    const score = Math.sqrt(d2(x, u)) - (still(x) ? 6 : 0) - (x.order.type === 'interact' ? 4 : 0);
+    if (score < best - 1e-9) { best = score; h = x; }
+  }
+  if (!h) return;
+  u.volley = { left: Math.max(1, Math.round(c.volley ?? 1)), next: state.tick, target: h.id };
+  u.abilityAt = state.tick + sk.cooldown;
+}
+
+function volley(state: GameState, u: Unit, heroes: Unit[]): void {
+  const v = u.volley!;
+  if (state.tick < v.next) return;
+  const c = unitDef(state, u.type).creature!;
+  const sk = c.ability ? state.content.skills[c.ability] : undefined;
+  const h = heroes.find((x) => x.id === v.target && unitVisibleTo(state, x, u.owner)) ?? nearest(heroes.filter((x) => unitVisibleTo(state, x, u.owner)), u);
+  if (!sk?.effects || !h || d2(h, u) > sk.range * sk.range) { u.volley = undefined; return; }
+  castEffects(state, u, c.ability!, resolveEffects(sk.effects, (sk.p ?? {}) as Record<string, number | undefined>), 0, sk.range, h.x, h.y);
+  v.left--;
+  v.next = state.tick + Math.max(1, secsToTicks(c.gap ?? 0.5));
+  if (v.left <= 0) u.volley = undefined;
+}
+
 /** Use a creature's ability (an effects skill) at a target, when it is ready and in reach. */
 function ability(state: GameState, u: Unit, id: string, at: Vec): boolean {
   const sk = state.content.skills[id];
@@ -400,6 +514,7 @@ function ability(state: GameState, u: Unit, id: string, at: Vec): boolean {
   const p = (sk.p ?? {}) as Record<string, number | undefined>;
   castEffects(state, u, id, resolveEffects(sk.effects, p), Math.max(0, Number(p.windup ?? sk.windup ?? 0)), sk.range, at.x, at.y);
   u.abilityAt = state.tick + sk.cooldown;
+  if (unitDef(state, u.type).creature?.kind === 'brute') holdForBlow(state, u, id);
   return true;
 }
 

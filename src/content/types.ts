@@ -284,8 +284,11 @@ export interface GroundDef {
 export interface CreatureDef {
   /** swarm: waits for its pack, then charges together; spitter: keeps its distance and lobs its ability;
    *  lurker: lies buried (seen only up close), bursts out when an enemy comes near or it is hurt;
-   *  hunter: always knows where the squad is and goes for the nearest hero. */
-  kind: 'swarm' | 'spitter' | 'lurker' | 'hunter';
+   *  hunter: always knows where the squad is and goes for the nearest hero;
+   *  bloater: runs at the nearest hero and, within `trigger`, swells and bursts (its ability; it is gone after);
+   *  brute: holds the area round where it stands (`guard` tiles), hits with its ability, and `close` when one is right by it;
+   *  turret: does not move; fires its ability `volley` times in a row, `gap` seconds apart, at the hero it sees. */
+  kind: 'swarm' | 'spitter' | 'lurker' | 'hunter' | 'bloater' | 'brute' | 'turret';
   /** A skill (effects) it uses: the spitter's lob, the lurker's burst. */
   ability?: string;
   /** swarm: how many together before charging, and how close counts as together. */
@@ -301,6 +304,15 @@ export interface CreatureDef {
   line?: boolean;
   /** How it is drawn, if not as its kind (e.g. "stinger"). */
   look?: string;
+  /** A skill (effects) that goes off where it falls (a bloater bursting when shot). */
+  onDeath?: string;
+  /** brute: tiles round its spot it keeps to. */
+  guard?: number;
+  /** brute: another skill for a hero this close (a stomp when one is right by it). */
+  close?: { skill: string; within: number };
+  /** turret: shots in a row, and seconds between them. */
+  volley?: number;
+  gap?: number;
 }
 
 export interface PropDef {

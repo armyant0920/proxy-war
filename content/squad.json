@@ -134,6 +134,85 @@
         "line": true,
         "look": "stinger"
       }
+    },
+    "bloater": {
+      "name": "爆囊蟲",
+      "hp": 70,
+      "damage": 5,
+      "range": 0.6,
+      "cooldown": 1,
+      "speed": 4.2,
+      "sight": 9,
+      "radius": 0.36,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "bloater",
+        "ability": "bloat_pop",
+        "onDeath": "bloat_burst",
+        "trigger": 1.8
+      }
+    },
+    "webber": {
+      "name": "縛網蟲",
+      "hp": 120,
+      "damage": 6,
+      "range": 0.7,
+      "cooldown": 1,
+      "speed": 3,
+      "sight": 12,
+      "radius": 0.38,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "spitter",
+        "ability": "web_lob",
+        "keep": 9,
+        "look": "webber"
+      }
+    },
+    "brute": {
+      "name": "重鎚獸",
+      "hp": 2600,
+      "damage": 25,
+      "range": 1.2,
+      "cooldown": 1.4,
+      "speed": 2.3,
+      "sight": 10,
+      "radius": 0.48,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "brute",
+        "ability": "maul_slam",
+        "close": {
+          "skill": "maul_stomp",
+          "within": 1.8
+        },
+        "guard": 6
+      }
+    },
+    "mortar": {
+      "name": "腐炮蟲",
+      "hp": 1800,
+      "damage": 10,
+      "range": 1,
+      "cooldown": 1.5,
+      "speed": 0,
+      "sight": 14,
+      "radius": 0.48,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "turret",
+        "ability": "rot_shell",
+        "volley": 3,
+        "gap": 0.5
+      }
     }
   },
   "skills": {
@@ -279,6 +358,233 @@
               "do": "knockback",
               "distance": "$distance",
               "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "bloat_pop": {
+      "name": "膨脹自爆",
+      "text": "stops and swells (a warning circle round it), then bursts: everything inside is hurt and thrown back, other bugs and gas canisters too; it is gone after",
+      "kind": "effects",
+      "target": "point",
+      "range": 3,
+      "cooldown": 10,
+      "unlock": 1,
+      "p": {
+        "damage": 85,
+        "radius": 2.2,
+        "delay": 0.9,
+        "distance": 1.8
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": "$delay",
+          "who": "all",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "bloat_burst": {
+      "name": "爆囊破裂",
+      "text": "killed before it swells, it still bursts where it fell after a short warning: shoot it away from the squad, or next to other bugs and gas canisters",
+      "kind": "effects",
+      "target": "point",
+      "range": 1,
+      "cooldown": 1,
+      "unlock": 1,
+      "p": {
+        "damage": 70,
+        "radius": 2,
+        "delay": 0.35,
+        "distance": 1.5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "radius": "$radius",
+          "delay": "$delay",
+          "who": "all",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "web_lob": {
+      "name": "黏網",
+      "text": "lobs a web over walls: after a warning it sticks to the ground a few seconds; a hero in it cannot walk (can still shoot and turn)",
+      "kind": "effects",
+      "target": "point",
+      "range": 11,
+      "cooldown": 6,
+      "unlock": 1,
+      "p": {
+        "radius": 1.4,
+        "delay": 0.7,
+        "hold": 5,
+        "every": 0.5,
+        "root": 0.6,
+        "damage": 4
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 8,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$delay",
+              "repeat": "$hold",
+              "every": "$every",
+              "onHit": [
+                {
+                  "do": "status",
+                  "id": "root",
+                  "duration": "$root"
+                },
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "maul_slam": {
+      "name": "重鎚",
+      "text": "raises both hammers (a wide warning wedge in front of it), then slams: heroes inside are hit hard, thrown back and dazed; crates and cover there break",
+      "kind": "effects",
+      "target": "point",
+      "range": 3.4,
+      "cooldown": 4,
+      "unlock": 1,
+      "p": {
+        "damage": 120,
+        "radius": 3.6,
+        "angle": 100,
+        "delay": 0.9,
+        "distance": 2.2,
+        "stun": 0.6
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            }
+          ]
+        }
+      ]
+    },
+    "maul_stomp": {
+      "name": "震地",
+      "text": "with a hero right by it (beside or behind), it stamps: after a warning circle round it, everyone close is hurt and pushed off",
+      "kind": "effects",
+      "target": "point",
+      "range": 2.2,
+      "cooldown": 5,
+      "unlock": 1,
+      "p": {
+        "damage": 60,
+        "radius": 2.6,
+        "delay": 1,
+        "distance": 2.8
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "rot_shell": {
+      "name": "腐液砲彈",
+      "text": "lobs a shell over walls at where a hero is now: after a warning circle it bursts; three in a row, each at where that hero is by then (keep moving)",
+      "kind": "effects",
+      "target": "point",
+      "range": 14,
+      "cooldown": 7,
+      "unlock": 1,
+      "p": {
+        "damage": 70,
+        "radius": 1.8,
+        "delay": 0.8
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 9,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$delay",
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
             }
           ]
         }

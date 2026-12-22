@@ -109,9 +109,16 @@ export function validateContent(src: unknown): ContentError[] {
       const c = u.creature as Record<string, unknown>;
       if (!isObj(c)) err(`${p}.creature`, 'must be an object');
       else {
-        if (!['swarm', 'spitter', 'lurker', 'hunter'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker or hunter');
-        if (c.ability !== undefined && (typeof c.ability !== 'string' || !isObj((s.skills as Record<string, unknown> | undefined)?.[c.ability]))) err(`${p}.creature.ability`, 'must be a skill id');
-        for (const k of ['gather', 'near', 'keep', 'trigger', 'sense']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+        if (!['swarm', 'spitter', 'lurker', 'hunter', 'bloater', 'brute', 'turret'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker, hunter, bloater, brute or turret');
+        const skillId = (v: unknown) => typeof v === 'string' && isObj((s.skills as Record<string, unknown> | undefined)?.[v]);
+        if (c.ability !== undefined && !skillId(c.ability)) err(`${p}.creature.ability`, 'must be a skill id');
+        if (c.onDeath !== undefined && !skillId(c.onDeath)) err(`${p}.creature.onDeath`, 'must be a skill id');
+        if (c.close !== undefined) {
+          const cl = c.close as Record<string, unknown>;
+          if (!isObj(cl) || !skillId(cl.skill)) err(`${p}.creature.close`, 'must be { skill: a skill id, within: tiles }');
+          else num(`${p}.creature.close.within`, cl.within, 0, 20);
+        }
+        for (const k of ['gather', 'near', 'keep', 'trigger', 'sense', 'guard', 'volley', 'gap']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
         if (c.line !== undefined && typeof c.line !== 'boolean') err(`${p}.creature.line`, 'must be true or false');
         if (c.look !== undefined && typeof c.look !== 'string') err(`${p}.creature.look`, 'must be a name');
       }

@@ -141,6 +141,7 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     if (!content.units[c.type]) throw new Error(`unknown creature ${c.type}`);
     const u = createUnit(state, CREATURE_SEAT, c.type, c.x, c.y);
     u.stance = 'aggressive';
+    u.post = { x: c.x, y: c.y };
     if (content.units[c.type]!.creature?.kind === 'lurker') u.burrowed = true;
   }
   updateFog(state);

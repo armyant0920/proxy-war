@@ -7,7 +7,7 @@ import { play } from './synth';
 
 const KNOWN = new Set(SLOTS.map((s) => s.id));
 /** The thing a skill's area going off sounds like (the cast has its own sound). */
-const AREA_SOUND: Record<string, string> = { frag: 'frag_boom', acid_spit: 'acid_splash' };
+const AREA_SOUND: Record<string, string> = { frag: 'frag_boom', acid_spit: 'acid_splash', bloat_pop: 'bloat_boom', bloat_burst: 'bloat_boom', maul_slam: 'maul_hit', maul_stomp: 'maul_hit', rot_shell: 'acid_splash' };
 
 export class GameSounds {
   /** Sounds come from the observation a step at a time; call after each step. */

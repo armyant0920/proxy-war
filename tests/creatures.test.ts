@@ -429,3 +429,102 @@ describe('the bugs\' ways (v0.47)', () => {
     for (const u of escort.filter((u) => u.hp > 0)) { expect(u.task).not.toBe('escort'); expect(u.leader).toBeUndefined(); }
   });
 });
+
+describe('first batch of new creatures (v0.51)', () => {
+  const casts = (s: GameState, skill: string) => s.events.filter((e) => e.fx === 'cast' && e.skill === skill);
+  const pendingOf = (s: GameState, skill: string) => s.pending.filter((p) => p.skill === skill && p.kind === 'area');
+
+  it('bloater: runs in, stops and swells (a warning round it), then bursts: the hero and a bug beside it are hurt, and it is gone', () => {
+    const s = empty();
+    const h = only(s, { x: 16.5, y: 8.5 });
+    h.hp = 600;
+    const b = creature(s, 'bloater', 23.5, 8.5);
+    const bug = creature(s, 'swarmer', 17.5, 9.5);
+    bug.hp = 1000;
+    let warned = false, at = { x: 0, y: 0 };
+    for (let i = 0; i < 160 && b.hp > 0; i++) {
+      step(s);
+      if (pendingOf(s, 'bloat_pop').length && !warned) { warned = true; at = { x: b.x, y: b.y }; bug.x = b.x; bug.y = b.y + 1; bug.order = { type: 'idle' }; bug.busyUntil = s.tick + 100; }
+      if (warned && b.hp > 0) expect(dist(b, at)).toBeLessThan(0.05); // swelling: it stands still
+    }
+    expect(warned).toBe(true);
+    run(s, 3);
+    expect(s.units.includes(b)).toBe(false);
+    expect(h.hp).toBeLessThan(600);
+    expect(bug.hp).toBeLessThan(1000); // it hurts its own kind too
+  });
+
+  it('bloater: shot before it swells, it still bursts where it fell (after a short warning) and sets off a gas canister', () => {
+    const s = empty();
+    only(s, { x: 4.5, y: 4.5 }); // far away
+    const b = creature(s, 'bloater', 30.5, 12.5);
+    placeProp(s, 'gas', 31, 12);
+    const gas = s.props.find((p) => p.type === 'gas' && p.tx === 31 && p.ty === 12)!;
+    b.hp = 0;
+    step(s);
+    expect(pendingOf(s, 'bloat_burst').length).toBe(1);
+    run(s, 20);
+    expect(gas.hp).toBeLessThanOrEqual(0);
+  });
+
+  it('webber: keeps its distance and lobs a web; a hero caught in it cannot walk for a while (still turns and shoots)', () => {
+    const s = empty();
+    const h = only(s, { x: 16.5, y: 8.5 });
+    const w = creature(s, 'webber', 25.5, 8.5);
+    let rooted = false;
+    for (let i = 0; i < 200 && !rooted; i++) { step(s); rooted = h.buffs.some((b) => b.skill === 'status:root'); }
+    expect(rooted).toBe(true);
+    expect(dist(w, h)).toBeGreaterThan(6);
+    const x0 = h.x;
+    h.order = { type: 'steer', dx: -1, dy: 0, ax: 1, ay: 0, autoFire: false };
+    run(s, 8);
+    expect(Math.abs(h.x - x0)).toBeLessThan(0.05);
+  });
+
+  it('brute: stays in its room while the squad is outside; inside, it slams with a warning wedge, and stamps at a hero right by it', () => {
+    const s = empty();
+    const h = only(s, { x: 4.5, y: 8.5 });
+    const b = creature(s, 'brute', 24.5, 8.5);
+    b.post = { x: 24.5, y: 8.5 };
+    run(s, 60);
+    expect(dist(b, b.post)).toBeLessThan(1.6); // a hero far off: it keeps to its room
+    h.x = 21.5; h.y = 8.5;
+    let slam = false;
+    for (let i = 0; i < 120 && !slam; i++) { step(s); slam = pendingOf(s, 'maul_slam').length > 0; }
+    expect(slam).toBe(true);
+    const t = empty();
+    only(t, { x: 25.3, y: 8.5 });
+    const b2 = creature(t, 'brute', 24.5, 8.5);
+    b2.post = { x: 24.5, y: 8.5 };
+    let stomp = false;
+    for (let i = 0; i < 60 && !stomp; i++) { step(t); stomp = pendingOf(t, 'maul_stomp').length > 0; }
+    expect(stomp).toBe(true);
+  });
+
+  it('brute: does not follow a hero who backs out of its room', () => {
+    const s = empty();
+    const h = only(s, { x: 20.5, y: 8.5 });
+    const b = creature(s, 'brute', 25.5, 8.5);
+    b.post = { x: 25.5, y: 8.5 };
+    run(s, 20);
+    h.x = 8.5; // backs well out of its room
+    run(s, 200);
+    expect(dist(b, b.post)).toBeLessThan(1.6);
+  });
+
+  it('mortar: never moves; fires three shells in a row, each at where the hero is by then', () => {
+    const s = empty();
+    const h = only(s, { x: 16.5, y: 8.5 });
+    const m = creature(s, 'mortar', 27.5, 8.5);
+    const shots: { x: number; y: number }[] = [];
+    for (let i = 0; i < 120 && shots.length < 3; i++) {
+      step(s);
+      for (const e of casts(s, 'rot_shell')) shots.push({ x: e.x2, y: e.y2 });
+      h.y = 8.5 + Math.min(i, 30) * 0.05; // the hero keeps moving
+    }
+    expect(shots.length).toBe(3);
+    expect(shots[2]!.y).toBeGreaterThan(shots[0]!.y + 0.5);
+    expect(m.x).toBe(27.5);
+    expect(m.y).toBe(8.5);
+  });
+});

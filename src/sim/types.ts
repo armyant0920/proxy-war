@@ -100,6 +100,13 @@ export interface Unit {
   pack?: number;
   crevice?: number;
   leader?: EntityId;
+  /** Creatures that hold a spot (a brute's room, a mortar's nest): where they keep to. */
+  post?: Vec;
+  /** A bloater swelling: it bursts (and is gone) at this tick. Already burst: popped. */
+  popAt?: number;
+  popped?: boolean;
+  /** A mortar firing a volley: shots left, when the next goes, at whom. */
+  volley?: { left: number; next: number; target: EntityId };
   /** Timed effects from skills (sorted by skill name; one per skill). */
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */

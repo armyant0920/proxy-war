@@ -1144,12 +1144,13 @@ export class Renderer {
       ctx.restore();
       return;
     }
-    const big = kind === 'hunter' ? 1.7 : 1;
+    const big = kind === 'hunter' ? 1.7 : kind === 'brute' || kind === 'turret' ? 2 : 1;
     const R = rad * big;
     ctx.translate(s.x, s.y);
     ctx.fillStyle = 'rgba(30,15,10,0.3)';
     ctx.beginPath(); ctx.ellipse(R * 0.1, R * 0.15, R * 1.15, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
     ctx.rotate(face);
+    if (kind === 'turret') { this.drawMortar(R, now, u.id); ctx.restore(); return; }
     // Legs (scuttling while it moves).
     const step = moving ? Math.sin(now / 60 + u.id) * 0.35 : 0;
     ctx.strokeStyle = '#2a1410'; ctx.lineWidth = Math.max(1.2, R * 0.12); ctx.lineCap = 'round';
@@ -1160,10 +1161,36 @@ export class Renderer {
       ctx.moveTo(bx, by); ctx.lineTo(bx + R * (0.25 + k), by + side * R * 0.75);
     }
     ctx.stroke();
-    const body = kind === 'spitter' ? '#7d8a2c' : kind === 'lurker' ? '#6b4a2e' : kind === 'hunter' ? '#3a1616' : kind === 'stinger' ? '#3c3f66' : '#8c2a20';
-    const shellHi = kind === 'spitter' ? '#c9d65a' : kind === 'lurker' ? '#a77a4c' : kind === 'hunter' ? '#b0302a' : kind === 'stinger' ? '#9aa6ff' : '#d0503c';
+    const LOOKS: Record<string, [string, string]> = {
+      spitter: ['#7d8a2c', '#c9d65a'], lurker: ['#6b4a2e', '#a77a4c'], hunter: ['#3a1616', '#b0302a'], stinger: ['#3c3f66', '#9aa6ff'],
+      bloater: ['#3e3530', '#ff9a3c'], webber: ['#8a7f96', '#d8d0e8'], brute: ['#1c1b22', '#e8e0cc'],
+    };
+    const [body, shellHi] = LOOKS[kind] ?? ['#8c2a20', '#d0503c'];
     ctx.fillStyle = body; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.08);
-    if (kind === 'stinger') {
+    if (kind === 'bloater') {
+      // A round charred sac; the cracks in its belly glow and pulse (faster when close to bursting is shown by its warning circle).
+      const pulse = 0.55 + 0.45 * Math.sin(now / 180 + u.id);
+      ctx.beginPath(); ctx.arc(-R * 0.1, 0, R * 0.85, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = shellHi; ctx.globalAlpha = pulse; ctx.lineWidth = Math.max(1.2, R * 0.12);
+      ctx.beginPath(); ctx.moveTo(-R * 0.6, -R * 0.2); ctx.lineTo(-R * 0.2, 0.05 * R); ctx.lineTo(R * 0.2, -R * 0.25);
+      ctx.moveTo(-R * 0.45, R * 0.4); ctx.lineTo(-R * 0.05, R * 0.3); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(R * 0.7, 0, R * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (kind === 'webber') {
+      // A lean pale body; spindles on its back.
+      ctx.beginPath(); ctx.ellipse(-R * 0.25, 0, R * 0.7, R * 0.45, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(R * 0.55, 0, R * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      for (const [dx, dy] of [[-0.5, -0.18], [-0.2, 0.2], [-0.05, -0.15]]) { ctx.beginPath(); ctx.ellipse(dx! * R, dy! * R, R * 0.16, R * 0.07, now / 200 + dx!, 0, Math.PI * 2); ctx.fill(); }
+    } else if (kind === 'brute') {
+      // A broad black shell; two ivory hammers held out in front.
+      ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.75, R * 0.62, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.ellipse(R * 0.55, side * R * 0.5, R * 0.32, R * 0.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(R * 0.5, 0, R * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (kind === 'stinger') {
       // A narrow body with a long spine raised over its back, pointing forward (where it shoots).
       ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.75, R * 0.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.arc(R * 0.6, 0, R * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -1201,6 +1228,22 @@ export class Renderer {
     ctx.moveTo(R * 0.85, R * 0.15); ctx.quadraticCurveTo(R * 1.2, R * 0.25, R * 1.15, 0);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** The mortar: a low fortress shell pressed to the ground, a glowing purple barrel toward where it aims. */
+  private drawMortar(R: number, now: number, id: number): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#5a3a22'; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.07);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.lineTo(Math.cos(a) * R * 0.85, Math.sin(a) * R * 0.75); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8a5a34';
+    ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.5, R * 0.45, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const pulse = 0.6 + 0.4 * Math.sin(now / 260 + id);
+    ctx.fillStyle = '#5a2a5e'; ctx.beginPath(); ctx.ellipse(R * 0.35, 0, R * 0.55, R * 0.22, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = pulse; ctx.fillStyle = '#d27ae0';
+    ctx.beginPath(); ctx.arc(R * 0.85, 0, R * 0.14, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   private drawUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {

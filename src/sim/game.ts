@@ -13,7 +13,7 @@ import { awardXp, heroDied, updateHeroes } from './heroes';
 import { clearProps, updateEffects } from './effects';
 import { updateMission } from './mission';
 import { updateInstincts } from './instincts';
-import { updateCreatures } from './creatures';
+import { creatureFell, updateCreatures } from './creatures';
 
 export interface GameOptions {
   seed: number;
@@ -118,6 +118,7 @@ function cleanup(state: GameState): void {
   for (const u of state.units) if (u.hp <= 0) awardXp(state, u);
   for (const b of state.buildings) if (b.hp <= 0) awardXp(state, b);
   for (const u of state.units) if (u.hp <= 0) heroDied(state, u);
+  for (const u of state.units) if (u.hp <= 0) creatureFell(state, u);
   state.units = state.units.filter((u) => u.hp > 0);
   clearProps(state);
   for (const u of state.units) if (u.dash && !state.units.some((t) => t.id === u.dash!.targetId)) u.dash = null;
