@@ -385,6 +385,9 @@ export interface Mission {
   nextCrevice: number;
   /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
   boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
+  /** Supplies on the ground (what left them: a prop type), and the last ones taken (v0.55.1). */
+  pickups?: { id: EntityId; kind: string; x: number; y: number }[];
+  taken?: { by: PlayerId; kind: string; tick: number };
   /** Squad XP and level for this mission only (v0.55; see Level.growth). */
   growth?: { xp: number; level: number; levels: number[]; pool: string[]; step: number };
 }

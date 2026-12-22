@@ -15,6 +15,7 @@ import { updateMission } from './mission';
 import { updateInstincts } from './instincts';
 import { creatureFell, updateCreatures } from './creatures';
 import { creatureXp, propXp } from './growth';
+import { dropFrom } from './pickups';
 
 export interface GameOptions {
   seed: number;
@@ -117,7 +118,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
 function cleanup(state: GameState): void {
   // Heroes near the fallen earn XP first (a hero that died this tick earns nothing).
   for (const u of state.units) if (u.hp <= 0) (state.mission?.growth ? creatureXp(state, u) : awardXp(state, u));
-  for (const p of state.props) if (p.hp <= 0) propXp(state, p);
+  for (const p of state.props) if (p.hp <= 0) { propXp(state, p); dropFrom(state, p); }
   for (const b of state.buildings) if (b.hp <= 0) awardXp(state, b);
   for (const u of state.units) if (u.hp <= 0) heroDied(state, u);
   for (const u of state.units) if (u.hp <= 0) creatureFell(state, u);
