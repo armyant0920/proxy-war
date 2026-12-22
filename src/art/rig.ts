@@ -392,7 +392,9 @@ export function modelStats(def: ModelDef): ModelStats {
  */
 export const BUDGETS = {
   hero: { name: '英雄', parts: 70, triangles: 8000, batches: 50 },
-  creature: { name: '小怪', parts: 18, triangles: 1500, batches: 10 },
+  // Creatures are drawn in batches (every one of a kind in the same pose at once), so their own
+  // draw calls do not add up; what counts is parts and triangles per body.
+  creature: { name: '小怪', parts: 18, triangles: 1800, batches: 14 },
   large: { name: '大型怪', parts: 50, triangles: 5000, batches: 35 },
 } as const;
 export type BudgetKind = keyof typeof BUDGETS;

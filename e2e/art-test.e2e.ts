@@ -118,6 +118,9 @@ describe('角色編輯器：小隊英雄', () => {
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('pw-art-heroes-v1') ?? '{}').trooper?.parts?.[0]?.shade);
     expect(kept).toBe('brass');
     expect(JARGON.exec(await visibleText(page, '#chareditor'))).toBeNull();
+    // The squad's bugs are there too, against the creatures' budget.
+    await page.click('[data-pick="creatures:bloater"]');
+    await page.waitForFunction(() => document.querySelector('#chBudget')?.textContent?.includes('小怪的預算'));
     await page.context().close();
   });
 });

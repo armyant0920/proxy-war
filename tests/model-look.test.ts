@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BUDGETS, build, check, mergeByBone, modelStats, pose, THREE, type ModelDef } from '../src/art/rig';
 import trooper from '../src/art/models/heroes/trooper.json';
 import dummy from '../src/art/models/heroes/dummy.json';
+import fs from 'fs';
+import { SQUAD_CONTENT } from '../src/content/squad';
 
 const TEAM: [string, string] = ['#3f7fd6', '#264c80'];
 const parts = (m: THREE.Object3D) => {
@@ -81,6 +83,23 @@ describe('hero models stay within the live-3D budget', () => {
       expect(s.parts).toBeLessThanOrEqual(BUDGETS.hero.parts);
       expect(s.triangles).toBeLessThanOrEqual(BUDGETS.hero.triangles);
       expect(s.batches).toBeLessThanOrEqual(BUDGETS.hero.batches);
+    });
+  }
+});
+
+describe('creature models (v0.53): every bug has one, within the creature budget', () => {
+  const dir = 'src/art/models/creatures';
+  const models = Object.fromEntries(fs.readdirSync(dir).map((f) => [f.replace('.json', ''), JSON.parse(fs.readFileSync(`${dir}/${f}`, 'utf8')) as ModelDef]));
+  it('each creature in the squad content has a model (by its unit type)', () => {
+    for (const [id, u] of Object.entries(SQUAD_CONTENT.units)) if (u.creature) expect(models[id], id).toBeTruthy();
+  });
+  for (const [id, def] of Object.entries(models)) {
+    it(id, () => {
+      expect(check(def)).toEqual([]);
+      const s = modelStats(def);
+      expect(s.parts).toBeLessThanOrEqual(BUDGETS.creature.parts);
+      expect(s.triangles).toBeLessThanOrEqual(BUDGETS.creature.triangles);
+      for (const clip of ['idle', 'walk', 'attack']) expect(def.anims?.[clip], `${id} ${clip}`).toBeTruthy();
     });
   }
 });
