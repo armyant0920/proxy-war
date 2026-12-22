@@ -26,7 +26,6 @@
   "函式太長|src/client/char-editor.ts claudeHtml()": 1,
   "函式太長|src/client/hero-lab.ts bindInput()": 1,
   "函式太長|src/client/hero-lab.ts overlay()": 1,
-  "函式太長|src/client/main.ts onHudAction()": 1,
   "函式太長|src/content/compile.ts validateContent()": 1,
   "函式太長|src/mcp/bridge.ts createMcpServer()": 1,
   "函式太長|src/mcp/bridge.ts registerLeadTools()": 1,
