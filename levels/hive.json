@@ -18,6 +18,31 @@
     "bomb": 1.6,
     "extract": 3
   },
+  "growth": {
+    "levels": [
+      0,
+      80,
+      200,
+      360,
+      560,
+      800,
+      1100
+    ],
+    "step": 40,
+    "pool": [
+      "up_rifle_dmg",
+      "up_rifle_fast",
+      "up_rifle_long",
+      "up_shot_dmg",
+      "up_shot_wide",
+      "up_nade_big",
+      "up_nade_fast",
+      "up_conc",
+      "up_armor",
+      "up_suit",
+      "up_light"
+    ]
+  },
   "waves": {
     "first": 20,
     "every": 28,

@@ -10,6 +10,7 @@ import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
 import { allied } from './teams';
 import { beginMission, startInteract } from './mission';
+import { chooseUpgrade } from './growth';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -36,7 +37,7 @@ export type CommandBody =
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
   | { type: 'setRally'; buildingId: EntityId; x: number; y: number }
   | { type: 'setStance'; unitIds: EntityId[]; stance: Stance }
-  /** Heroes: pick one (once; the hero appears at the HQ), cast a skill slot, take a talent option (0 or 1). */
+  /** Heroes: pick one (once; the hero appears at the HQ), cast a skill slot, take a talent option (0 or 1; a squad mission's upgrades 0, 1 or 2). */
   | { type: 'pickHero'; hero: HeroId }
   | { type: 'useSkill'; slot: number; x?: number; y?: number; targetId?: EntityId }
   | { type: 'chooseTalent'; option: number }
@@ -55,6 +56,7 @@ export type Command = CommandBody & { note?: string };
 
 export type RejectReason =
   | 'GAME_OVER'
+  | 'CARRYING'
   | 'BAD_ARGS'
   | 'NO_UNITS'
   | 'TARGET_INVALID'
@@ -338,6 +340,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     case 'chooseTalent': {
       if (!player.hero) return reject('NO_HERO');
       if (!pendingTalents(state, player.hero)) return reject('NO_TALENT_PENDING');
+      if (player.hero.offers?.length) return chooseUpgrade(state, pid, cmd.option) ? { ok: true } : reject('BAD_ARGS');
       return chooseTalent(state, pid, cmd.option) ? { ok: true } : reject('BAD_ARGS');
     }
     case 'setStance': {

@@ -2,7 +2,7 @@
 // spoken) goes to Claude with a picture of the situation, and Claude answers with an order for
 // each teammate it concerns. Claude only reads the words; the teammates' agents carry the
 // orders out through the gateway (squad-orders). Situation text for the AI is in English.
-import type { Observation } from '../sim/index';
+import type { MissionPhase, Observation } from '../sim/index';
 import type { SquadAction, SquadOrder } from './squad-orders';
 
 /** The teammates' call signs (seats 1–3) and their colours, as the captain sees them. */
@@ -62,6 +62,19 @@ function orderWords(o: SquadOrder | undefined): string {
 }
 
 /** The whole prompt: who is who, where everything is, what the captain said, and the answer's form. */
+/** What the squad is doing, per step kind (for the relay's picture of the mission). */
+const PHASE_TALK: Record<MissionPhase, string> = {
+  door: 'open the doors (hold every switch together)',
+  bomb: 'plant the bomb',
+  extract: 'get everyone to the way out',
+  hold: 'hold the marked zone: stand in it with no bug inside until the timer fills',
+  carry: 'carry the cargo to where it goes (the carrier cannot shoot; the others cover it)',
+  hunt: 'bring down the marked target',
+  collect: 'pick up every sample (walk over them)',
+  won: 'won',
+  lost: 'lost',
+};
+
 export function talkPrompt(words: string, s: TalkSituation): string {
   const { obs } = s;
   const me = obs.units.find((u) => u.owner === obs.playerId && obs.content.units[u.type]?.hero);
@@ -81,7 +94,7 @@ export function talkPrompt(words: string, s: TalkSituation): string {
     const cd = def && 'cooldown' in def ? Math.round(Number((def as { cooldown: number }).cooldown) / SEC) : 0;
     return `${sk.name} (${sk.target === 'point' ? `thrown at a spot up to ${sk.range} tiles away` : `range ${sk.range}`}${cd >= 2 ? `, ready again ${cd} s after use` : ''})`;
   }).join(', ');
-  const phase = obs.mission ? { door: 'open the doors (hold both switches together)', bomb: 'plant the bomb', extract: 'get everyone to the way out before the bomb goes off', won: 'won', lost: 'lost' }[obs.mission.phase] : '';
+  const phase = obs.mission ? PHASE_TALK[obs.mission.phase] : '';
   return `You relay a squad captain's spoken or typed orders to three AI teammates in a top-down co-op shooter (a squad of four against alien bugs). For this test the teammates obey every order exactly; your job is only to understand what the captain wants and turn it into orders.
 
 Teammates (the captain may use a name, a colour, or speak to everyone):

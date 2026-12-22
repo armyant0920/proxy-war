@@ -516,7 +516,11 @@ export function placeProp(state: GameState, type: string, tx: number, ty: number
   return p;
 }
 
+/** How fast a hero carrying a mission's cargo walks (share of its speed). */
+export const CARRY_PACE = 0.75;
+
 /** Speed after statuses (used by steering). */
 export function moveStep(state: GameState, u: Unit): number {
-  return rooted(u) ? 0 : unitStats(state, u).speed / TICK_RATE;
+  // Carrying a mission's cargo: three quarters of the pace.
+  return rooted(u) ? 0 : (unitStats(state, u).speed / TICK_RATE) * (u.carrying ? CARRY_PACE : 1);
 }

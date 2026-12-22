@@ -46,6 +46,7 @@ describe('squad mission', () => {
     const s = quiet();
     for (const o of obj(s, 'switch')) o.done = true;
     s.mission!.phase = 'bomb';
+    s.mission!.step = 1;
     const bomb = obj(s, 'bomb')[0]!;
     // Not yet: the way out only counts after planting.
     expect(applyCommand(s, 2, { type: 'interact', objectiveId: obj(s, 'extract')[0]!.id })).toEqual({ ok: false, reason: 'NOT_NOW' });
@@ -79,6 +80,7 @@ describe('squad mission', () => {
   it('too slow getting out: lost when the bomb goes off', () => {
     const s = quiet();
     s.mission!.phase = 'extract';
+    s.mission!.step = 2;
     s.mission!.bombAt = s.tick + 10;
     run(s, 12);
     expect(s.mission!.phase).toBe('lost');

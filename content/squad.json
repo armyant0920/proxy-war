@@ -39,7 +39,8 @@
       "creep": {
         "ground": "flesh",
         "radius": 3.5
-      }
+      },
+      "xp": 100
     }
   },
   "units": {
@@ -58,7 +59,8 @@
       "creature": {
         "kind": "swarm",
         "gather": 4,
-        "near": 5
+        "near": 5,
+        "xp": 8
       }
     },
     "spitter": {
@@ -76,7 +78,8 @@
       "creature": {
         "kind": "spitter",
         "ability": "acid_spit",
-        "keep": 7
+        "keep": 7,
+        "xp": 14
       }
     },
     "burrower": {
@@ -95,7 +98,8 @@
         "kind": "lurker",
         "ability": "burrow_burst",
         "trigger": 3.2,
-        "sense": 9
+        "sense": 9,
+        "xp": 20
       }
     },
     "hunter": {
@@ -112,7 +116,8 @@
       "pop": 0,
       "creature": {
         "kind": "hunter",
-        "ability": "rend"
+        "ability": "rend",
+        "xp": 120
       }
     },
     "stinger": {
@@ -132,7 +137,8 @@
         "ability": "spine",
         "keep": 8,
         "line": true,
-        "look": "stinger"
+        "look": "stinger",
+        "xp": 12
       }
     },
     "bloater": {
@@ -151,7 +157,8 @@
         "kind": "bloater",
         "ability": "bloat_pop",
         "onDeath": "bloat_burst",
-        "trigger": 1.8
+        "trigger": 1.8,
+        "xp": 8
       }
     },
     "webber": {
@@ -170,7 +177,8 @@
         "kind": "spitter",
         "ability": "web_lob",
         "keep": 9,
-        "look": "webber"
+        "look": "webber",
+        "xp": 14
       }
     },
     "brute": {
@@ -192,7 +200,8 @@
           "skill": "maul_stomp",
           "within": 1.8
         },
-        "guard": 6
+        "guard": 6,
+        "xp": 150
       }
     },
     "mortar": {
@@ -211,7 +220,8 @@
         "kind": "turret",
         "ability": "rot_shell",
         "volley": 3,
-        "gap": 0.5
+        "gap": 0.5,
+        "xp": 120
       }
     }
   },
@@ -967,6 +977,144 @@
           "color": "#8a878f",
           "density": 0.2,
           "size": 0.16
+        }
+      ]
+    }
+  },
+  "talents": {
+    "up_rifle_dmg": {
+      "name": "穿甲彈",
+      "text": "assault rifle hits harder",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "damage",
+          "add": 5
+        }
+      ]
+    },
+    "up_rifle_fast": {
+      "name": "加速槍機",
+      "text": "assault rifle fires faster",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "cooldown",
+          "mul": 0.8
+        }
+      ]
+    },
+    "up_rifle_long": {
+      "name": "長槍管",
+      "text": "assault rifle reaches further",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "range",
+          "add": 3
+        }
+      ]
+    },
+    "up_shot_dmg": {
+      "name": "重型霰彈",
+      "text": "shotgun hits harder",
+      "mods": [
+        {
+          "on": "pump_shotgun",
+          "key": "damage",
+          "add": 20
+        }
+      ]
+    },
+    "up_shot_wide": {
+      "name": "廣角噴口",
+      "text": "shotgun cone is wider and reaches further",
+      "mods": [
+        {
+          "on": "pump_shotgun",
+          "key": "angle",
+          "add": 20
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "radius",
+          "add": 0.8
+        }
+      ]
+    },
+    "up_nade_big": {
+      "name": "加大藥量",
+      "text": "grenade blast is wider and hits harder",
+      "mods": [
+        {
+          "on": "frag",
+          "key": "radius",
+          "add": 0.7
+        },
+        {
+          "on": "frag",
+          "key": "damage",
+          "add": 30
+        }
+      ]
+    },
+    "up_nade_fast": {
+      "name": "手榴彈補給",
+      "text": "grenades are ready again sooner",
+      "mods": [
+        {
+          "on": "frag",
+          "key": "cooldown",
+          "mul": 0.6
+        }
+      ]
+    },
+    "up_conc": {
+      "name": "重擊",
+      "text": "concussion stuns longer and is ready sooner",
+      "mods": [
+        {
+          "on": "concussion",
+          "key": "stun",
+          "add": 0.8
+        },
+        {
+          "on": "concussion",
+          "key": "cooldown",
+          "mul": 0.75
+        }
+      ]
+    },
+    "up_armor": {
+      "name": "強化護甲",
+      "text": "more hp",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "hp",
+          "add": 80
+        }
+      ]
+    },
+    "up_suit": {
+      "name": "防護服",
+      "text": "takes less damage",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "taken",
+          "mul": 0.85
+        }
+      ]
+    },
+    "up_light": {
+      "name": "輕裝",
+      "text": "moves faster",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.12
         }
       ]
     }

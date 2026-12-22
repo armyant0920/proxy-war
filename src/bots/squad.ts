@@ -38,6 +38,15 @@ function heroes(obs: Observation): Map<number, ObsUnit> {
  * Same answer for every seat that asks (each seat's agent can run this on its own view).
  * `humans`: seats played by people — never given a job, but counted as covering where they are.
  */
+/** Spots a hero is sent to work (see the sim's interact command). */
+const WORKED = new Set(['switch', 'bomb', 'cargo', 'sample']);
+
+/** A spot `r` tiles from `o`, a different side for each of the squad (i: 0..3). */
+function around(o: { x: number; y: number }, i: number, r: number): { x: number; y: number } {
+  const side = [[1, 0], [-1, 0], [0, 1], [0, -1]][i % 4]!;
+  return { x: o.x + side[0]! * r, y: o.y + side[1]! * r };
+}
+
 type Job = { work?: ObsObjective; guard?: { x: number; y: number }; go?: { x: number; y: number }; follow?: boolean };
 
 export function squadPlan(obs: Observation, humans: number[] = []): Map<number, Job> {
@@ -52,7 +61,25 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
     for (const p of free) plan.set(p, { go: { x: exit.x, y: exit.y } });
     return plan;
   }
-  const jobs = active.filter((o) => o.kind !== 'extract');
+  // Hold a zone, bring down a target: everyone there, fighting (spread a little around the spot).
+  const all = active.find((o) => o.kind === 'hold' || o.kind === 'hunt');
+  if (all) {
+    free.forEach((p, i) => plan.set(p, { guard: around(all, i, all.kind === 'hold' ? Math.min(1.5, all.radius / 2) : 0) }));
+    return plan;
+  }
+  // Carrying cargo: the carrier heads for the drop; the others work the rest or cover it.
+  const drop = active.find((o) => o.kind === 'drop');
+  const carried = active.filter((o) => o.kind === 'cargo' && o.carrier);
+  for (const o of carried) {
+    const p = [...hs.values()].find((u) => u.id === o.carrier)?.owner;
+    if (p !== undefined && drop && free.includes(p)) plan.set(p, { go: { x: drop.x, y: drop.y } });
+  }
+  const jobs = active.filter((o) => WORKED.has(o.kind) && !(o.kind === 'cargo' && o.carrier));
+  if (!jobs.length && carried.length) {
+    let i = 0;
+    for (const p of free) if (!plan.has(p)) plan.set(p, { guard: around(carried[0]!, i++, 1.5) });
+    return plan;
+  }
   // Workers: for each job, the nearest free hero (a person already standing on it counts).
   const workers = new Map<number, number>();
   for (const o of jobs) {
@@ -60,7 +87,7 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
     if (human !== undefined) { workers.set(o.id, human); continue; }
     let best = -1, bd = Infinity;
     for (const p of free) {
-      if ([...workers.values()].includes(p)) continue;
+      if ([...workers.values()].includes(p) || plan.has(p)) continue;
       const d = d2(hs.get(p)!, o);
       if (d < bd - 1e-9) { best = p; bd = d; }
     }
@@ -69,7 +96,7 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
   // The rest cover the workers, spread over the jobs — but a person not on a job is not left
   // alone: the spare teammate nearest to them sticks with them (its instincts keep it close).
   const busy = new Set(workers.values());
-  let helpers = free.filter((p) => !busy.has(p));
+  let helpers = free.filter((p) => !busy.has(p) && !plan.has(p));
   const lead = humans.map((p) => hs.get(p)).find((u) => u && ![...workers.values()].includes(u.owner));
   if (lead && helpers.length) {
     let best = helpers[0]!;
@@ -91,6 +118,14 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
 
 /** The commands seat `seat` should give its hero now (nothing if it is already on the job). */
 export function squadCommands(obs: Observation, seat: number, humans: number[] = []): Command[] {
+  // A squad level reached: take an upgrade (the one it has fewest of; ties: the first offered).
+  const offers = obs.hero?.talentChoice;
+  if (offers?.length && !humans.includes(seat)) {
+    const had = (t: string) => obs.hero!.talents.filter((x) => x === t).length;
+    let best = 0;
+    offers.forEach((t, i) => { if (had(t) < had(offers[best]!)) best = i; });
+    return [{ type: 'chooseTalent', option: best }];
+  }
   const job = squadPlan(obs, humans).get(seat);
   const me = heroes(obs).get(seat);
   if (!job || !me) return [];

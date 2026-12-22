@@ -102,6 +102,8 @@ export interface Unit {
   leader?: EntityId;
   /** Creatures that hold a spot (a brute's room, a mortar's nest): where they keep to. */
   post?: Vec;
+  /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
+  carrying?: EntityId;
   /** A bloater swelling: it bursts (and is gone) at this tick. Already burst: popped. */
   popAt?: number;
   popped?: boolean;
@@ -200,6 +202,9 @@ export interface HeroState {
   respawnAt: number | null;
   /** Per skill slot: tick it is ready again. */
   readyAt: number[];
+  /** A squad mission's upgrades on offer now (pick one), and how many level-ups are still owed one (v0.55). */
+  offers?: string[];
+  owed?: number;
 }
 
 /** A delayed area hit (skill kind "strike"). */
@@ -304,8 +309,19 @@ export interface ShotEvent {
 /** One thing to do on a squad mission. */
 export interface MissionObjective {
   id: EntityId;
-  /** switch: held together with the other switches to open the doors; bomb: plant it; extract: everyone gets here. */
-  kind: 'switch' | 'bomb' | 'extract';
+  /**
+   * switch: held together with the other switches of its step to open doors; bomb: plant it;
+   * extract: everyone gets here; hold: keep a hero in the zone (no creature in it) until the time
+   * is up; cargo: pick it up and carry it to the `drop`; sample: walk over it; hunt: these
+   * creatures fall (v0.55).
+   */
+  kind: 'switch' | 'bomb' | 'extract' | 'hold' | 'cargo' | 'drop' | 'sample' | 'hunt';
+  /** Which step of the mission it belongs to (only that step's objectives can be worked). */
+  step: number;
+  /** cargo: the hero carrying it (0: on the ground). */
+  carrier?: EntityId;
+  /** hunt: the creatures to bring down. */
+  targets?: EntityId[];
   x: number;
   y: number;
   /** How close a hero must stand. */
@@ -323,8 +339,16 @@ export interface MissionObjective {
 }
 
 export interface Mission {
-  /** door: open the doors (switches); bomb: plant it; extract: get out before it goes off. */
-  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  /**
+   * What the current step is about (door: switches; bomb: plant it; extract: get out; hold:
+   * hold a zone; carry: carry cargo; hunt: bring down creatures; collect: pick up samples).
+   */
+  phase: MissionPhase;
+  /** The level's steps in order (each: what it is and what to tell the squad), and the current one. */
+  steps: { do: LevelStep['do']; text: string; opens?: string }[];
+  step: number;
+  /** Doors by group (layout character): opened by a switches step. */
+  doorGroups: Record<string, EntityId[]>;
   objectives: MissionObjective[];
   /** The squad's seats (one hero each) and the creatures' seat. */
   squad: PlayerId[];
@@ -336,8 +360,6 @@ export interface Mission {
   bombTimer: number;
   /** Tick the bomb goes off (once planted). */
   bombAt: number | null;
-  /** Props that open when the switches are done. */
-  doors: string;
   /** Seats played by a person: their heroes get no instincts (they move them). The first one leads. */
   humans: PlayerId[];
   /** The mission's clock is running (see Level.waitForOrders); until then nextWave and boss.at count from its start. */
@@ -363,6 +385,8 @@ export interface Mission {
   nextCrevice: number;
   /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
   boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
+  /** Squad XP and level for this mission only (v0.55; see Level.growth). */
+  growth?: { xp: number; level: number; levels: number[]; pool: string[]; step: number };
 }
 
 /**
@@ -371,8 +395,37 @@ export interface Mission {
  * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `n` a nest, and any
  * character listed in `creatures` a creature of that type.
  */
+export type MissionPhase = 'door' | 'bomb' | 'extract' | 'hold' | 'carry' | 'hunt' | 'collect' | 'won' | 'lost';
+
+/**
+ * One step of a level's mission (v0.55), done in order. `at`/`to`/`target`: layout characters
+ * (defaults: switches S opening doors D, bomb B, extract X, hold Z, carry K to Y, collect Q).
+ * `text`: what the squad is told when the step starts (plain words; a default otherwise).
+ */
+export interface LevelStep {
+  do: 'switches' | 'bomb' | 'hold' | 'carry' | 'hunt' | 'collect' | 'extract';
+  at?: string;
+  to?: string;
+  /** hunt: the layout character of the creatures to bring down. */
+  target?: string;
+  /** switches: the door group (layout character) they open. */
+  opens?: string;
+  /** hold: seconds to hold the zone; its radius in tiles (default 3). */
+  seconds?: number;
+  radius?: number;
+  text?: string;
+}
+
 export interface Level {
   name: string;
+  /** The mission, step by step (v0.55). Absent: switches (if any), the bomb, then the way out. */
+  steps?: LevelStep[];
+  /**
+   * Squad growth in this level only (v0.55): squad XP needed for each level (index = level - 1,
+   * so it starts at 0), XP for each step done, and the upgrades (talent ids) offered three at a
+   * time. Bugs give their `creature.xp`, obstacles their `xp` (a hive).
+   */
+  growth?: { levels: number[]; step?: number; pool: string[] };
   /** One or two plain sentences for the level list: what is special here. */
   brief?: string;
   /** The squad's hero (all four the same for now). */

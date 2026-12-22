@@ -206,7 +206,7 @@ describe('creatures', () => {
     // The crevices still let a few out now and then (v0.47): a cleared map is quiet, not empty.
     run(s, s.mission!.creviceWaves!.every + 1);
     expect(s.units.filter((u) => u.hp > 0 && u.crevice !== undefined).length).toBeGreaterThan(0);
-  });
+  }, 20000); // a long stretch of play (it ran close to the 5 s default)
 
   it('a hive does not send anything out while a hero stands next to it', () => {
     const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
