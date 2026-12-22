@@ -440,6 +440,12 @@ export class Hero3D {
     layer(b.model, def, a.clip, at, base === 'walk' ? (bone) => !legs.test(bone) : () => true);
   }
 
+  /** Pose the batches for these creature types now (a level's start), not when the first one shows up. */
+  prewarm(types: string[]): void {
+    if (this.failed) return;
+    for (const t of types) if (this.creatureDefs[t]) this.bugs.prepare(t);
+  }
+
   dispose(): void {
     this.reset();
     this.bugs.dispose();

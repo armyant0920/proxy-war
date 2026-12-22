@@ -7,7 +7,7 @@ export interface ClientLog {
   /** Every 5 s: frames per second, slowest frame (ms), average ms per frame in each part, stalls over 50 ms. */
   fps: { t: number; fps: number; worst: number; sim: number; draw: number; gl: number; other: number; stalls: number; steps: number }[];
   /** Every second: sticks held (and how far the aim stick is pushed), shots sent / refused, and the game second. */
-  sticks: { t: number; tick: number; move: boolean; aim: number | null; shots: number; refused: number; why?: string; music?: boolean; sound?: boolean }[];
+  sticks: { t: number; tick: number; move: boolean; aim: number | null; shots: number; refused: number; why?: string; music?: boolean; sound?: boolean; holds?: 'throw' | 'work' }[];
   /** Fingers (and mouse buttons): down / up / cancel / lost, which pointer, where, and the sticks' pointers after it. */
   input: { t: number; ev: string; id: number; kind: string; at: string; move: number | null; aim: number | null }[];
 }
@@ -55,11 +55,15 @@ export class DeviceLog {
   }
 
   /** Once per frame too: a snapshot each second. */
-  sticks(tick: number, move: boolean, aimPush: number | null, on: () => { music: boolean; sound: boolean }): void {
+  /**
+   * Once a second: the sticks and shots. `holds`: the aim stick was not meant to fire just then
+   * (aiming a grenade, which goes when let go; or working a mission spot, where nobody fires).
+   */
+  sticks(tick: number, move: boolean, aimPush: number | null, on: () => { music: boolean; sound: boolean; holds?: 'throw' | 'work' }): void {
     const t = this.now();
     if (t - this.sec.since < 1000) return;
-    const { music, sound } = on();
-    this.push('sticks', { t, tick, move, aim: aimPush === null ? null : Math.round(aimPush), shots: this.sec.shots, refused: this.sec.refused, ...(this.sec.why ? { why: this.sec.why } : {}), music, sound });
+    const { music, sound, holds } = on();
+    this.push('sticks', { t, tick, move, aim: aimPush === null ? null : Math.round(aimPush), shots: this.sec.shots, refused: this.sec.refused, ...(this.sec.why ? { why: this.sec.why } : {}), music, sound, ...(holds ? { holds } : {}) });
     this.sec = { shots: 0, refused: 0, why: '', since: t };
   }
 

@@ -30,6 +30,11 @@ export class CreatureBatch {
     return !!this.models[look];
   }
 
+  /** Make a look's frames now. */
+  prepare(look: string): void {
+    this.kind(look);
+  }
+
   /** Height of the look in model units (before the creature's scale). */
   height(look: string): number {
     return this.kind(look)?.height ?? 0.6;

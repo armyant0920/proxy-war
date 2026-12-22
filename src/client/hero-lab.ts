@@ -358,6 +358,9 @@ export class HeroLab {
     this.prev = null;
     this.renderer.reset();
     this.h3d.reset();
+    // Every kind of bug this level can bring, posed now (behind the briefing) rather than the
+    // first time one shows up, which froze phones for a moment mid-fight.
+    if (this.scene === 'squad') this.h3d.prewarm(levelCreatures(this.level().level, this.state));
     this.steerSent = { dx: 0, dy: 0 };
     this.queue = [{ type: 'steer', unitIds: [this.heroId()], dx: 0, dy: 0 }];
     const hu = this.state.units.find((u) => u.id === this.heroId());
@@ -489,7 +492,7 @@ export class HeroLab {
     pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0, other };
     this.dlog.frame(dt, simT, drawT - (pf.gl - gl0), pf.gl - gl0, other, this.stepsThisFrame);
     const a = this.aimStick;
-    this.dlog.sticks(this.state.tick, !!this.stick, a ? Math.hypot(a.x - a.x0, a.y - a.y0) : null, () => ({ music: this.scene === 'squad' && !isMusicOff(), sound: !isMuted() }));
+    this.dlog.sticks(this.state.tick, !!this.stick, a ? Math.hypot(a.x - a.x0, a.y - a.y0) : null, () => ({ music: this.scene === 'squad' && !isMusicOff(), sound: !isMuted(), holds: a && this.throwing() ? 'throw' : a && this.working() ? 'work' : undefined }));
     this.stepsThisFrame = 0;
   }
 
@@ -1853,4 +1856,14 @@ function loadCleared(): string[] {
 function markCleared(id: string): void {
   const c = loadCleared();
   if (!c.includes(id)) saveKey(CLEARED_KEY, JSON.stringify([...c, id]));
+}
+
+/** The creature types a level can field: placed ones, waves, crevices and its hunter. */
+function levelCreatures(level: Level, state: GameState): string[] {
+  const out = new Set<string>(Object.values(level.creatures ?? {}));
+  for (const k of level.waves?.kinds ?? []) out.add(k);
+  for (const k of level.crevices?.kinds ?? []) out.add(k);
+  if (level.boss) out.add(level.boss.type);
+  for (const u of state.units) if (u.owner === state.mission?.creatures) out.add(u.type);
+  return [...out].sort();
 }
