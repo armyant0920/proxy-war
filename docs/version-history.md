@@ -2,6 +2,11 @@
 
 每個版本一筆：為什麼改、解決什麼、重要決策。新的在上面。
 
+## v0.53.3 — 拆 `main.ts` 第 1 步：瀏覽器記住的 AI 設定搬到 `client/llm-settings.ts`（2026-12-22）
+
+- **為什麼**：品質巡檢（#132）。`src/client/main.ts` 三千多行，每個接手的 AI 讀它都要花很多上下文；拆分計畫在 #133，一個檔一個 PR。
+- 純搬動、不改行為：`cfgFromSaved`、`loadLlmSettings`、`saveLlmSettings`、`loadAiChoices` 原封不動搬出去，測試沒有改。
+
 ## v0.53.2 — 程式碼品質檢查加進 `npm run check`（2026-12-22）
 
 - **為什麼**：使用者同意 Claude 的建議：讓每個對話（開發與巡檢）提交前都擋下新的品質問題，已知的 173 項慢慢減少。
