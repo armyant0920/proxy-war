@@ -27,8 +27,8 @@ function titleActions(app: App, el: HTMLElement, a: string | undefined): void {
       app.startSkirmish();
       return;
     case 'mmOnline':
-      app.openOnlineDialog();
-      if (app.lobbyBase && !app.lobbyInfo) void app.onlineConnect();
+      app.onlineRooms.openOnlineDialog();
+      if (app.onlineRooms.lobbyBase && !app.onlineRooms.lobbyInfo) void app.onlineRooms.onlineConnect();
       return;
     case 'mmLlm':
       app.openLlmDialog();
@@ -217,21 +217,21 @@ function aiActions(app: App, el: HTMLElement, a: string | undefined): void {
       app.openLlmDialog();
       break;
     case 'online':
-      app.openOnlineDialog();
-      if (app.lobbyBase && !app.lobbyInfo) void app.onlineConnect();
+      app.onlineRooms.openOnlineDialog();
+      if (app.onlineRooms.lobbyBase && !app.onlineRooms.lobbyInfo) void app.onlineRooms.onlineConnect();
       break;
     case 'onlineConnect':
-      void app.onlineConnect();
+      void app.onlineRooms.onlineConnect();
       break;
     case 'onlineCreate':
-      void app.onlineCreate();
+      void app.onlineRooms.onlineCreate();
       break;
     case 'onlineJoin':
     case 'onlineWatch':
-      app.joinRoom(app.lobbyBase, el.dataset.code!, a === 'onlineJoin' ? 'human' : 'spectator', Number(el.dataset.seat));
+      app.onlineRooms.joinRoom(app.onlineRooms.lobbyBase, el.dataset.code!, a === 'onlineJoin' ? 'human' : 'spectator', Number(el.dataset.seat));
       break;
     case 'onlineLeave':
-      app.leaveOnline();
+      app.onlineRooms.leaveOnline();
       break;
     case 'llmGo':
       app.llmGo();
