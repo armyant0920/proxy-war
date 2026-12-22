@@ -7,7 +7,7 @@
 import { LAB_CONTENT } from '../content/lab';
 import { observe, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
 import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
-import { createMission, step, type Level, type ObsObjective } from '../sim/index';
+import { createMission, step, type Level, type ObsMission, type ObsObjective } from '../sim/index';
 import { SQUAD_CONTENT, SQUAD_LEVELS } from '../content/squad';
 import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
@@ -1138,9 +1138,9 @@ export class HeroLab {
   private squadNews(now: number): void {
     const m = this.obs.mission, pm = this.prev?.mission;
     if (!m) return;
-    if (pm && pm.phase !== m.phase) {
-      if (m.phase === 'bomb') this.toast('閘門打開了！到炸彈點裝炸彈');
-      else if (m.phase === 'extract') this.toast(`炸彈裝好了！${Math.round(m.bombIn ?? 0)} 秒內全員到撤離點`);
+    if (pm && pm.step.at !== m.step.at && m.phase !== 'won' && m.phase !== 'lost') {
+      const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : '這一步完成了！';
+      this.toast(was + (m.step.text || STEP_TOAST[m.phase]?.(m) || ''));
     }
     const say = (u: ObsUnit, key: string, every = 8000) => {
       const k = `${u.owner}:${key}`;
@@ -1211,7 +1211,9 @@ export class HeroLab {
   private jobHere(): ObsObjective | undefined {
     const h = this.hero(), m = this.obs.mission;
     if (!h || !m) return undefined;
-    return m.objectives.find((o) => o.active && o.kind !== 'extract' && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
+    const held = m.objectives.find((o) => o.kind === 'cargo' && o.carrier === h.id);
+    if (held) return held;
+    return m.objectives.find((o) => o.active && HAND_JOB.has(o.kind) && !o.carrier && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
   }
 
   private working(): boolean {
@@ -1234,13 +1236,13 @@ export class HeroLab {
     const sw = m.objectives.filter((o) => o.kind === 'switch');
     const bomb = m.objectives.find((o) => o.kind === 'bomb');
     const bar = (v: number) => `<i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i>`;
-    const line = m.phase === 'door'
+    const line = STEP_LINE[m.phase]?.(m, bar) ?? (m.phase === 'door'
       ? `兩個開關要<b>同時</b>有人按住，閘門才會打開 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">按住的人：${sw.filter((o) => o.by).length} / ${sw.length}${sw.some((o) => o.slowed) ? '・<b>被攻擊，變慢了</b>' : ''}</span>`
       : m.phase === 'bomb'
         ? `到閘門後面的炸彈點裝炸彈（被打會變慢）${bar(bomb?.progress ?? 0)}${bomb?.slowed ? '<br><span class="dim"><b>被攻擊，變慢了</b></span>' : ''}`
         : m.phase === 'extract'
           ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
-          : m.phase === 'won' ? '任務成功' : '任務失敗';
+          : m.phase === 'won' ? '任務成功' : '任務失敗');
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
     // Nests: how many still stand (each one broken means fewer bugs coming).
     const nests = m.nests && m.phase !== 'won' && m.phase !== 'lost'
@@ -1253,7 +1255,7 @@ export class HeroLab {
     const spot = (id: number) => {
       const o = m.objectives.find((x) => x.id === id);
       if (!o) return '任務點';
-      if (o.kind !== 'switch') return o.kind === 'bomb' ? '炸彈點' : '撤離點';
+      if (o.kind !== 'switch') return SPOT_NAME[o.kind];
       const sws = m.objectives.filter((x) => x.kind === 'switch');
       return sws.length > 1 ? `${o.x < Math.max(...sws.map((x) => x.x)) ? '左邊' : '右邊'}的開關` : '開關';
     };
@@ -1263,13 +1265,16 @@ export class HeroLab {
       const ret = m.returning.find((r) => r.player === seat);
       return (o ? orderText(this.obs, o, spot) : '—') + (b?.action ? (b.action.kind === 'attack' ? '・集中火力' : '・丟手榴彈') : '') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
     }, (seat) => SQUAD_COLORS[seat]!);
-    const html = `<b>任務</b> ${line}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`;
+    const gr = m.growth && m.phase !== 'won' && m.phase !== 'lost'
+      ? `<br><span class="dim">小隊等級 ${m.growth.level}${m.growth.next !== null ? ` ${bar((m.growth.xp - m.growth.from) / Math.max(1, m.growth.next - m.growth.from))}` : '（最高）'}</span>`
+      : '';
+    const html = `<b>任務</b> ${line}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`;
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
-    const show = !!job && !this.working();
+    const show = !!job && (!this.working() || !!job.carrier);
     act.hidden = !show;
     if (show) {
-      const t = job!.kind === 'bomb' ? '裝炸彈' : '按住開關';
+      const t = job!.kind === 'bomb' ? '裝炸彈' : job!.kind === 'cargo' ? (job!.carrier ? '放下' : '搬起來') : '按住開關';
       if (act.textContent !== t) act.textContent = t;
     }
   }
@@ -1313,7 +1318,7 @@ export class HeroLab {
     for (const o of m.objectives) {
       if (!o.active && !(o.kind === 'extract' && !o.done)) continue;
       const p = this.toScreen(o.x, o.y);
-      const label = o.kind === 'switch' ? '開關' : o.kind === 'bomb' ? '炸彈點' : '撤離點';
+      const label = SPOT_NAME[o.kind];
       const inside = p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30;
       if (inside) {
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -1655,7 +1660,8 @@ export class HeroLab {
     if (tk !== this.talentKey) {
       this.talentKey = tk;
       tal.hidden = !c;
-      if (c) tal.innerHTML = `<b>升級了！選一個天賦</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}`;
+      const g = this.obs.mission?.growth;
+      if (c) tal.innerHTML = `<b>${g ? `小隊升到 ${g.level} 級！選一個強化（只在這一關有效）` : '升級了！選一個天賦'}</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}`;
     }
   }
 
@@ -1818,6 +1824,39 @@ export class HeroLab {
   }
 }
 
+/** What each mission spot is called on the field. */
+const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標' };
+
+/** Spots the hero works with the action button (samples are picked up by walking over them). */
+const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo']);
+
+/** The mission panel's line for the newer kinds of step (v0.55). */
+const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: number) => string) => string>> = {
+  hold: (m, bar) => {
+    const z = m.objectives.find((o) => o.kind === 'hold' && o.active);
+    return `守住標記的區域：有人站在裡面、裡面沒有蟲，進度才會走 ${bar(z?.progress ?? 0)}`;
+  },
+  carry: (m) => {
+    const c = m.objectives.filter((o) => o.kind === 'cargo');
+    return `把貨物搬到標記的地方（搬的人不能開火，走比較慢，隊友要掩護）<br><span class="dim">送到：${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・有人正在搬' : ''}</span>`;
+  },
+  hunt: () => '打倒標記的目標',
+  collect: (m) => {
+    const q = m.objectives.filter((o) => o.kind === 'sample' && o.step === m.step.at);
+    return `走過去撿起所有樣本 <span class="dim">${q.filter((o) => o.done).length} / ${q.length}</span>`;
+  },
+};
+
+/** What a new step tells the squad when the level gives no words of its own. */
+const STEP_TOAST: Partial<Record<ObsMission['phase'], (m: ObsMission) => string>> = {
+  bomb: () => '到炸彈點裝炸彈',
+  extract: (m) => (m.bombIn !== null ? `${Math.round(m.bombIn)} 秒內全員到撤離點` : '全員到撤離點'),
+  hold: () => '守住標記的區域',
+  carry: () => '把貨物搬到標記的地方',
+  hunt: () => '打倒標記的目標',
+  collect: () => '撿起所有樣本',
+};
+
 const SKILL_NO: Record<string, string> = {
   ON_COOLDOWN: '技能還在冷卻',
   STUNNED: '被暈眩了，暫時不能行動',
@@ -1828,7 +1867,7 @@ const SKILL_NO: Record<string, string> = {
 
 const KEY_NAMES: Record<string, string> = {
   damage: '傷害', radius: '範圍', angle: '角度', stun: '暈眩秒數', slow: '緩速秒數', distance: '擊退距離',
-  range: '射程', cooldown: '冷卻', hp: '生命', fuse: '引信秒數', speed: '速度', duration: '持續秒數', length: '長度', width: '寬度',
+  range: '射程', cooldown: '冷卻時間', taken: '受到的傷害', hp: '生命', fuse: '引信秒數', speed: '速度', duration: '持續秒數', length: '長度', width: '寬度',
 };
 
 function talentText(obs: Observation, id: string): string {
@@ -1836,7 +1875,8 @@ function talentText(obs: Observation, id: string): string {
   if (!t) return '';
   return t.mods.map((m) => {
     const what = m.on === 'hero' ? '英雄' : obs.content.skills[m.on]?.name ?? m.on;
-    return `${what}${KEY_NAMES[m.key] ?? m.key} ${m.add !== undefined ? (m.add > 0 ? `+${m.add}` : m.add) : `×${m.mul}`}`;
+    const pct = m.mul !== undefined ? Math.round((m.mul - 1) * 100) : 0;
+    return `${what}${KEY_NAMES[m.key] ?? m.key} ${m.add !== undefined ? (m.add > 0 ? `+${m.add}` : m.add) : `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`}`;
   }).join('，');
 }
 

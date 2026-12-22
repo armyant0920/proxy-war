@@ -5,7 +5,7 @@ import { heroOf, maxHp, pendingTalents, skillNumbers } from './heroes';
 import { incomePerSecond, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
-import type { EntityId, GameState, Order, PlayerId, ShotEvent, Vec } from './types';
+import type { EntityId, GameState, MissionObjective, MissionPhase, Order, PlayerId, ShotEvent, Vec } from './types';
 import { allied } from './teams';
 import { objectiveActive } from './mission';
 import { TICK_RATE } from './config';
@@ -90,8 +90,8 @@ export interface ObsHero {
   /** XP total for the next level; null at the top level. */
   nextXp: number | null;
   talents: string[];
-  /** Two talent ids to choose from, when a choice is waiting. */
-  talentChoice: [string, string] | null;
+  /** Talents on offer now: two at some levels (versus), three at each squad level in a mission with growth (v0.55). */
+  talentChoice: string[] | null;
   /** The hero unit, or null while it is dead. */
   unitId: EntityId | null;
   /** Ticks until it comes back (while dead). */
@@ -192,10 +192,15 @@ export interface Observation {
 
 export interface ObsObjective {
   id: EntityId;
-  kind: 'switch' | 'bomb' | 'extract';
+  /** See MissionObjective (switch, bomb, extract, hold, cargo, drop, sample, hunt). */
+  kind: MissionObjective['kind'];
+  /** The step it belongs to (see ObsMission.step). */
+  step: number;
   x: number;
   y: number;
   radius: number;
+  /** cargo: the hero carrying it (absent: on the ground). */
+  carrier?: EntityId;
   /** 0..1 of the work done. */
   progress: number;
   /** The hero working it now (0: nobody). */
@@ -208,7 +213,9 @@ export interface ObsObjective {
 }
 
 export interface ObsMission {
-  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  phase: MissionPhase;
+  /** The step now (counted from 0), how many there are, and what the squad is told about it (may be empty). */
+  step: { at: number; of: number; text: string };
   objectives: ObsObjective[];
   /** Seconds until the planted bomb goes off (null before planting). */
   bombIn: number | null;
@@ -223,6 +230,8 @@ export interface ObsMission {
   nests?: { left: number; total: number };
   /** Cracks in the ground that let out a few wandering creatures now and then (part of the map: always shown). */
   crevices?: Vec[];
+  /** Squad growth in this mission (v0.55): level, XP, XP the level started at, XP the next level needs (null: the top). */
+  growth?: { level: number; xp: number; from: number; next: number | null };
 }
 
 /**
@@ -345,8 +354,10 @@ function observeMission(state: GameState): ObsMission {
   const m = state.mission!;
   return {
     phase: m.phase,
+    step: { at: m.step, of: m.steps.length, text: m.steps[m.step]?.text ?? '' },
     objectives: m.objectives.map((o) => ({
-      id: o.id, kind: o.kind, x: o.x, y: o.y, radius: o.radius,
+      id: o.id, kind: o.kind, step: o.step, x: o.x, y: o.y, radius: o.radius,
+      ...(o.carrier ? { carrier: o.carrier } : {}),
       progress: o.hold > 0 ? Math.min(1, o.progress / o.hold) : o.done ? 1 : 0,
       by: o.by, done: o.done, active: objectiveActive(m, o),
       ...(o.by && state.tick < o.slowUntil ? { slowed: true } : {}),
@@ -360,6 +371,7 @@ function observeMission(state: GameState): ObsMission {
     ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null && m.begun ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
     begun: m.begun,
     ...(m.crevices.length ? { crevices: m.crevices.map((c) => ({ x: c.x, y: c.y })) } : {}),
+    ...(m.growth ? { growth: { level: m.growth.level, xp: m.growth.xp, from: m.growth.levels[m.growth.level - 1] ?? 0, next: m.growth.levels[m.growth.level] ?? null } } : {}),
     ...(m.builtNests ? { nests: { left: state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest).length, total: m.builtNests } } : {}),
   };
 }

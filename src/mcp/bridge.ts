@@ -621,8 +621,8 @@ export function createMcpServer(link: GameLink): McpServer {
     server.registerTool(
       'choose_talent',
       {
-        description: 'Take talent option 1 or 2 when your hero has a talent choice waiting (get_situation shows both). Costs one order.',
-        inputSchema: { option: z.number().int().min(1).max(2), why: whySchema },
+        description: 'Take talent option 1 or 2 (1-3 for a squad mission upgrade) when your hero has a talent choice waiting (get_situation shows them). Costs one order.',
+        inputSchema: { option: z.number().int().min(1).max(3), why: whySchema },
       },
       guard(async (a: { option: number; why?: string }) => {
         const r = await link.command(withWhy({ type: 'chooseTalent', option: a.option - 1 }, a.why));

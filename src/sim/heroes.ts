@@ -67,9 +67,11 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
   const hp = talentMod(state, h, 'hero', 'hp');
   const range = talentMod(state, h, 'hero', 'range');
   const leech = talentMod(state, h, 'hero', 'lifesteal');
+  const pace = talentMod(state, h, 'hero', 'speed');
+  const armour = talentMod(state, h, 'hero', 'taken');
   let damageMult = 1;
   let speedMult = 1;
-  let taken = 1;
+  let taken = armour.mul;
   for (const b of u.buffs) {
     damageMult *= b.p.damageMult ?? 1;
     speedMult *= b.p.speedMult ?? 1;
@@ -81,7 +83,7 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
     damage: def.damage * grow * damageMult * power,
     range: (def.range + range.add) * range.mul,
     cooldown: def.cooldown,
-    speed: def.speed * speedMult,
+    speed: (def.speed + pace.add) * pace.mul * speedMult,
     taken,
     lifesteal: leech.add,
   };
@@ -136,7 +138,9 @@ function spawnHero(state: GameState, pid: PlayerId): boolean {
 }
 
 /** Talent options waiting for a choice: the lowest talent level reached but not chosen. */
-export function pendingTalents(state: GameState, h: HeroState): [string, string] | null {
+export function pendingTalents(state: GameState, h: HeroState): string[] | null {
+  // A squad mission's upgrades (v0.55): three on offer at a time.
+  if (h.offers?.length) return h.offers;
   const levels = Object.keys(heroDef(state, h.id).talents).map(Number).sort((a, b) => a - b);
   const reached = levels.filter((l) => l <= h.level);
   if (h.talents.length >= reached.length) return null;
@@ -155,7 +159,7 @@ export function chooseTalent(state: GameState, pid: PlayerId, option: number): b
   return true;
 }
 
-export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS' | 'STUNNED' | 'BUSY';
+export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS' | 'STUNNED' | 'BUSY' | 'CARRYING';
 
 /** Cast skill `slot` of pid's hero. Target: a point for point skills, a unit id for unit skills. */
 export function useSkill(state: GameState, pid: PlayerId, slot: number, target: { x?: number; y?: number; unitId?: EntityId }): SkillError | null {
@@ -170,6 +174,8 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
   if (state.tick < h.readyAt[slot]!) return 'ON_COOLDOWN';
   if (stunned(u)) return 'STUNNED';
   if (state.tick < u.busyUntil || u.push) return 'BUSY';
+  // Both hands on the cargo (a squad mission): no weapons, no skills until it is put down.
+  if (u.carrying) return 'CARRYING';
   const n = skillNumbers(state, h, skill);
   if (def.kind === 'effects') {
     let px = u.x;

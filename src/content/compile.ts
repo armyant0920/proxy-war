@@ -119,6 +119,7 @@ export function validateContent(src: unknown): ContentError[] {
           else num(`${p}.creature.close.within`, cl.within, 0, 20);
         }
         for (const k of ['gather', 'near', 'keep', 'trigger', 'sense', 'guard', 'volley', 'gap']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+        if (c.xp !== undefined) num(`${p}.creature.xp`, c.xp, 0, 10000);
         if (c.line !== undefined && typeof c.line !== 'boolean') err(`${p}.creature.line`, 'must be true or false');
         if (c.look !== undefined && typeof c.look !== 'string') err(`${p}.creature.look`, 'must be a name');
       }
@@ -318,6 +319,7 @@ export function validateContent(src: unknown): ContentError[] {
   // Obstacles that go off when broken (a gas canister): plain numbers, no skill params.
   for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.onBreak !== undefined) effectsOk(`props.${k}.onBreak`, pr.onBreak, {}, 0);
   for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.nest !== undefined && typeof pr.nest !== 'boolean') err(`props.${k}.nest`, 'must be true or false');
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.xp !== undefined) num(`props.${k}.xp`, pr.xp, 0, 10000);
 
   const KINDS = ['buff', 'strike', 'dash', 'effects'];
   const TARGETS = ['self', 'point', 'unit', 'direction'];

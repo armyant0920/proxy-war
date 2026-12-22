@@ -319,7 +319,7 @@ function heroLines(obs: Observation): string[] {
   );
   if (h.talents.length) out.push(`  talents: ${h.talents.join(', ')}`);
   if (h.talentChoice)
-    out.push(`  TALENT CHOICE waiting (choose_talent 1 or 2): 1. ${h.talentChoice[0]} — ${obs.content.talents[h.talentChoice[0]]?.text} | 2. ${h.talentChoice[1]} — ${obs.content.talents[h.talentChoice[1]]?.text}`);
+    out.push(`  TALENT CHOICE waiting (choose_talent 1-${h.talentChoice.length}): ${h.talentChoice.map((t, i) => `${i + 1}. ${t} — ${obs.content.talents[t]?.text}`).join(' | ')}`);
   return out;
 }
 

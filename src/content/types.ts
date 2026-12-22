@@ -313,6 +313,8 @@ export interface CreatureDef {
   /** turret: shots in a row, and seconds between them. */
   volley?: number;
   gap?: number;
+  /** Squad XP when it falls (squad missions with growth; v0.55). */
+  xp?: number;
 }
 
 export interface PropDef {
@@ -328,4 +330,6 @@ export interface PropDef {
   nest?: boolean;
   /** The ground around it looks like this (a ground id) out to `radius` tiles while it stands (a hive's creep). */
   creep?: { ground: string; radius: number };
+  /** Squad XP when it breaks (squad missions with growth; v0.55). */
+  xp?: number;
 }

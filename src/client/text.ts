@@ -36,6 +36,7 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   FORTIFIED: '敵方在這個據點範圍內還有建築，要全部打掉才能佔',
   NO_MISSION: '這裡沒有這個任務',
   NOT_NOW: '現在還不能做這件事',
+  CARRYING: '手上搬著東西，不能開火（再按一次那個東西就放下）',
 };
 
 const GATEWAY_TEXT: Record<string, string> = {
