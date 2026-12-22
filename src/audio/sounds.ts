@@ -23,6 +23,13 @@ export const SLOTS: Slot[] = [
   { id: 'hunter_roar', name: '獵殺者出現', when: '獵殺者出現或更強地回來', group: '蟲群' },
   { id: 'spine', name: '刺針蟲射針', when: '刺針蟲瞄準（紅線）之後射出一根骨針，沿直線飛', group: '蟲群' },
   { id: 'rend', name: '獵殺者撕裂', when: '獵殺者預兆之後往前撕抓一大片', group: '蟲群' },
+  { id: 'bloat_pop', name: '爆囊蟲膨脹', when: '爆囊蟲停下來、身體脹大準備自爆（預警圈出現）', group: '蟲群' },
+  { id: 'bloat_boom', name: '爆囊蟲炸開', when: '爆囊蟲自爆或被打死時炸開，敵我都會傷到', group: '蟲群' },
+  { id: 'web_lob', name: '縛網蟲吐網', when: '縛網蟲把一團黏網拋出去（落地後踩到的人走不動）', group: '蟲群' },
+  { id: 'maul_slam', name: '重鎚獸舉鎚', when: '重鎚獸舉起雙鎚（前方扇形預警），接著砸下', group: '蟲群' },
+  { id: 'maul_stomp', name: '重鎚獸蓄力重踏', when: '有人貼近重鎚獸，牠蓄力準備重踏（周圍圓形預警）', group: '蟲群' },
+  { id: 'maul_hit', name: '重擊落地', when: '重鎚獸的重鎚或重踏落地，震碎掩體', group: '蟲群' },
+  { id: 'rot_shell', name: '腐炮蟲發射', when: '腐炮蟲發射一枚砲彈（一輪三發，咚、咚、咚）', group: '蟲群' },
   { id: 'hive_break', name: '蟲巢被打掉', when: '一個蟲巢（肉塊）被打爛，之後不再出蟲', group: '蟲群' },
   { id: 'gas_boom', name: '燃氣瓶爆炸', when: '燃氣瓶被打破爆炸，敵我都會傷到，可能連環引爆', group: '任務' },
   { id: 'prop_break', name: '障礙物打破', when: '木箱、掩體這類障礙物被打破', group: '任務' },
@@ -56,6 +63,35 @@ export const DEFAULT_SOUNDS: Record<string, Recipe> = {
   rend: { volume: 0.6, vary: 0.08, layers: [
     { wave: 'noise', duration: 0.32, attack: 0.03, gain: 0.9, filter: { type: 'bandpass', freq: 2600, freqEnd: 500, q: 1.1 } },
     { wave: 'sawtooth', duration: 0.3, freq: 140, freqEnd: 70, gain: 0.45, filter: { type: 'lowpass', freq: 700 } },
+  ] },
+  bloat_pop: { volume: 0.5, vary: 0.1, layers: [
+    { wave: 'noise', duration: 0.8, attack: 0.5, gain: 0.7, filter: { type: 'bandpass', freq: 600, freqEnd: 3200, q: 2 } },
+    { wave: 'sine', duration: 0.8, freq: 180, freqEnd: 520, gain: 0.3 },
+  ] },
+  bloat_boom: { volume: 0.7, vary: 0.08, layers: [
+    { wave: 'noise', duration: 0.5, gain: 1, filter: { type: 'lowpass', freq: 1600, freqEnd: 180 } },
+    { wave: 'sine', duration: 0.35, freq: 90, freqEnd: 35, gain: 0.8 },
+    { wave: 'noise', start: 0.04, duration: 0.25, gain: 0.35, filter: { type: 'bandpass', freq: 2400, q: 1.5 } },
+  ] },
+  web_lob: { volume: 0.4, vary: 0.12, layers: [
+    { wave: 'noise', duration: 0.25, attack: 0.05, gain: 0.6, filter: { type: 'bandpass', freq: 800, freqEnd: 1800, q: 3 } },
+    { wave: 'sine', duration: 0.08, freq: 600, freqEnd: 300, gain: 0.25, repeat: { times: 2, every: 0.09 } },
+  ] },
+  maul_slam: { volume: 0.55, vary: 0.06, layers: [
+    { wave: 'sawtooth', duration: 0.8, attack: 0.3, freq: 70, freqEnd: 95, gain: 0.5, filter: { type: 'lowpass', freq: 500 } },
+    { wave: 'noise', duration: 0.8, attack: 0.5, gain: 0.35, filter: { type: 'highpass', freq: 1500, freqEnd: 600 } },
+  ] },
+  maul_stomp: { volume: 0.55, vary: 0.06, layers: [
+    { wave: 'sawtooth', duration: 0.9, attack: 0.4, freq: 55, freqEnd: 80, gain: 0.55, filter: { type: 'lowpass', freq: 420 } },
+  ] },
+  maul_hit: { volume: 0.85, vary: 0.05, layers: [
+    { wave: 'sine', duration: 0.6, freq: 70, freqEnd: 28, gain: 1 },
+    { wave: 'noise', duration: 0.6, gain: 0.8, filter: { type: 'lowpass', freq: 1300, freqEnd: 120 } },
+    { wave: 'noise', start: 0.05, duration: 0.04, gain: 0.3, filter: { type: 'bandpass', freq: 2600, q: 2 }, repeat: { times: 4, every: 0.07 } },
+  ] },
+  rot_shell: { volume: 0.55, vary: 0.06, layers: [
+    { wave: 'sine', duration: 0.25, freq: 120, freqEnd: 50, gain: 0.9 },
+    { wave: 'noise', duration: 0.2, gain: 0.5, filter: { type: 'lowpass', freq: 800, freqEnd: 200 } },
   ] },
   hive_break: { volume: 0.7, vary: 0.05, layers: [
     { wave: 'noise', duration: 0.8, gain: 0.9, filter: { type: 'lowpass', freq: 900, freqEnd: 90 } },
