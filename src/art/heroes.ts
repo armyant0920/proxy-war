@@ -11,6 +11,7 @@ import bloater from './models/creatures/bloater.json';
 import webber from './models/creatures/webber.json';
 import brute from './models/creatures/brute.json';
 import mortar from './models/creatures/mortar.json';
+import titan from './models/creatures/titan.json';
 import { check, type ModelDef } from './rig';
 
 /** The game's names for the hero models. */
@@ -18,13 +19,13 @@ export const HERO_NAMES: Record<string, string> = { trooper: '突擊隊長', dum
 /** The game's names for the creature models (by unit type). */
 export const CREATURE_NAMES: Record<string, string> = {
   swarmer: '突擊蟲', spitter: '吐酸蟲', burrower: '鑽地蟲', stinger: '刺針蟲', hunter: '獵殺者',
-  bloater: '爆囊蟲', webber: '縛網蟲', brute: '重鎚獸', mortar: '腐炮蟲',
+  bloater: '爆囊蟲', webber: '縛網蟲', brute: '重鎚獸', mortar: '腐炮蟲', titan: '甲殼巨獸',
 };
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 export const defaultHeroes = (): Record<string, ModelDef> => clone({ trooper, dummy }) as unknown as Record<string, ModelDef>;
 export const defaultCreatures = (): Record<string, ModelDef> =>
-  clone({ swarmer, spitter, burrower, stinger, hunter, bloater, webber, brute, mortar }) as unknown as Record<string, ModelDef>;
+  clone({ swarmer, spitter, burrower, stinger, hunter, bloater, webber, brute, mortar, titan }) as unknown as Record<string, ModelDef>;
 
 const STORE = { heroes: 'pw-art-heroes-v1', creatures: 'pw-art-creatures-v1' } as const;
 type Group = keyof typeof STORE;

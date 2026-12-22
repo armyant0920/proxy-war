@@ -1,4 +1,5 @@
 import { unitDef, buildingDef, skillDef, heroDef, hasDef } from './defs';
+import { armourMult } from './boss';
 import { TICK_RATE, type HeroId, type SkillParams } from './config';
 import { createUnit, getUnit, spawnPointFor } from './entities';
 import { dist, distToRect } from './geometry';
@@ -100,7 +101,7 @@ export function maxHp(state: GameState, u: Unit): number {
 export function applyDamage(state: GameState, target: Unit | Building, amount: number, attacker?: Unit): number {
   let dealt = amount;
   if (!('tx' in target)) {
-    dealt = amount * unitStats(state, target).taken;
+    dealt = amount * unitStats(state, target).taken * armourMult(state, target, attacker);
     target.lastCombat = state.tick;
   }
   target.hp -= dealt;

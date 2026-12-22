@@ -102,6 +102,9 @@ export interface Unit {
   leader?: EntityId;
   /** Creatures that hold a spot (a brute's room, a mortar's nest): where they keep to. */
   post?: Vec;
+  /** An armoured creature: where its hard front faces (turns slowly; v0.55.2), and the hp phases it has passed. */
+  face?: Vec;
+  phase?: number;
   /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
   carrying?: EntityId;
   /** A bloater swelling: it bursts (and is gone) at this tick. Already burst: popped. */

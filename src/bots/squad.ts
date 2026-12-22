@@ -8,6 +8,8 @@ import type { Command, Observation, ObsObjective, ObsUnit } from '../sim/index';
 const CLEAR = 8;
 /** How far a spare teammate goes for supplies on the ground (tiles). */
 const LOOT = 12;
+/** How far round a hunted target the squad spreads (tiles). */
+const HUNT_RING = 4;
 
 const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
@@ -66,7 +68,8 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
   // Hold a zone, bring down a target: everyone there, fighting (spread a little around the spot).
   const all = active.find((o) => o.kind === 'hold' || o.kind === 'hunt');
   if (all) {
-    free.forEach((p, i) => plan.set(p, { guard: around(all, i, all.kind === 'hold' ? Math.min(1.5, all.radius / 2) : 0) }));
+    // A hunt: from four sides (a big one with a hard front can only face one of them).
+    free.forEach((p, i) => plan.set(p, { guard: around(all, i, all.kind === 'hold' ? Math.min(1.5, all.radius / 2) : HUNT_RING) }));
     return plan;
   }
   // Carrying cargo: the carrier heads for the drop; the others work the rest or cover it.

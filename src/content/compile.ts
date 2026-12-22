@@ -120,6 +120,22 @@ export function validateContent(src: unknown): ContentError[] {
         }
         for (const k of ['gather', 'near', 'keep', 'trigger', 'sense', 'guard', 'volley', 'gap']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
         if (c.xp !== undefined) num(`${p}.creature.xp`, c.xp, 0, 10000);
+        if (c.armor !== undefined) {
+          const a = c.armor as Record<string, unknown>;
+          if (!isObj(a)) err(`${p}.creature.armor`, 'must be { front, back, turn }');
+          else { num(`${p}.creature.armor.front`, a.front, 0, 10); num(`${p}.creature.armor.back`, a.back, 0, 10); num(`${p}.creature.armor.turn`, a.turn, 0.1, 30); }
+        }
+        if (c.phases !== undefined) {
+          if (!Array.isArray(c.phases)) err(`${p}.creature.phases`, 'must be a list of { below, summon? }');
+          else (c.phases as unknown[]).forEach((ph, i) => {
+            const q = `${p}.creature.phases[${i}]`;
+            if (!isObj(ph)) return err(q, 'must be { below, summon? }');
+            num(`${q}.below`, ph.below, 0, 1);
+            const sm = ph.summon as Record<string, unknown> | undefined;
+            if (sm !== undefined && (!isObj(sm) || !isObj(units[sm.type as string]))) err(`${q}.summon`, 'must be { type: a unit id, count }');
+            else if (sm) num(`${q}.summon.count`, sm.count, 0, 20);
+          });
+        }
         if (c.line !== undefined && typeof c.line !== 'boolean') err(`${p}.creature.line`, 'must be true or false');
         if (c.look !== undefined && typeof c.look !== 'string') err(`${p}.creature.look`, 'must be a name');
       }
