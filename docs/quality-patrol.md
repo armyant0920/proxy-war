@@ -47,7 +47,7 @@
 
 ## 程式碼品質（v0.53 訂）
 
-目的是讓下一個接手的人（多半是另一個 AI）讀得快、改得安全，不是追分數。`npm run quality` 量出下面每一條，和 `docs/quality-baseline.json`（訂規範當時的狀態）比較：基準裡的是「已知」，要慢慢減少；不在基準裡的是「新的」，不該出現。`npm run quality -- --strict` 有新問題就失敗。
+目的是讓下一個接手的人（多半是另一個 AI）讀得快、改得安全，不是追分數。`npm run quality` 量出下面每一條，和 `docs/quality-baseline.json`（訂規範當時的狀態）比較：基準裡的是「已知」，要慢慢減少；不在基準裡的是「新的」，不該出現。`npm run quality -- --strict` 有新問題就失敗；它在 `npm run check` 裡（v0.53.2 起，使用者同意），所以任何對話提交前都會擋下新的問題。已知的問題不會擋，修掉之後執行 `npm run quality -- --baseline` 讓基準變少。
 
 ### 規範
 
