@@ -1,0 +1,117 @@
+{
+  "name": "燃料倉庫（第二關）",
+  "hero": "trooper_follow",
+  "brief": "倉庫裡滿是燃氣瓶和會自爆的爆囊蟲：在遠處把牠打爆，或讓牠在蟲群和燃氣瓶旁邊炸開。兩個開關打開閘門，炸掉東邊的燃料槽。",
+  "creatures": {
+    "m": "swarmer",
+    "p": "spitter",
+    "b": "bloater"
+  },
+  "waitForOrders": true,
+  "respawn": 15,
+  "switchHold": 8,
+  "bombHold": 15,
+  "bombTimer": 50,
+  "reach": {
+    "switch": 1.3,
+    "bomb": 1.6,
+    "extract": 3
+  },
+  "waves": {
+    "first": 20,
+    "every": 26,
+    "size": 4,
+    "cap": 12,
+    "perNest": 6,
+    "kinds": [
+      "bloater",
+      "swarmer",
+      "swarmer",
+      "bloater"
+    ],
+    "extractEvery": 13,
+    "rallyAt": 4
+  },
+  "crevices": {
+    "first": 30,
+    "every": 45,
+    "size": 2,
+    "cap": 2,
+    "kinds": [
+      "bloater",
+      "swarmer"
+    ]
+  },
+  "layout": [
+    "################################################",
+    "#...........#.v....H...........n.#............n#",
+    "#...........#.................S..#.............#",
+    "#...........#.....g...bb....m....#......##.....#",
+    "#.......g...#....................#..g...##.....#",
+    "#...........#..#######..#######..#.............#",
+    "#...........#....................#.......g.....#",
+    "#...........#.x............g.m...#.............#",
+    "#........r..#..........x.........#..........b..#",
+    "#...........#....................#...........b.#",
+    "#..............#####..#########..#....cc.......#",
+    "#................................#.............#",
+    "#...................g.....bb...x.D.............#",
+    "#...1.2..........................D.............#",
+    "#...............cc...........g...D........B....#",
+    "#.................m..............D.............#",
+    "#...3.4...................cc.....D..m..........#",
+    "#................g..........m....D.............#",
+    "#................................#.............#",
+    "#..............#########..#####..#....cc.......#",
+    "#...........#....................#...........g.#",
+    "#.......r...#.......bb...g.....x.#.........mm..#",
+    "#...........#.x..............p...#.............#",
+    "#...........#....................#.............#",
+    "#..X........#..#######..#######..#......##..g..#",
+    "#...........#....................#......##.....#",
+    "#...........#......m.g...b.......#.............#",
+    "#...........#...H......x....g.S..#.............#",
+    "#...........#.v..................#............n#",
+    "################################################"
+  ],
+  "ground": {
+    "default": "sand",
+    "key": {
+      "c": "cracked_concrete",
+      "m": "metal",
+      "h": "hazard_bay"
+    },
+    "layout": [
+      "................................................",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmhhhhhhhhh.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      ".............cccccccccccccccccccc.mmmmmmmmmmmmm.",
+      "................................................"
+    ]
+  }
+}

@@ -9,6 +9,23 @@ const CLEAR = 8;
 
 const d2 = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 
+/**
+ * Nothing solid between two points: no rock and no door (sampled every half tile). An enemy
+ * behind a closed door or a wall is no danger to a mission spot (it cannot be fought from there either).
+ */
+function open(obs: Observation, a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  const W = obs.map.width;
+  const doors = obs.props.filter((p) => p.hp > 0 && obs.content.props[p.type]?.unbreakable);
+  const n = Math.ceil(Math.sqrt(d2(a, b)) * 2);
+  for (let i = 1; i < n; i++) {
+    const x = a.x + ((b.x - a.x) * i) / n, y = a.y + ((b.y - a.y) * i) / n;
+    const tx = Math.floor(x), ty = Math.floor(y);
+    if (obs.map.terrain[ty * W + tx] !== 0) return false;
+    if (doors.some((p) => tx >= p.tx && tx < p.tx + p.w && ty >= p.ty && ty < p.ty + p.h)) return false;
+  }
+  return true;
+}
+
 /** Each squad seat's hero (alive), in seat order. */
 function heroes(obs: Observation): Map<number, ObsUnit> {
   const out = new Map<number, ObsUnit>();
@@ -82,7 +99,7 @@ export function squadCommands(obs: Observation, seat: number, humans: number[] =
   if (job.work) {
     // Enemies in sight near the spot: clear them first (getting hit stops the work anyway).
     const w = job.work;
-    const danger = obs.units.some((u) => u.hp > 0 && !obs.allies.includes(u.owner) && d2(u, w) <= CLEAR * CLEAR);
+    const danger = obs.units.some((u) => u.hp > 0 && !obs.allies.includes(u.owner) && d2(u, w) <= CLEAR * CLEAR && open(obs, u, w));
     if (danger) {
       if (o?.type === 'guard' && !o.auto && d2(o, w) < 4) return [];
       return [{ type: 'guard', unitIds: [me.id], x: w.x, y: w.y }];
