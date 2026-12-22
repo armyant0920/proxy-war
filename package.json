@@ -11,7 +11,7 @@
     "quality": "tsx scripts/quality.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test && npm run build",
+    "check": "npm run typecheck && npm run quality -- --strict && npm run test && npm run build",
     "replay": "tsx scripts/replay.ts",
     "server": "npm run build && tsx src/server/main.ts",
     "agent": "tsx src/agents/ws-agent.ts",

@@ -36,6 +36,9 @@ const BASELINE_FILE = 'docs/quality-baseline.json';
 const baseline: Record<string, number> = fs.existsSync(BASELINE_FILE) ? (JSON.parse(fs.readFileSync(BASELINE_FILE, 'utf8')) as Record<string, number>) : {};
 const SELF = 'scripts/quality.ts';
 
+/** These fail --strict when new; the rest (files or functions only getting long, comments) are reported. */
+const BLOCKING = ['檔案太長', '函式太長', '資料夾依賴', '循環引用', '模擬核心', '型別寬鬆'];
+
 const ROOTS = ['src', 'scripts'];
 const files = ROOTS.flatMap((r) => walk(r)).filter((f) => f.endsWith('.ts')).sort();
 
@@ -161,8 +164,14 @@ if (args.includes('--baseline')) {
   fs.writeFileSync(BASELINE_FILE, `${JSON.stringify(b, Object.keys(b).sort(), 2)}\n`);
   console.log(`寫入 ${BASELINE_FILE}：${out.length} 項`);
 }
+const strict = args.includes('--strict');
 if (args.includes('--json')) {
   console.log(JSON.stringify(out, null, 2));
+} else if (strict) {
+  // Inside npm run check: one line, and only what is new.
+  const blocking = out.filter((x) => !x.known && BLOCKING.includes(x.rule));
+  console.log(`程式碼品質：${blocking.length ? `${blocking.length} 個新的問題` : '沒有新的問題'}（已知 ${out.filter((x) => x.known).length} 項，npm run quality 看全部）`);
+  for (const x of blocking) console.log(`- ${x.rule}：${x.where}：${x.detail}`);
 } else {
   const total = [...src.values()].reduce((a, s) => a + s.split('\n').length, 0);
   console.log(`程式碼品質報告：${files.length} 個檔、${total} 行（上限：檔 ${LIMITS.fileMax}、函式 ${LIMITS.fnMax} 行）\n`);
@@ -176,8 +185,8 @@ if (args.includes('--json')) {
     console.log('');
   }
 }
-const fresh = out.filter((x) => !x.known && ['檔案太長', '函式太長', '資料夾依賴', '循環引用', '模擬核心', '型別寬鬆'].includes(x.rule));
-if (args.includes('--strict') && fresh.length) {
-  console.error(`有 ${fresh.length} 個新的問題（不在已知清單裡）。`);
+const fresh = out.filter((x) => !x.known && BLOCKING.includes(x.rule));
+if (strict && fresh.length) {
+  console.error('這些問題不在 docs/quality-baseline.json 裡：請修好再提交（規範：docs/quality-patrol.md「程式碼品質」）。');
   process.exit(1);
 }
