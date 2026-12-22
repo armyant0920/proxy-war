@@ -17,3 +17,6 @@ Keep it readable from above at small size: a clear silhouette, a few big signatu
 
 /** For squad heroes: drawn live in 3D and much bigger on screen than RTS units. */
 export const HERO_INTRO = `You design a 3D hero for a top-down squad shooter. The player controls it up close: it is drawn live (not baked), about 70-100 pixels tall, from a camera tilted 55 degrees down. From above, the helmet, shoulders, backpack and gun are what the eye sees first: put detail there, keep the silhouette strong (broad shoulders, narrow waist, solid boots), give each colour a light and a dark step ("shade" on big plates), and drop tiny parts nobody sees.`;
+
+/** For squad creatures: drawn live in 3D, small on screen and many at once. */
+export const CREATURE_INTRO = `You design a 3D creature (an alien bug) for a top-down squad shooter. It is drawn live, about 30-60 pixels across, from a camera tilted 55 degrees down, with dozens on screen at once: the game draws every one of a kind together, from a few poses taken out of its idle, walk and attack clips. Make it read by its silhouette and one or two strong colours (glowing spots where it is dangerous); legs and a clear head end; few, chunky parts. Keep the bone names the clips use.`;

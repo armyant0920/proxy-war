@@ -2,18 +2,18 @@
 // The model is data (src/art/rig.ts); this screen previews it live, edits parts and colours,
 // and saves changes in this browser so the art test battlefield uses them.
 import { BUDGETS, build, check, dispose, modelStats, pose, THREE, type Look, type ModelDef, type PartDef } from '../art/rig';
-import { defaultHeroes, HERO_NAMES, heroModels, saveHero } from '../art/heroes';
+import { CREATURE_NAMES, creatureModels, defaultCreatures, defaultHeroes, HERO_NAMES, heroModels, saveCreature, saveHero } from '../art/heroes';
 import { defaultModels, MODEL_SETS } from '../art/bake';
 import { allSets, BUILTIN_SETS, customSets, deleteCustomSet, saveCustomSet } from '../art/sets';
 import { parseSpec, type ParsedSpec } from '../art/spec';
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
-import { FORMAT, HERO_INTRO, PROMPT_INTRO } from '../art/format';
+import { CREATURE_INTRO, FORMAT, HERO_INTRO, PROMPT_INTRO } from '../art/format';
 import { esc } from './html';
 
 const STORE = 'pw-art-models-v2';
 type ArtKind = 'units' | 'buildings';
 /** heroes: the squad heroes (drawn live in 3D, with a budget), the same in every set. */
-type Kind = ArtKind | 'heroes';
+type Kind = ArtKind | 'heroes' | 'creatures';
 export type Models = { units: Record<string, ModelDef>; buildings: Record<string, ModelDef> };
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -106,6 +106,7 @@ export class CharEditor {
   private def!: ModelDef;
   private models!: Models;
   private heroes: Record<string, ModelDef> = {};
+  private creatures: Record<string, ModelDef> = {};
   /** Show the model as a black shape: does it read at a glance? */
   private sil = false;
   private sel = -1;
@@ -220,6 +221,7 @@ export class CharEditor {
     this.set = set;
     this.models = loadArtModels(set);
     this.heroes = heroModels();
+    this.creatures = creatureModels();
     if (!this.id) this.pick('units', Object.keys(this.models.units)[0] ?? '');
     this.root.hidden = false;
     try {
@@ -268,27 +270,31 @@ export class CharEditor {
   }
 
   private source(kind: Kind): Record<string, ModelDef> {
-    return kind === 'heroes' ? this.heroes : this.models[kind];
+    return kind === 'heroes' ? this.heroes : kind === 'creatures' ? this.creatures : this.models[kind];
   }
 
   private names(kind: Kind, id: string): string {
-    return kind === 'heroes' ? (HERO_NAMES[id] ?? id) : this.artNames(kind, id);
+    return kind === 'heroes' ? (HERO_NAMES[id] ?? id) : kind === 'creatures' ? (CREATURE_NAMES[id] ?? id) : this.artNames(kind, id);
   }
 
   private defaultOf(kind: Kind, id: string): ModelDef {
-    return clone(kind === 'heroes' ? defaultHeroes()[id]! : defaultModels(this.set)[kind][id]!);
+    return clone(kind === 'heroes' ? defaultHeroes()[id]! : kind === 'creatures' ? defaultCreatures()[id]! : defaultModels(this.set)[kind][id]!);
   }
 
   /** What the model is, for Claude. */
   private what(): string {
     if (this.kind === 'units') return 'a unit';
     if (this.kind === 'buildings') return 'a building';
+    if (this.kind === 'creatures') {
+      const c = BUDGETS.creature;
+      return `a creature of the squad mode, drawn live in 3D in batches with every other one of its kind (dozens on screen); keep its bone names and its idle, walk and attack clips, and stay within ${c.parts} parts (a mirrored part counts twice) and ${c.triangles} triangles`;
+    }
     const b = BUDGETS.hero;
     return `a squad hero the player controls, drawn live in 3D; stay within ${b.parts} parts (a mirrored part counts twice), ${b.triangles} triangles and ${b.batches} draw calls`;
   }
 
   private intro(): string {
-    return this.kind === 'heroes' ? HERO_INTRO : PROMPT_INTRO;
+    return this.kind === 'heroes' ? HERO_INTRO : this.kind === 'creatures' ? CREATURE_INTRO : PROMPT_INTRO;
   }
 
   /** Record the current model so 復原 can come back to it, then change it. */
@@ -304,6 +310,7 @@ export class CharEditor {
     if (!errs.length) {
       this.source(this.kind)[this.id] = clone(this.def);
       if (this.kind === 'heroes') saveHero(this.id, this.def);
+      else if (this.kind === 'creatures') saveCreature(this.id, this.def);
       else saveModel(this.set, this.kind, this.id, this.def);
     }
     this.rebuild();
@@ -350,6 +357,13 @@ export class CharEditor {
     let st;
     try { st = modelStats(this.def); } catch { el.innerHTML = ''; return; }
     const n = (v: number) => v.toLocaleString('en-US');
+    if (this.kind === 'creatures') {
+      const c = BUDGETS.creature;
+      const over = st.parts > c.parts || st.triangles > c.triangles;
+      el.innerHTML = `<span class="${st.parts > c.parts ? 'me-bad' : ''}" title="左右對稱的零件算兩個">零件 ${n(st.parts)}／${n(c.parts)}</span>・<span class="${st.triangles > c.triangles ? 'me-bad' : ''}" title="同種的蟲一起畫，一隻的面數越少，一大群越順">三角形 ${n(st.triangles)}／${n(c.triangles)}</span>
+        ${over ? '<b class="me-bad">超過小怪的預算，蟲一多手機可能會卡</b>' : '<span class="dim">在小怪的預算內</span>'}`;
+      return;
+    }
     if (this.kind !== 'heroes') {
       el.innerHTML = `零件 ${n(st.parts)}・三角形 ${n(st.triangles)}<span class="dim">（戰場上先畫成圖片，不限制）</span>`;
       return;
@@ -405,14 +419,14 @@ export class CharEditor {
       g.fillRect(0, 0, 96, 96);
       if (this.helper) this.helper.visible = false;
       // Heroes are drawn much bigger, from the squad camera's angle.
-      const px = this.kind === 'heroes' ? 90 : this.kind === 'units' ? 40 : 72;
+      const px = this.kind === 'heroes' ? 90 : this.kind === 'units' || this.kind === 'creatures' ? 40 : 72;
       gl.setViewport(0, 0, px, px);
       gl.setScissor(0, 0, px, px);
       gl.setScissorTest(true);
       gl.setClearColor(0x000000, 0);
       gl.clear();
       this.scene.overrideMaterial = this.sil ? SIL : null;
-      gl.render(this.scene, this.camera(px, px, 0, this.kind === 'heroes' ? 55 : 50, 1.1));
+      gl.render(this.scene, this.camera(px, px, 0, this.kind === 'heroes' || this.kind === 'creatures' ? 55 : 50, 1.1));
       gl.setScissorTest(false);
       if (this.helper) this.helper.visible = true;
       g.imageSmoothingEnabled = this.look !== 'pixel';
@@ -467,6 +481,7 @@ export class CharEditor {
       <div class="ce-group">單位</div>${Object.keys(this.models.units).map((id) => row('units', id)).join('')}
       <div class="ce-group">建築</div>${Object.keys(this.models.buildings).map((id) => row('buildings', id)).join('')}
       <div class="ce-group">小隊英雄</div>${Object.keys(this.heroes).map((id) => row('heroes', id)).join('')}
+      <div class="ce-group">小隊的蟲</div>${Object.keys(this.creatures).map((id) => row('creatures', id)).join('')}
       <p class="dim ch-note">兵種和建築是現有遊戲內容；外觀只是測試用，世界觀還沒決定。</p>`;
     this.q('chTitle').textContent = `${this.names(this.kind, this.id)}：${this.def?.name ?? ''}`;
     this.root.querySelectorAll<HTMLButtonElement>('[data-clip]').forEach((b) => b.classList.toggle('on', b.dataset.clip === this.clip));
@@ -690,6 +705,7 @@ Reply with ONLY one JSON object: {"say": "one short sentence in Traditional Chin
         if (!confirm(`把「${this.names(this.kind, this.id)}」的外觀換回預設？`)) return;
         this.edit((m) => { for (const k of Object.keys(m)) delete (m as unknown as Record<string, unknown>)[k]; Object.assign(m, this.defaultOf(this.kind, this.id)); });
         if (this.kind === 'heroes') saveHero(this.id, null);
+        else if (this.kind === 'creatures') saveCreature(this.id, null);
         else saveModel(this.set, this.kind, this.id, null);
         this.sel = -1;
         this.renderSide();

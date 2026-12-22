@@ -8,6 +8,11 @@ import { heroModels } from '../art/heroes';
 import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
+import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
+import { creatureModels } from '../art/heroes';
+
+/** A creature drawn in a batch: what it looks like now (where it faces, what it is doing). */
+interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
 
 /** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
 export function labModels(): Record<string, ModelDef> {
@@ -107,9 +112,14 @@ export class Hero3D {
   el = 55;
   failed = false;
   private lastNow = 0;
+  private bugs: CreatureBatch;
+  private creatureDefs: Record<string, ModelDef>;
+  private bugState = new Map<number, Bug>();
 
   constructor(models = labModels()) {
     this.models = models;
+    this.creatureDefs = creatureModels();
+    this.bugs = new CreatureBatch(this.scene, this.creatureDefs);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.95));
     const sun = new THREE.DirectionalLight(0xffffff, 2.1);
     sun.position.set(-4, 10, 6);
@@ -150,7 +160,7 @@ export class Hero3D {
 
   /** This unit's body is drawn here (the 2D renderer then only draws its ground marks). */
   has(u: ObsUnit): boolean {
-    return !this.failed && !!this.models[u.type];
+    return !this.failed && (!!this.models[u.type] || (!u.burrowed && !!this.creatureDefs[u.type]));
   }
 
   /** Where a unit's body faces now (radians, as atan2(dx, dy) on the ground), if drawn here. */
@@ -165,7 +175,7 @@ export class Hero3D {
 
   /** Height of a unit's body in tiles (for bars and marks over its head). */
   heightOf(u: ObsUnit): number {
-    return this.bodies.get(u.id)?.height ?? 1.6;
+    return this.bodies.get(u.id)?.height ?? this.bugState.get(u.id)?.height ?? 1.6;
   }
 
   /**
@@ -188,11 +198,17 @@ export class Hero3D {
       dispose(g);
     }
     this.props.clear();
+    this.bugState.clear();
   }
 
   /** Events of one tick: start clips (shots, skills, hits). */
   events(events: ShotEvent[], obs: Observation, now: number): void {
     for (const e of events) {
+      const bug = this.bugState.get(e.shooterId);
+      if (bug && bug.dead === null && (e.fx === 'cast' || (!e.fx && !e.blast))) {
+        bug.action = now;
+        bug.face = Math.atan2(e.x2 - e.x1, e.y2 - e.y1);
+      }
       const b = this.bodies.get(e.shooterId);
       if (b && b.dead === null) {
         if (e.fx === 'cast') {
@@ -291,7 +307,12 @@ export class Hero3D {
     // Units.
     const before = new Map((prev?.units ?? []).map((u) => [u.id, u]));
     const live = new Set<number>();
+    this.bugs.begin();
     for (const u of obs.units) {
+      if (!this.models[u.type] && this.creatureDefs[u.type]) {
+        if (!u.burrowed) { live.add(u.id); this.creature(obs, u, before.get(u.id), alpha, now, dt); }
+        continue;
+      }
       const def = this.models[u.type];
       if (!def) continue;
       live.add(u.id);
@@ -330,6 +351,20 @@ export class Hero3D {
       this.posed(b, u, now);
       b.seen = now;
     }
+    // Creatures gone: one that vanished where we can see it died (it slumps and sinks); others just go.
+    for (const [id, g] of this.bugState) {
+      if (live.has(id)) continue;
+      if (g.dead === null) {
+        const tx = Math.floor(g.x), ty = Math.floor(g.y);
+        const seen = tx >= 0 && ty >= 0 && tx < obs.map.width && ty < obs.map.height && obs.vision[ty * obs.map.width + tx] === VISIBLE;
+        if (!seen) { this.bugState.delete(id); continue; }
+        g.dead = now;
+      }
+      const t = (now - g.dead) / 1000;
+      if (t > 1.4) { this.bugState.delete(id); continue; }
+      this.bugs.place(g.look, g.x, g.y, g.face, g.scale * (1 - Math.max(0, t - 0.8) * 0.6), 'idle', 0, Math.max(0, t - 0.5) * 0.5 * g.scale, Math.min(1, t * 4) * 0.5);
+    }
+    this.bugs.end();
     // The dead: play the death, lie there, sink away.
     for (const [id, b] of this.bodies) {
       if (live.has(id)) continue;
@@ -359,6 +394,32 @@ export class Hero3D {
     return this.canvas;
   }
 
+  /** One creature into its kind's batch: smoothed facing, its clip and moment. */
+  private creature(obs: Observation, u: ObsUnit, p: ObsUnit | undefined, alpha: number, now: number, dt: number): void {
+    let g = this.bugState.get(u.id);
+    if (!g) {
+      const size = CREATURE_SIZE[u.type] ?? 1;
+      const scale = unitDef(obs, u.type).radius * 2 * size;
+      g = { look: u.type, scale, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, moving: 0, x: u.x, y: u.y, dead: null, height: this.bugs.height(u.type) * scale };
+      this.bugState.set(u.id, g);
+    }
+    g.x = p ? p.x + (u.x - p.x) * alpha : u.x;
+    g.y = p ? p.y + (u.y - p.y) * alpha : u.y;
+    const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
+    g.moving = g.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
+    const len = (this.creatureDefs[g.look]?.anims?.attack?.length ?? 0.6) * 1000;
+    const acting = g.action !== null && now - g.action < Math.max(600, len);
+    if (!acting && p && step > 0.005 && !u.pushed) {
+      let d = Math.atan2(u.x - p.x, u.y - p.y) - g.face;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      g.face += d * (1 - Math.exp(-dt * 12));
+    }
+    const clip = acting ? 'attack' : g.moving > 0.5 ? 'walk' : 'idle';
+    const t = clip === 'attack' ? (now - g.action!) / 1000 : now / 1000 + u.id * 0.37;
+    this.bugs.place(g.look, g.x, g.y, g.face, g.scale, clip, t);
+  }
+
   private posed(b: Body, u: ObsUnit, now: number): void {
     const def = b.def;
     const stunned = (u.buffs ?? []).includes('status:stun');
@@ -381,6 +442,7 @@ export class Hero3D {
 
   dispose(): void {
     this.reset();
+    this.bugs.dispose();
     this.gl?.dispose();
   }
 }
