@@ -16,18 +16,17 @@ import {
   type UnitType,
   type Content,
   type GameMap,
-  type HeroId,
-  type Stance,
 } from '../sim/index';
 import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
-import { saveFile } from './save-file';
-import { bigScreenHelpHtml, DESKTOP_APP_URL, EXTENSION_URL, GAME_PAGE_URL, isFullscreen, LATEST_RELEASE_API, newerVersion, toggleFullscreen } from './screen';
+import { DESKTOP_APP_URL, EXTENSION_URL, GAME_PAGE_URL, isFullscreen, LATEST_RELEASE_API, newerVersion} from './screen';
 import { seatStatus } from './status';
 import { buildReport } from './report';
 import { bindInput } from './input';
 import { Hud } from './hud';
+import { OPPONENTS, opponentName, type Opponent } from './opponents';
+import { onHudAction } from './hud-actions';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
 import { aiMatchHtml, artTestHtml, desktopHtml, gameMenuHtml, loadSettings, moreHtml, settingsHtml, skirmishHtml, type AiMatchKind, type ArtTestChoices, type Settings } from './menu';
 import type { CharEditor } from './char-editor';
@@ -88,12 +87,6 @@ const ART_LOOKS = [
   { id: 'lowpoly', name: '低多邊形' },
   { id: 'pixel', name: '像素' },
 ];
-/** Opponent choices, cycled by the topbar button. null = no AI (passive side). */
-type Opponent = Exclude<LocalSide, 'human'>;
-const OPPONENTS: Opponent[] = ['balanced', 'rush', 'lead', null];
-const opponentName = (o: Opponent): string => (o === 'lead' ? '電腦（帶分隊作戰）' : o ? `電腦（${STYLES[o]!.name}）` : '不動的對手（練習用）');
-
-
 type Mode = { kind: 'normal' } | { kind: 'attackMove' } | { kind: 'guard' } | { kind: 'build'; type: BuildingType } | { kind: 'skill'; slot: number };
 
 import { $, canvas, minimap, toasts, overlay, overlayCard, notesEl, llmPanel, mainMenu, mmPanel, rbSlider } from './dom';
@@ -117,7 +110,7 @@ export class App {
   notes: NoteEntry[] = [];
   private notesNext = 0;
   showNotes = false;
-  private notesKey = '';
+  notesKey = '';
   /** Offline: bots speak through an in-browser gateway, with the same budgets as on the server. */
   local: LocalAgents | null = null;
   /** Every command applied this game (human and bots), for replay export. */
@@ -236,7 +229,7 @@ export class App {
   }
 
   /** 美術測試區 → 開始. */
-  private async startArtTest(): Promise<void> {
+  async startArtTest(): Promise<void> {
     const pickv = (n: string) => (mmPanel.querySelector(`input[name=${n}]:checked`) as HTMLInputElement | null)?.value;
     const look = pickv('atLook') ?? this.artChoice.look;
     const view = (pickv('atView') ?? this.artChoice.view) as 'top' | 'tilt';
@@ -490,7 +483,7 @@ export class App {
   }
 
   /** 和 Claude 對戰／看 AI 對打 → 開始: Claude on the player's subscription, no endpoint to fill in. */
-  private startAiMatch(): void {
+  startAiMatch(): void {
     const kind = this.menuPanel === 'watch' ? 'watch' : 'vsAi';
     const q = <T extends HTMLElement>(id: string) => mmPanel.querySelector('#' + id) as T | null;
     const prev = loadAiChoices();
@@ -517,7 +510,7 @@ export class App {
   }
 
   /** 開始遊戲 → 開始. */
-  private startSkirmish(): void {
+  startSkirmish(): void {
     const q = <T extends HTMLElement>(id: string) => mmPanel.querySelector('#' + id) as T;
     const k = this.skirmish;
     k.side = Number((mmPanel.querySelector('input[name=skSide]:checked') as HTMLInputElement | null)?.value ?? 0);
@@ -652,8 +645,8 @@ export class App {
   // ---- online (M5d): rooms on a proxy-war server, this page served by it or opened from disk ----
   /** The server and room we are in (null when playing locally or in an in-page room). */
   online: { base: string; code: string } | null = null;
-  private lobbyBase = '';
-  private lobbyInfo: ServerInfo | null = null;
+  lobbyBase = '';
+  lobbyInfo: ServerInfo | null = null;
   private lobbyNote = '';
 
   /** Join a room on a server as a player (or watch it from one side). */
@@ -716,7 +709,7 @@ export class App {
     overlay.classList.add('show');
   }
 
-  private async onlineConnect(): Promise<void> {
+  async onlineConnect(): Promise<void> {
     const input = (overlayCard.querySelector('#olBase') as HTMLInputElement | null)?.value ?? this.lobbyBase;
     const base = normalizeBase(input);
     if (!base) return this.toast('請輸入主機位址，例如 192.168.1.20:8787');
@@ -732,7 +725,7 @@ export class App {
     this.openOnlineDialog();
   }
 
-  private async onlineCreate(): Promise<void> {
+  async onlineCreate(): Promise<void> {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T | null;
     const picks = [q<HTMLSelectElement>('olSeat0')!.value, q<HTMLSelectElement>('olSeat1')!.value];
     if (picks.filter((p) => p === 'you').length > 1) return this.toast('「你」只能選一邊');
@@ -918,7 +911,7 @@ export class App {
   })();
   /** Inside a Claude artifact: Claude on the player's subscription is available (null = still checking). */
   hasClaudeApp: boolean | null = null;
-  private pendingDelegate: number[] = [];
+  pendingDelegate: number[] = [];
   private panelAt = 0;
   readonly agentPanel = new AgentPanel(llmPanel, {
     voiceStart: (key) => this.voiceStart(key),
@@ -1053,7 +1046,7 @@ export class App {
     (overlayCard.querySelector('#dgGuide') as HTMLTextAreaElement).focus();
   }
 
-  private delegateGo(): void {
+  delegateGo(): void {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const name = q<HTMLInputElement>('dgName').value.trim();
     const guide = q<HTMLTextAreaElement>('dgGuide').value.trim();
@@ -1208,7 +1201,7 @@ export class App {
   }
 
   /** Ask the endpoint which model ids it accepts and offer them in the model fields. */
-  private async llmModels(): Promise<void> {
+  async llmModels(): Promise<void> {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const info = q<HTMLElement>('llmModelInfo');
     const cfg = { provider: q<HTMLSelectElement>('llmProv').value as Provider, baseUrl: q<HTMLInputElement>('llmUrl').value.trim(), apiKey: q<HTMLInputElement>('llmKey').value.trim() };
@@ -1227,7 +1220,7 @@ export class App {
   }
 
   /** Read and save the LLM dialog; null (with a message) when something is missing. */
-  private readLlmDialog(): { cfg: LlmConfig; win: number; every: number; vs: 'human' | 'bot' | 'llm'; blueModel: string; doctrine: { red: string; blue: string } } | null {
+  readLlmDialog(): { cfg: LlmConfig; win: number; every: number; vs: 'human' | 'bot' | 'llm'; blueModel: string; doctrine: { red: string; blue: string } } | null {
     const q = <T extends HTMLElement>(id: string) => overlayCard.querySelector('#' + id) as T;
     const provider = q<HTMLSelectElement>('llmProv').value as Provider;
     let extra: Record<string, unknown> | undefined;
@@ -1266,7 +1259,7 @@ export class App {
     return { cfg, win, every, vs, blueModel, doctrine };
   }
 
-  private llmGo(): void {
+  llmGo(): void {
     const r = this.readLlmDialog();
     if (!r) return;
     overlay.classList.remove('show');
@@ -2236,348 +2229,9 @@ export class App {
     overlay.classList.add('show');
   }
 
+  /** A HUD button was pressed (see hud-actions.ts). */
   onHudAction(el: HTMLElement): void {
-    const a = el.dataset.action;
-    switch (a) {
-      // ---- title screen ----
-      case 'mmPlay':
-        this.showMenuPanel('skirmish');
-        return;
-      case 'mmSettings':
-        this.showMenuPanel('settings');
-        return;
-      case 'mmBack':
-        if (this.inMenu) mmPanel.hidden = true;
-        else this.renderGameMenu();
-        return;
-      case 'skStart':
-        this.startSkirmish();
-        return;
-      case 'mmOnline':
-        this.openOnlineDialog();
-        if (this.lobbyBase && !this.lobbyInfo) void this.onlineConnect();
-        return;
-      case 'mmLlm':
-        this.openLlmDialog();
-        return;
-      case 'mmVsAi':
-        this.showMenuPanel('vsAi');
-        return;
-      case 'mmWatchAi':
-        this.showMenuPanel('watch');
-        return;
-      case 'mmMore':
-        this.showMenuPanel('more');
-        return;
-      case 'mmDesktop':
-        this.showMenuPanel('desktop');
-        return;
-      case 'copySay':
-        this.copy('我們來打一局 proxy-war', '已複製，到 Claude 桌面版的新對話貼上送出');
-        return;
-      case 'aiStart':
-        this.startAiMatch();
-        return;
-      case 'mmReplay':
-        this.showReplay();
-        return;
-      case 'mmMapEditor':
-        this.openEditor();
-        return;
-      case 'mmContentEditor':
-        this.openContentEditor();
-        return;
-      case 'mmArtTest':
-        this.showMenuPanel('art');
-        return;
-      case 'mmCharEditor':
-        void this.openCharEditor();
-        return;
-      case 'mmSoundEditor':
-        void this.openSoundEditor();
-        return;
-      case 'mmHeroLab':
-        void this.openHeroLab();
-        return;
-      case 'mmSquad':
-        void this.openHeroLab('squad');
-        return;
-      case 'artStart':
-        void this.startArtTest();
-        return;
-      case 'artEnd':
-        this.artOn = false;
-        void this.setArt('classic', 'top');
-        this.renderArtBar();
-        return;
-      case 'mmHelp':
-        this.toggleHelp();
-        return;
-      case 'aiToComputer':
-        this.handToComputer(Number(el.dataset.v));
-        return;
-      case 'aiRetry':
-        this.llm?.commanders.find((c) => c.seat === Number(el.dataset.v))?.retry();
-        return;
-      case 'fullscreen':
-        void toggleFullscreen().then((r) => {
-          if (r !== 'refused') return;
-          overlayCard.dataset.kind = 'bigscreen';
-          overlayCard.innerHTML = bigScreenHelpHtml(this.hasClaudeApp === true, this.touch || matchMedia('(pointer: coarse)').matches);
-          overlay.classList.add('show');
-        });
-        return;
-      // ---- in-game menu ----
-      case 'gameMenu':
-        if (this.gameMenuOpen) this.closeGameMenu();
-        else this.openGameMenu();
-        return;
-      case 'gmClose':
-        this.closeGameMenu();
-        return;
-      case 'toMenu':
-        this.enterMenu();
-        return;
-      case 'settingsInGame':
-        overlayCard.innerHTML = settingsHtml(this.settings);
-        return;
-    }
-    switch (a) {
-      case 'pause':
-        this.togglePause();
-        break;
-      case 'speed':
-        if (this.remote) this.remote.control('speed', Number(el.dataset.v));
-        else this.speed = Number(el.dataset.v);
-        break;
-      case 'reveal':
-        if (this.remote) {
-          this.remote.control('reveal');
-          break;
-        }
-        this.revealAll = !this.revealAll;
-        this.obs = this.observe();
-        this.prev = null;
-        if (this.gameMenuOpen) this.renderGameMenu();
-        break;
-      case 'opponent': {
-        const i = OPPONENTS.indexOf(this.opponent);
-        this.opponent = OPPONENTS[(i + 1) % OPPONENTS.length]!;
-        this.rebuildBots();
-        this.toast(`對手：${opponentName(this.opponent)}`);
-        if (this.gameMenuOpen) this.renderGameMenu();
-        break;
-      }
-      case 'spectate':
-        this.spectate = !this.spectate;
-        this.rebuildBots();
-        this.toast(this.spectate ? '觀戰：雙方都由 bot 操控' : '觀戰結束：你重新操控' + PLAYER_NAMES[this.pid]);
-        if (this.gameMenuOpen) this.renderGameMenu();
-        break;
-      case 'switch':
-        this.pid = (this.pid + 1) % this.state.players.length;
-        this.selection.clear();
-        this.pending = [];
-        this.rebuildBots();
-        this.obs = this.observe();
-        this.prev = null;
-        this.centerOnHq();
-        this.toast(`現在操控：${PLAYER_NAMES[this.pid]}`);
-        if (this.gameMenuOpen) this.renderGameMenu();
-        break;
-      case 'llm':
-        this.openLlmDialog();
-        break;
-      case 'online':
-        this.openOnlineDialog();
-        if (this.lobbyBase && !this.lobbyInfo) void this.onlineConnect();
-        break;
-      case 'onlineConnect':
-        void this.onlineConnect();
-        break;
-      case 'onlineCreate':
-        void this.onlineCreate();
-        break;
-      case 'onlineJoin':
-      case 'onlineWatch':
-        this.joinRoom(this.lobbyBase, el.dataset.code!, a === 'onlineJoin' ? 'human' : 'spectator', Number(el.dataset.seat));
-        break;
-      case 'onlineLeave':
-        this.leaveOnline();
-        break;
-      case 'llmGo':
-        this.llmGo();
-        break;
-      case 'llmSave':
-        if (this.readLlmDialog()) {
-          if (this.pendingDelegate.length) this.openDelegateDialog();
-          else { this.closeDialog(); this.toast('已儲存 LLM 設定'); }
-        }
-        break;
-      case 'llmSetup':
-        this.openLlmDialog(true);
-        break;
-      case 'delegate':
-        this.openDelegateDialog();
-        break;
-      case 'delegateGo':
-        this.delegateGo();
-        break;
-      case 'assignDet': {
-        const ids = this.selectedUnits().map((u) => u.id);
-        const det = el.dataset.v === '' ? null : Number(el.dataset.v);
-        if (ids.length) this.send({ type: 'assignUnits', unitIds: ids, detachmentId: det });
-        this.toast(det === null ? `${ids.length} 個單位回到你手上` : `${ids.length} 個單位加入「${this.obs.detachments.find((d) => d.id === det)?.name ?? '?'}」`);
-        break;
-      }
-      case 'llmModels':
-        void this.llmModels();
-        break;
-      case 'llmLeave':
-        this.leaveLlmMatch();
-        break;
-      case 'mapEditor':
-        this.openEditor();
-        break;
-      case 'contentEditor':
-        this.openContentEditor();
-        break;
-      case 'newMap':
-        if (this.coop?.ownRoom) {
-          this.leaveCoop();
-          this.start((Math.random() * 1e9) | 0, this.customContent);
-        } else if (this.remote) this.remote.control('restart');
-        else this.start((Math.random() * 1e9) | 0, this.customContent);
-        this.closeGameMenu(false);
-        overlay.classList.remove('show');
-        this.paused = false;
-        break;
-      case 'restart':
-        if (this.coop?.ownRoom) {
-          this.leaveCoop();
-          this.start(this.seed, this.customContent, this.customMap);
-        } else if (this.remote) this.remote.control('restart', this.seed);
-        else this.start(this.seed, this.customContent, this.customMap);
-        this.closeGameMenu(false);
-        overlay.classList.remove('show');
-        this.paused = false;
-        break;
-      case 'notes':
-        this.showNotes = !this.showNotes;
-        this.notesKey = '';
-        break;
-      case 'copySeed':
-        this.copy(String(this.seed), '已複製種子');
-        break;
-      case 'replay':
-        if (this.remote && this.lost) {
-          overlayCard.dataset.kind = 'lost';
-          overlayCard.innerHTML = '<h3>匯出這一局</h3><p>這一局已經停止，遊戲那一邊的紀錄也跟著關掉了，沒辦法匯出。遇到問題時可以用「回報問題」。</p><p><button data-action="report">回報問題</button> <button data-action="closeOverlay">關閉</button></p>';
-          overlay.classList.add('show');
-          this.gameMenuOpen = false;
-        } else if (this.remote) this.remote.control('export');
-        else this.showReplay();
-        break;
-      case 'copyReplay': {
-        const ta = overlayCard.querySelector('#replayOut') as HTMLTextAreaElement;
-        ta.select();
-        this.copy(ta.value, '已複製重播');
-        break;
-      }
-      case 'playReplay':
-      case 'jumpReplay': {
-        const ta = overlayCard.querySelector('#replayIn') as HTMLTextAreaElement;
-        this.startPlayback(ta.value, a === 'jumpReplay');
-        break;
-      }
-      case 'takeOver':
-        this.takeOver();
-        break;
-      case 'exitPlayback':
-        this.enterMenu();
-        this.toast('已離開重播');
-        break;
-      case 'closeOverlay':
-        this.closeDialog();
-        break;
-      case 'help':
-      case 'closeHelp':
-        this.toggleHelp();
-        break;
-      case 'produce':
-        this.produce(Number(el.dataset.b), el.dataset.t as UnitType, this.shiftClick);
-        break;
-      case 'cancel':
-        this.send({ type: 'cancelProduce', buildingId: Number(el.dataset.b) });
-        break;
-      case 'guard':
-        this.setMode({ kind: 'guard' });
-        break;
-      case 'mmReport':
-      case 'report':
-        void this.showReport();
-        break;
-      case 'copyReport': {
-        const ta = overlayCard.querySelector('#reportOut') as HTMLTextAreaElement;
-        ta.select();
-        this.copy(ta.value, '已複製，貼給 AI 就可以了');
-        break;
-      }
-      case 'saveReport': {
-        const ta = overlayCard.querySelector('#reportOut') as HTMLTextAreaElement;
-        const d = new Date();
-        const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
-        void saveFile(`proxy-war 問題回報 ${stamp}.txt`, ta.value).then((m) => m && this.toast(m, 4000));
-        break;
-      }
-      case 'saveReplay':
-      {
-        // What the dialog shows: this page's log, or the server's record in an online room.
-        const text = (overlayCard.querySelector('#replayOut') as HTMLTextAreaElement | null)?.value ?? this.replayJson();
-        let r: { seed?: number; tick?: number } = {};
-        try {
-          r = JSON.parse(text) as typeof r;
-        } catch {
-          // keep the default name
-        }
-        void saveFile(`proxy-war-${r.seed ?? this.seed}-${fmtTime(r.tick ?? this.state.tick).replace(':', 'm')}s.json`, text).then((m) => m && this.toast(m, 4000));
-      }
-        break;
-      case 'selectArmy':
-        this.selectArmy();
-        break;
-      case 'deselect':
-        this.selection.clear();
-        break;
-      case 'cancelMode':
-        this.setMode({ kind: 'normal' });
-        break;
-      case 'attackMove':
-        this.setMode({ kind: 'attackMove' });
-        break;
-      case 'stance': {
-        const ids = this.selectedUnits().map((u) => u.id);
-        if (ids.length) this.send({ type: 'setStance', unitIds: ids, stance: el.dataset.v as Stance });
-        break;
-      }
-      case 'stop': {
-        const ids = this.selectedUnits().map((u) => u.id);
-        if (ids.length) this.send({ type: 'stop', unitIds: ids });
-        break;
-      }
-      case 'build':
-        this.beginBuild(el.dataset.t as BuildingType);
-        break;
-      case 'pickHero':
-        this.send({ type: 'pickHero', hero: el.dataset.t as HeroId });
-        break;
-      case 'talent':
-        this.send({ type: 'chooseTalent', option: Number(el.dataset.v) });
-        break;
-      case 'skill':
-        this.castSkill(Number(el.dataset.v));
-        break;
-    }
+    onHudAction(this, el);
   }
 }
 
