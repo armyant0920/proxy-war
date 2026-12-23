@@ -55,6 +55,12 @@ export class SkillFx {
   propBodies = true;
   /** Pixels from a unit's feet up to where marks over its head go. */
   headLift: (u: ObsUnit, zoom: number) => number = (_u, z) => z * 0.75;
+  /** Draw bullets in flight here (false: a 3D layer draws them at gun height). */
+  drawShots: () => boolean = () => true;
+  /** How far up from the ground a hit's flash goes (where the shot was flying, in the 3D view). */
+  impactLift: (zoom: number) => number = () => 0;
+  /** Draw the flash where a shooter fires (false: its 3D model flashes at its own gun). */
+  flashFor: (shooterId: number) => boolean = () => true;
 
   reset(): void {
     this.flashes = [];
@@ -72,7 +78,7 @@ export class SkillFx {
     } else if (e.fx === 'impact') {
       this.flashes.push({ kind: 'impact', x: e.x2, y: e.y2, dx, dy, r: 0.5, owner, born: now, life: 320, seed });
       if (e.targetId) this.hitAt.set(e.targetId, now);
-    } else if (e.fx === 'cast') {
+    } else if (e.fx === 'cast' && this.flashFor(e.shooterId)) {
       this.flashes.push({ kind: 'muzzle', x: e.x1, y: e.y1, dx, dy, r: 0.6, owner, born: now, life: 160, seed });
     }
     return true;
@@ -161,7 +167,7 @@ export class SkillFx {
     const z = cam.zoom;
     // Shots in flight: a bright tracer.
     const before = new Map((prev?.missiles ?? []).map((m) => [m.id, m]));
-    for (const m of obs.missiles ?? []) {
+    for (const m of this.drawShots() ? obs.missiles ?? [] : []) {
       const p = before.get(m.id);
       const x = p ? p.x + (m.x - p.x) * alpha : m.x;
       const y = p ? p.y + (m.y - p.y) * alpha : m.y;
@@ -252,6 +258,7 @@ export class SkillFx {
         }
       } else if (f.kind === 'impact') {
         const c = cam.toScreen(f.x, f.y);
+        c.y -= this.impactLift(z);
         ctx.fillStyle = `rgba(255,245,200,${k})`;
         ctx.beginPath(); ctx.arc(c.x, c.y, z * 0.25 * (1 + a), 0, TAU); ctx.fill();
         ctx.strokeStyle = `rgba(255,200,90,${k})`;
