@@ -8,7 +8,7 @@ import { unitDef } from './defs';
 import { dist } from './geometry';
 import { applyDamage, maxHp, unitStats } from './heroes';
 import { canOccupy, tileWalkable } from './map';
-import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, Prop, Unit } from './types';
+import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, Prop, Unit, Vec } from './types';
 
 export { cosDeg } from './geometry';
 import { cosDeg } from './geometry';
@@ -61,6 +61,16 @@ export function getProp(state: GameState, id: EntityId): Prop | undefined {
   return state.props.find((p) => p.id === id);
 }
 
+/** Tiles: a shooter this close to a low obstacle (from its edge) fires over it. */
+export const LEAN = 1.25;
+
+/** A low obstacle the shooter at `from` is right behind (so its shot goes over). */
+function leansOver(state: GameState, p: Prop, from: Vec | undefined): boolean {
+  if (!from || !state.content.props[p.type]?.low) return false;
+  const cx = Math.max(p.tx, Math.min(p.tx + p.w, from.x)), cy = Math.max(p.ty, Math.min(p.ty + p.h, from.y));
+  return (cx - from.x) * (cx - from.x) + (cy - from.y) * (cy - from.y) <= LEAN * LEAN;
+}
+
 /** A tile a shot cannot pass: rock, or a standing obstacle. Buildings do not block shots (they are hit). */
 export function blocksShots(state: GameState, tx: number, ty: number): boolean {
   if (tx < 0 || ty < 0 || tx >= state.map.width || ty >= state.map.height) return true;
@@ -109,7 +119,7 @@ function enterCircle(ax: number, ay: number, bx: number, by: number, cx: number,
 }
 
 /** First tile along a→b that blocks shots: its entry time, or null if the line is clear. */
-export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: number, by: number): number | null {
+export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: number, by: number, from?: Vec): number | null {
   const x0 = Math.floor(Math.min(ax, bx));
   const x1 = Math.floor(Math.max(ax, bx));
   const y0 = Math.floor(Math.min(ay, by));
@@ -118,6 +128,11 @@ export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: numb
   for (let ty = y0; ty <= y1; ty++)
     for (let tx = x0; tx <= x1; tx++) {
       if (!blocksShots(state, tx, ty)) continue;
+      if (from && state.map.terrain[ty * state.map.width + tx] === 0) {
+        const occ = state.occupancy[ty * state.map.width + tx]!;
+        const p = state.props.find((x) => x.id === occ);
+        if (p && leansOver(state, p, from)) continue;
+      }
       // Shrunk a hair so a shot grazing a corner exactly passes (mirrored shots must agree).
       const t = enterBox(ax, ay, bx, by, tx + 1e-7, ty + 1e-7, tx + 1 - 1e-7, ty + 1 - 1e-7);
       if (t !== null && (best === null || t < best)) best = t;
@@ -125,9 +140,12 @@ export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: numb
   return best;
 }
 
-/** Nothing between a and b stops a shot (the end tile itself is not checked). */
-export function clearShot(state: GameState, ax: number, ay: number, bx: number, by: number, endTile?: { tx: number; ty: number; w: number; h: number }): boolean {
-  const t = shotBlockedAt(state, ax, ay, bx, by);
+/**
+ * Nothing between a and b stops a shot (the end tile itself is not checked). `lean`: a shooter
+ * standing at a fires over low obstacles right by it (v0.57).
+ */
+export function clearShot(state: GameState, ax: number, ay: number, bx: number, by: number, endTile?: { tx: number; ty: number; w: number; h: number }, lean = false): boolean {
+  const t = shotBlockedAt(state, ax, ay, bx, by, lean ? { x: ax, y: ay } : undefined);
   if (t === null) return true;
   if (!endTile) return false;
   // The target itself is an obstacle: hitting it is fine.
@@ -190,6 +208,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           step: n(e.speed, 10) / TICK_RATE,
           left: Number.isNaN(range) ? ctx.range : range,
           width: n(e.width, 0.15), pierce: !!e.pierce, hit: [], onHit: e.onHit, onEnd: e.onEnd ?? [],
+          ox: ctx.x, oy: ctx.y,
         };
         state.missiles.push(m);
         break;
@@ -343,7 +362,9 @@ function area(state: GameState, ctx: EffectCtx, e: Extract<Effect, { do: 'area' 
     ...(e.shape === 'cone' ? { angle: n(e.angle, 60) } : {}), ...(e.shape === 'line' ? { width: halfW * 2 } : {}),
   });
   const side = (owner: PlayerId) => (who === 'all' ? true : who === 'allies' ? allied(state, owner, ctx.owner) : hostile(state, owner, ctx.owner));
-  const hitUnits = state.units.filter((u) => u.hp > 0 && side(u.owner) && inShape(u.x, u.y, unitDef(state, u.type).radius) && (!e.blocked || clearShot(state, ox, oy, u.x, u.y)));
+  // A blast fired from the caster (a shotgun's cone) goes over the caster's own low cover.
+  const lean = e.at === 'caster';
+  const hitUnits = state.units.filter((u) => u.hp > 0 && side(u.owner) && inShape(u.x, u.y, unitDef(state, u.type).radius) && (!e.blocked || clearShot(state, ox, oy, u.x, u.y, undefined, lean)));
   const hitBuildings = structures > 0 && who !== 'allies'
     ? state.buildings.filter((b) => b.hp > 0 && hostile(state, b.owner, ctx.owner) && rectInShape(b, inShape))
     : [];
@@ -396,8 +417,9 @@ export function updateEffects(state: GameState): void {
       if (u.hp > 0 && !u.burrowed && hostile(state, u.owner, m.owner) && !m.hit.includes(u.id)) consider(enterCircle(m.x, m.y, bx, by, u.x, u.y, unitDef(state, u.type).radius + m.width), 'unit', u);
     for (const b of state.buildings)
       if (b.hp > 0 && hostile(state, b.owner, m.owner)) consider(enterBox(m.x, m.y, bx, by, b.tx - m.width, b.ty - m.width, b.tx + b.w + m.width, b.ty + b.h + m.width), 'building', b);
-    for (const p of state.props) if (p.hp > 0) consider(enterBox(m.x, m.y, bx, by, p.tx, p.ty, p.tx + p.w, p.ty + p.h), 'prop', p);
-    const wall = shotBlockedAt(state, m.x, m.y, bx, by);
+    const from = m.ox !== undefined ? { x: m.ox, y: m.oy! } : undefined;
+    for (const p of state.props) if (p.hp > 0 && !leansOver(state, p, from)) consider(enterBox(m.x, m.y, bx, by, p.tx, p.ty, p.tx + p.w, p.ty + p.h), 'prop', p);
+    const wall = shotBlockedAt(state, m.x, m.y, bx, by, from);
     // An obstacle's own tiles count as the obstacle, not as a wall.
     if (wall !== null) {
       const wx = m.x + (bx - m.x) * wall;

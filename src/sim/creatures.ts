@@ -47,7 +47,7 @@ export function updateCreatures(state: GameState): void {
     else if (c.kind === 'brute') brute(state, u, heroes);
     else if (c.kind === 'turret') turret(state, u, heroes);
     // Nothing in sight: about its job (guarding its nest, wandering, with its pack, after its leader).
-    if (u.task && c.kind !== 'hunter' && c.kind !== 'lurker' && c.kind !== 'brute' && c.kind !== 'turret' && u.mode !== 'rush' && u.popAt === undefined && !seen(state, u, heroes)) roam(state, m, u);
+    if (u.task && c.kind !== 'hunter' && c.kind !== 'lurker' && c.kind !== 'brute' && c.kind !== 'turret' && u.mode !== 'rush' && u.popAt === undefined && !provoked(state, u) && !seen(state, u, heroes)) roam(state, m, u);
   }
 }
 
@@ -242,6 +242,17 @@ function order(u: Unit, o: Unit['order']): void {
   resetMotion(u);
 }
 
+/** Ticks a creature hit from out of its sight keeps going for where the shot came from. */
+const PROVOKED = 3 * TICK_RATE;
+
+/**
+ * Hit by a hero it cannot see (shot from beyond its sight; v0.57): where the shot came from, for
+ * a few seconds. Without this a bug shot from far off just stood there.
+ */
+function provoked(state: GameState, u: Unit): Vec | undefined {
+  return u.hurtBy && state.tick - u.hurtBy.tick <= PROVOKED ? u.hurtBy : undefined;
+}
+
 /** Go for it (fights whatever it meets on the way). */
 function charge(state: GameState, u: Unit, h: Unit | undefined): void {
   if (!h) return;
@@ -275,7 +286,18 @@ function swarm(state: GameState, m: Mission, u: Unit, heroes: Unit[]): void {
     else if (u.order.type !== 'attackMove') u.mode = undefined;
     return;
   }
-  if (!h) return;
+  if (!h) {
+    // Shot from out of sight: it and its kind close by go for where the shot came from.
+    const p = provoked(state, u);
+    if (!p) return;
+    const near = c.near ?? 5;
+    for (const o of state.units) {
+      if (o.hp <= 0 || o.owner !== u.owner || o.type !== u.type || o.mode === 'rush' || d2(o, u) > near * near) continue;
+      o.mode = 'rush';
+      order(o, { type: 'attackMove', x: p.x, y: p.y });
+    }
+    return;
+  }
   const near = c.near ?? 5;
   const pack = state.units.filter((o) => o.hp > 0 && o.owner === u.owner && o.type === u.type && d2(o, u) <= near * near);
   if (pack.length >= (c.gather ?? 4)) {
@@ -313,10 +335,15 @@ function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
     if (d2(x, u) > r * r || !unitVisibleTo(state, x, u.owner)) continue;
     const score = Math.sqrt(d2(x, u)) - (still(x) ? 6 : 0) - (x.order.type === 'interact' ? 4 : 0);
     if (score < best - 1e-9) { best = score; h = x; }
-    if (c.line && score < bestOpen - 1e-9 && clearShot(state, u.x, u.y, x.x, x.y)) { bestOpen = score; open = x; }
+    if (c.line && score < bestOpen - 1e-9 && clearShot(state, u.x, u.y, x.x, x.y, undefined, true)) { bestOpen = score; open = x; }
   }
   if (c.line && open) h = open;
-  if (!h) return;
+  if (!h) {
+    // Shot from out of sight: closes in until it can see who did it.
+    const p = provoked(state, u);
+    if (p && !(u.order.type === 'move' && d2(u.order, p) < 2)) order(u, { type: 'move', x: p.x, y: p.y });
+    return;
+  }
   const keep = c.keep ?? 7;
   const d = Math.sqrt(d2(u, h));
   if (d < keep - 1.5) order(u, { type: 'move', ...awayFrom(state, u, h, 3) });
@@ -422,7 +449,11 @@ function bloater(state: GameState, u: Unit, heroes: Unit[]): void {
   if (u.popAt !== undefined) return;
   const c = unitDef(state, u.type).creature!;
   const h = seen(state, u, heroes);
-  if (!h) return;
+  if (!h) {
+    const p = provoked(state, u);
+    if (p) { u.mode = 'rush'; if (!(u.order.type === 'attackMove' && d2(u.order, p) < 2)) order(u, { type: 'attackMove', x: p.x, y: p.y }); }
+    return;
+  }
   u.mode = 'rush';
   const trig = c.trigger ?? 1.8;
   if (d2(h, u) <= trig * trig && c.ability) {
@@ -450,7 +481,15 @@ function brute(state: GameState, u: Unit, heroes: Unit[]): void {
   const post = (u.post ??= { x: u.x, y: u.y });
   const R = c.guard ?? 6;
   const inArea = (p: Vec) => d2(p, post) <= (R + 2) * (R + 2);
-  const h = nearest(heroes.filter((x) => inArea(x) && unitVisibleTo(state, x, u.owner)), u);
+  // Shot from beyond its room: it does not stand there taking it, it comes out after them (a
+  // while, and only so far: twice its room).
+  const p = provoked(state, u);
+  const far = (x: Vec) => !!p && d2(x, post) <= (2 * R) * (2 * R) && d2(x, p) <= 4 * 4;
+  const h = nearest(heroes.filter((x) => (inArea(x) || far(x)) && unitVisibleTo(state, x, u.owner)), u);
+  if (!h && p && d2(p, post) <= (2 * R) * (2 * R)) {
+    if (!(u.order.type === 'attackMove' && d2(u.order, p) < 2)) order(u, { type: 'attackMove', x: p.x, y: p.y });
+    return;
+  }
   if (!h) {
     if (d2(u, post) > 1.5 * 1.5 && !(u.order.type === 'move' && d2(u.order, post) < 1)) order(u, { type: 'move', x: post.x, y: post.y });
     return;
