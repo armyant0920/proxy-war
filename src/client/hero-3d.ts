@@ -10,6 +10,7 @@ import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
 import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
 import { creatureModels } from '../art/heroes';
+import { Tracers, type Muzzle } from './tracers-3d';
 
 /** A creature drawn in a batch: what it looks like now (where it faces, what it is doing). */
 interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
@@ -115,11 +116,15 @@ export class Hero3D {
   private bugs: CreatureBatch;
   private creatureDefs: Record<string, ModelDef>;
   private bugState = new Map<number, Bug>();
+  private tracers: Tracers;
+  /** Each player's body drawn here this frame (whose gun a bullet of theirs came from). */
+  private byOwner = new Map<number, Body>();
 
   constructor(models = labModels()) {
     this.models = models;
     this.creatureDefs = creatureModels();
     this.bugs = new CreatureBatch(this.scene, this.creatureDefs);
+    this.tracers = new Tracers(this.scene);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.95));
     const sun = new THREE.DirectionalLight(0xffffff, 2.1);
     sun.position.set(-4, 10, 6);
@@ -168,6 +173,28 @@ export class Hero3D {
     return this.bodies.get(id)?.face ?? null;
   }
 
+  /** Bullets are drawn here (the 2D layer leaves them out) while this layer draws. */
+  get drawsShots(): boolean {
+    return !this.failed && !this.canvas.hidden;
+  }
+
+  /** Does this unit's model show its own flash at the gun (the 2D flash at its feet is left out)? */
+  hasMuzzle(id: number): boolean {
+    const b = this.bodies.get(id);
+    return !!b && !!(b.model.userData.bones as Record<string, THREE.Object3D>)?.muzzle;
+  }
+
+  /** The gun's mouth of this player's body: its height and how far right of the body's middle. */
+  private muzzle(owner: number): Muzzle | null {
+    const b = this.byOwner.get(owner);
+    const bone = b ? (b.model.userData.bones as Record<string, THREE.Object3D>)?.muzzle : undefined;
+    if (!b || !bone) return null;
+    b.root.updateMatrixWorld(true);
+    const w = bone.getWorldPosition(new THREE.Vector3());
+    const rx = Math.cos(b.face), rz = -Math.sin(b.face);
+    return { h: w.y, side: (w.x - b.root.position.x) * rx + (w.z - b.root.position.z) * rz, x: w.x, y: w.z };
+  }
+
   /** Height of an obstacle's model in tiles. */
   propHeight(type: string): number {
     return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : type === 'gas' ? 0.75 : type === 'hive' ? 1.6 : 0.6;
@@ -183,8 +210,13 @@ export class Hero3D {
    * draws marks inside the ground squash of a tilted camera).
    */
   headLift(u: ObsUnit, z: number): number {
+    return this.lift(this.heightOf(u), z) + 0.3 * z;
+  }
+
+  /** A height (tiles) as the 2D layer's offset up from the ground point under it. */
+  lift(h: number, z: number): number {
     const e = this.el * DEG;
-    return ((this.heightOf(u) * Math.cos(e)) / Math.max(0.2, Math.sin(e)) + 0.3) * z;
+    return ((h * Math.cos(e)) / Math.max(0.2, Math.sin(e))) * z;
   }
 
   reset(): void {
@@ -307,6 +339,7 @@ export class Hero3D {
     // Units.
     const before = new Map((prev?.units ?? []).map((u) => [u.id, u]));
     const live = new Set<number>();
+    this.byOwner.clear();
     this.bugs.begin();
     for (const u of obs.units) {
       if (!this.models[u.type] && this.creatureDefs[u.type]) {
@@ -350,6 +383,7 @@ export class Hero3D {
       b.root.rotation.y = b.face;
       this.posed(b, u, now);
       b.seen = now;
+      this.byOwner.set(u.owner, b);
     }
     // Creatures gone: one that vanished where we can see it died (it slumps and sinks); others just go.
     for (const [id, g] of this.bugState) {
@@ -390,6 +424,7 @@ export class Hero3D {
         this.bodies.delete(id);
       }
     }
+    this.tracers.draw(obs, prev, alpha, (owner) => this.muzzle(owner));
     this.gl.render(this.scene, this.cam);
     return this.canvas;
   }
@@ -449,6 +484,7 @@ export class Hero3D {
   dispose(): void {
     this.reset();
     this.bugs.dispose();
+    this.tracers.dispose();
     this.gl?.dispose();
   }
 }

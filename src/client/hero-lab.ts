@@ -207,6 +207,10 @@ export class HeroLab {
     this.renderer.bodies = (u) => this.h3d.has(u);
     this.renderer.fx.propBodies = this.h3d.failed;
     this.renderer.fx.headLift = (u, z) => this.h3d.headLift(u, z);
+    // Bullets and gun flashes come from the 3D model's gun, not the shooter's feet.
+    this.renderer.fx.drawShots = () => !this.h3d.drawsShots;
+    this.renderer.fx.flashFor = (id) => !(this.h3d.drawsShots && this.h3d.hasMuzzle(id));
+    this.renderer.fx.impactLift = (z) => (this.h3d.drawsShots ? this.h3d.lift(GUN_HEIGHT, z) : 0);
     // The 3D bodies: their own layer right over the field (not copied into it each frame, which
     // made the picture stutter), at no more than 1.5 pixels per screen point.
     const dpr = () => Math.min(1.5, window.devicePixelRatio || 1);
@@ -1857,6 +1861,9 @@ export class HeroLab {
     }
   }
 }
+
+/** About where shots fly (tiles up): a hit flashes there, not on the ground. */
+const GUN_HEIGHT = 0.9;
 
 /** What each mission spot is called on the field. */
 const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標' };
