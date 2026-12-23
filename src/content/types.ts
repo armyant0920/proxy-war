@@ -335,6 +335,11 @@ export interface PropDef {
   onBreak?: Effect[];
   /** A creature nest (squad missions): waves come out of it while it stands; breaking it stops them. */
   nest?: boolean;
+  /**
+   * Low (waist-high cover, a crate, a rock pile; v0.57): a shooter right behind it fires over it,
+   * while shots from further off stop at it. Explosions on the far side do not reach past it.
+   */
+  low?: boolean;
   /** The ground around it looks like this (a ground id) out to `radius` tiles while it stands (a hive's creep). */
   creep?: { ground: string; radius: number };
   /** Squad XP when it breaks (squad missions with growth; v0.55). */

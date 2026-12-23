@@ -13,6 +13,9 @@ import { creatureModels } from '../art/heroes';
 import { Tracers, type Muzzle } from './tracers-3d';
 
 /** A creature drawn in a batch: what it looks like now (where it faces, what it is doing). */
+/** How long a bug's flinch and blink last after a hit (ms). */
+const FLINCH_MS = 140;
+
 interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
 
 /** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
@@ -117,6 +120,9 @@ export class Hero3D {
   private creatureDefs: Record<string, ModelDef>;
   private bugState = new Map<number, Bug>();
   private tracers: Tracers;
+  /** When each unit was last hit and the way the shot was flying (the 2D effects keep these): bugs flinch and blink. */
+  hitAt: ReadonlyMap<number, number> = new Map();
+  hitDir: ReadonlyMap<number, { dx: number; dy: number }> = new Map();
   /** Each player's body drawn here this frame (whose gun a bullet of theirs came from). */
   private byOwner = new Map<number, Body>();
 
@@ -452,7 +458,12 @@ export class Hero3D {
     }
     const clip = acting ? 'attack' : g.moving > 0.5 ? 'walk' : 'idle';
     const t = clip === 'attack' ? (now - g.action!) / 1000 : now / 1000 + u.id * 0.37;
-    this.bugs.place(g.look, g.x, g.y, g.face, g.scale, clip, t);
+    // Just hit: knocked back a touch the way the shot flew, rocked back, a bright blink (big ones barely move).
+    const since = now - (this.hitAt.get(u.id) ?? -1e9);
+    const k = since >= 0 && since < FLINCH_MS ? 1 - since / FLINCH_MS : 0;
+    const dir = this.hitDir.get(u.id);
+    const shove = k * k * 0.14 / Math.max(1, g.scale);
+    this.bugs.place(g.look, g.x + (dir?.dx ?? 0) * shove, g.y + (dir?.dy ?? 0) * shove, g.face, g.scale * (1 + 0.06 * k), clip, t, 0, -0.35 * k * k / Math.max(1, g.scale), k);
   }
 
   private posed(b: Body, u: ObsUnit, now: number): void {

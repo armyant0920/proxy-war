@@ -1,385 +1,436 @@
 {
- "explore": {
-  "bpm": 80,
-  "steps": 4,
-  "volume": 0.22,
-  "loop": true,
-  "instruments": {
-   "pad": {
-    "wave": "triangle",
-    "gain": 0.45,
-    "attack": 0.9,
-    "sustain": true,
-    "length": 4.2,
-    "filter": {
-     "type": "lowpass",
-     "freq": 850,
-     "q": 1.2
-    },
-    "vibrato": {
-     "rate": 0.35,
-     "depth": 1.2
-    }
-   },
-   "sub": {
-    "wave": "sine",
-    "gain": 0.65,
-    "attack": 0.25,
-    "sustain": true,
-    "length": 2.4,
-    "filter": {
-     "type": "lowpass",
-     "freq": 280,
-     "q": 0.8
-    }
-   },
-   "pulse": {
-    "wave": "sine",
-    "gain": 0.25,
-    "attack": 0.015,
-    "sustain": false,
-    "length": 0.14,
-    "filter": {
-     "type": "lowpass",
-     "freq": 900,
-     "q": 1.5
-    }
-   },
-   "shimmer": {
-    "wave": "noise",
-    "gain": 0.12,
-    "attack": 0.6,
-    "sustain": false,
-    "length": 1.6,
-    "filter": {
-     "type": "bandpass",
-     "freq": 1400,
-     "q": 6
-    }
-   }
-  },
-  "tracks": [
-   {
-    "instrument": "pad",
-    "volume": 0.75,
-    "notes": "A3+E4 - - - - - - - - - - - - - - - | F3+C4 - - - - - - - - - - - - - - - | D3+A3 - - - - - - - - - - - - - - - | E3+B3+F4 - - - - - - - - - - - - - - -"
-   },
-   {
-    "instrument": "sub",
-    "volume": 0.85,
-    "notes": "A1 - - - - - - - - - - - - - - - | F1 - - - - - - - - - - - - - - - | D1 - - - - - - - - - - - - - - - | E1 - - - - - - - - - - - - - - -"
-   },
-   {
-    "instrument": "pulse",
-    "volume": 0.4,
-    "notes": "E4 . . . . . . . . . . . . . . . | . . . . . . . . E4 . . . . . . . | . . . . . . . . . . . . . . . . | B3 . . . . . . . . . . . . . . ."
-   }
-  ]
- },
- "combat": {
-  "bpm": 124,
-  "steps": 4,
-  "volume": 0.42,
-  "loop": true,
-  "instruments": {
-   "kick": {
-    "wave": "sine",
-    "gain": 0.85,
-    "attack": 0.005,
-    "sustain": false,
-    "length": 0.22,
-    "freq": 115,
-    "slide": 0.32
-   },
-   "snare": {
-    "wave": "noise",
-    "gain": 0.4,
-    "attack": 0.005,
-    "sustain": false,
-    "length": 0.13,
-    "filter": {
-     "type": "bandpass",
-     "freq": 1650,
-     "q": 1.6
-    }
-   },
-   "hat": {
-    "wave": "noise",
-    "gain": 0.18,
-    "attack": 0.004,
-    "sustain": false,
-    "length": 0.045,
-    "filter": {
-     "type": "highpass",
-     "freq": 6200,
-     "q": 1
-    }
-   },
-   "bass": {
-    "wave": "sawtooth",
-    "gain": 0.55,
-    "attack": 0.01,
-    "sustain": false,
-    "length": 0.2,
-    "filter": {
-     "type": "lowpass",
-     "freq": 560,
-     "q": 2.4
-    }
-   },
-   "stab": {
-    "wave": "triangle",
-    "gain": 0.4,
-    "attack": 0.02,
-    "sustain": false,
-    "length": 0.35,
-    "filter": {
-     "type": "lowpass",
-     "freq": 1350,
-     "q": 1.4
-    }
-   }
-  },
-  "tracks": [
-   {
-    "instrument": "kick",
-    "volume": 0.85,
-    "notes": "x . . x . . x . x . . . x . . . | x . . x . . x . x . . x . . . . | x . . x . . x . x . . . x . . . | x . . x . . x . x . . x x . . ."
-   },
-   {
-    "instrument": "snare",
-    "volume": 0.55,
-    "notes": ". . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . . x | . . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . x ."
-   },
-   {
-    "instrument": "hat",
-    "volume": 0.45,
-    "notes": "x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x ."
-   },
-   {
-    "instrument": "bass",
-    "volume": 0.78,
-    "notes": "A2 . A2 . A2 . A2 . A2 . A2 . A2 . . . | F2 . F2 . F2 . F2 . F2 . F2 . F2 . . . | D2 . D2 . D2 . D2 . D2 . D2 . D2 . . . | E2 . E2 . E2 . E2 . E2 . E2 . G2 . . ."
-   },
-   {
-    "instrument": "stab",
-    "volume": 0.48,
-    "notes": "A3+C4 . . . . . . . A3+E4 . . . . . . . | F3+A3 . . . . . . . F3+C4 . . . . . . . | D3+F3 . . . . . . . D3+A3 . . . . . . . | E3+G#3 . . . . . . . E3+B3 . . . . . . ."
-   }
-  ]
- },
- "extract": {
-  "bpm": 144,
-  "steps": 4,
-  "volume": 0.46,
-  "loop": true,
-  "instruments": {
-   "kick": {
-    "wave": "sine",
-    "gain": 0.9,
-    "attack": 0.005,
-    "sustain": false,
-    "length": 0.19,
-    "freq": 125,
-    "slide": 0.3
-   },
-   "snare": {
-    "wave": "noise",
-    "gain": 0.45,
-    "attack": 0.005,
-    "sustain": false,
-    "length": 0.11,
-    "filter": {
-     "type": "bandpass",
-     "freq": 1800,
-     "q": 1.5
-    }
-   },
-   "hat": {
-    "wave": "noise",
-    "gain": 0.2,
-    "attack": 0.004,
-    "sustain": false,
-    "length": 0.04,
-    "filter": {
-     "type": "highpass",
-     "freq": 6500,
-     "q": 1.1
-    }
-   },
-   "arp": {
-    "wave": "square",
-    "gain": 0.28,
-    "attack": 0.008,
-    "sustain": false,
-    "length": 0.14,
-    "filter": {
-     "type": "lowpass",
-     "freq": 1150,
-     "q": 2
-    }
-   },
-   "drone": {
-    "wave": "sawtooth",
-    "gain": 0.42,
-    "attack": 0.15,
-    "sustain": true,
-    "length": 1.8,
-    "filter": {
-     "type": "lowpass",
-     "freq": 620,
-     "q": 2.2
-    }
-   }
-  },
-  "tracks": [
-   {
-    "instrument": "kick",
-    "volume": 0.9,
-    "notes": "x . . . x . . . x . . . x . . . | x . . . x . . . x . . . x . x . | x . . . x . . . x . . . x . . . | x . . . x . . . x . x . x x . ."
-   },
-   {
-    "instrument": "snare",
+  "explore": {
+    "bpm": 108,
+    "steps": 4,
     "volume": 0.6,
-    "notes": ". . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . . x | . . . . x . . . . . x . x . x ."
-   },
-   {
-    "instrument": "hat",
-    "volume": 0.5,
-    "notes": "x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x x x . x x x . x x x . x x x ."
-   },
-   {
-    "instrument": "arp",
-    "volume": 0.62,
-    "notes": "A3 . E4 . A4 . E4 . A3 . E4 . A4 . E4 . | F3 . C4 . A4 . C4 . F3 . C4 . A4 . C4 . | D3 . A3 . F4 . A3 . D3 . A3 . F4 . A3 . | E3 . B3 . G#4 . B3 . E3 . B3 . G#4 . B3 ."
-   },
-   {
-    "instrument": "drone",
-    "volume": 0.55,
-    "notes": "A1 - - - - - - - - - - - - - - - | F1 - - - - - - - - - - - - - - - | D1 - - - - - - - - - - - - - - - | E1 - - - - - - - - - - - - - - -"
-   }
-  ]
- },
- "win": {
-  "bpm": 96,
-  "steps": 4,
-  "volume": 0.28,
-  "loop": false,
-  "instruments": {
-   "pad": {
-    "wave": "triangle",
-    "gain": 0.55,
-    "attack": 0.25,
-    "sustain": true,
-    "length": 2.4,
-    "filter": {
-     "type": "lowpass",
-     "freq": 1350,
-     "q": 1
-    }
-   },
-   "bell": {
-    "wave": "sine",
-    "gain": 0.48,
-    "attack": 0.015,
-    "sustain": false,
-    "length": 0.9,
-    "filter": {
-     "type": "lowpass",
-     "freq": 2200,
-     "q": 0.8
-    }
-   },
-   "bass": {
-    "wave": "sine",
-    "gain": 0.65,
-    "attack": 0.05,
-    "sustain": true,
-    "length": 2.2,
-    "filter": {
-     "type": "lowpass",
-     "freq": 400,
-     "q": 0.8
-    }
-   }
+    "loop": true,
+    "instruments": {
+      "kick": {
+        "wave": "sine",
+        "gain": 0.75,
+        "attack": 0.005,
+        "sustain": false,
+        "length": 0.24,
+        "freq": 95,
+        "slide": 0.35
+      },
+      "tom": {
+        "wave": "sine",
+        "gain": 0.5,
+        "attack": 0.005,
+        "sustain": false,
+        "length": 0.18,
+        "freq": 150,
+        "slide": 0.5
+      },
+      "tick": {
+        "wave": "noise",
+        "gain": 0.14,
+        "attack": 0.002,
+        "sustain": false,
+        "length": 0.03,
+        "filter": {
+          "type": "highpass",
+          "freq": 7000,
+          "q": 1
+        }
+      },
+      "bass": {
+        "wave": "sawtooth",
+        "gain": 0.5,
+        "attack": 0.008,
+        "sustain": false,
+        "length": 0.16,
+        "filter": {
+          "type": "lowpass",
+          "freq": 420,
+          "q": 3
+        }
+      },
+      "arp": {
+        "wave": "square",
+        "gain": 0.16,
+        "attack": 0.004,
+        "sustain": false,
+        "length": 0.12,
+        "filter": {
+          "type": "lowpass",
+          "freq": 1700,
+          "q": 2
+        }
+      },
+      "pad": {
+        "wave": "sawtooth",
+        "gain": 0.22,
+        "attack": 1.2,
+        "sustain": true,
+        "length": 4.4,
+        "filter": {
+          "type": "lowpass",
+          "freq": 700,
+          "q": 2
+        },
+        "vibrato": {
+          "rate": 0.25,
+          "depth": 2
+        }
+      },
+      "riser": {
+        "wave": "noise",
+        "gain": 0.1,
+        "attack": 1.6,
+        "sustain": false,
+        "length": 2.2,
+        "filter": {
+          "type": "bandpass",
+          "freq": 900,
+          "freqEnd": 3200,
+          "q": 5
+        }
+      }
+    },
+    "tracks": [
+      {
+        "instrument": "kick",
+        "volume": 0.8,
+        "notes": "x . . . . . . . x . . x . . . . | x . . . . . . . x . . x . . . . | x . . . . . . . x . . x . . . . | x . . . . . . . x . . x . x . x"
+      },
+      {
+        "instrument": "tom",
+        "volume": 0.6,
+        "notes": ". . . . . . x . . . . . . . x . | . . . . . . x . . . . . . . x . | . . . . . . x . . . . . . . x . | . . . . . . x . . . x . x . x x"
+      },
+      {
+        "instrument": "tick",
+        "volume": 0.5,
+        "notes": "x . x x x . x x x . x x x . x x | x . x x x . x x x . x x x . x x | x . x x x . x x x . x x x . x x | x . x x x . x x x . x x x . x x"
+      },
+      {
+        "instrument": "bass",
+        "volume": 0.72,
+        "notes": "D2 D2 . D2 D2 . D2 D2 . D2 D2 . D2 D2 F2 D2 | D2 D2 . D2 D2 . D2 D2 . D2 D2 . C2 C2 A1 C2 | A#1 A#1 . A#1 A#1 . A#1 A#1 . A#1 A#1 . A#1 A#1 C2 A#1 | A1 A1 . A1 A1 . A1 A1 . A1 A1 . C#2 C#2 E2 C#2"
+      },
+      {
+        "instrument": "arp",
+        "volume": 0.5,
+        "notes": "D4 F4 A4 F4 D4 F4 A4 D5 D4 F4 A4 F4 D4 F4 A4 C5 | D4 F4 A4 F4 D4 F4 A4 D5 D4 F4 A4 F4 C4 E4 A4 E4 | A#3 D4 F4 D4 A#3 D4 F4 A#4 A#3 D4 F4 D4 A#3 D4 F4 C5 | A3 C#4 E4 C#4 A3 C#4 E4 A4 A3 C#4 E4 G4 E4 C#4 A3 E4"
+      },
+      {
+        "instrument": "pad",
+        "volume": 0.6,
+        "notes": "D3+A3+F4 - - - - - - - - - - - - - - - | D3+A3+E4 - - - - - - - - - - - - - - - | A#2+F3+D4 - - - - - - - - - - - - - - - | A2+E3+C#4 - - - - - - - - - - - - - - -"
+      },
+      {
+        "instrument": "riser",
+        "volume": 0.6,
+        "notes": ". . . . . . . . . . . . . . . . | . . . . . . . . . . . . . . . . | . . . . . . . . . . . . . . . . | . . . . . . . . x . . . . . . ."
+      }
+    ]
   },
-  "tracks": [
-   {
-    "instrument": "pad",
-    "volume": 0.75,
-    "notes": "A3+C4+E4 - - - - - - - F3+A3+C4 - - - - - - - | C4+E4+G4 - - - - - - - A3+E4+A4 - - - - - - -"
-   },
-   {
-    "instrument": "bell",
-    "volume": 0.65,
-    "notes": "E4 - - - A4 - - - C5 - - - - - - - | G4 - - - E5 - - - A4 - - - - - - -"
-   },
-   {
-    "instrument": "bass",
-    "volume": 0.8,
-    "notes": "A1 - - - - - - - F1 - - - - - - - | C2 - - - - - - - A1 - - - - - - -"
-   }
-  ]
- },
- "lose": {
-  "bpm": 76,
-  "steps": 4,
-  "volume": 0.22,
-  "loop": false,
-  "instruments": {
-   "pad": {
-    "wave": "sawtooth",
-    "gain": 0.42,
-    "attack": 0.35,
-    "sustain": true,
-    "length": 2.8,
-    "filter": {
-     "type": "lowpass",
-     "freq": 680,
-     "q": 1.6
-    }
-   },
-   "pulse": {
-    "wave": "triangle",
-    "gain": 0.45,
-    "attack": 0.02,
-    "sustain": false,
-    "length": 0.8,
-    "filter": {
-     "type": "lowpass",
-     "freq": 900,
-     "q": 1.2
-    }
-   },
-   "sub": {
-    "wave": "sine",
-    "gain": 0.7,
-    "attack": 0.1,
-    "sustain": true,
-    "length": 2.8,
-    "filter": {
-     "type": "lowpass",
-     "freq": 240,
-     "q": 0.8
-    }
-   }
+  "combat": {
+    "bpm": 124,
+    "steps": 4,
+    "volume": 0.42,
+    "loop": true,
+    "instruments": {
+      "kick": {
+        "wave": "sine",
+        "gain": 0.85,
+        "attack": 0.005,
+        "sustain": false,
+        "length": 0.22,
+        "freq": 115,
+        "slide": 0.32
+      },
+      "snare": {
+        "wave": "noise",
+        "gain": 0.4,
+        "attack": 0.005,
+        "sustain": false,
+        "length": 0.13,
+        "filter": {
+          "type": "bandpass",
+          "freq": 1650,
+          "q": 1.6
+        }
+      },
+      "hat": {
+        "wave": "noise",
+        "gain": 0.18,
+        "attack": 0.004,
+        "sustain": false,
+        "length": 0.045,
+        "filter": {
+          "type": "highpass",
+          "freq": 6200,
+          "q": 1
+        }
+      },
+      "bass": {
+        "wave": "sawtooth",
+        "gain": 0.55,
+        "attack": 0.01,
+        "sustain": false,
+        "length": 0.2,
+        "filter": {
+          "type": "lowpass",
+          "freq": 560,
+          "q": 2.4
+        }
+      },
+      "stab": {
+        "wave": "triangle",
+        "gain": 0.4,
+        "attack": 0.02,
+        "sustain": false,
+        "length": 0.35,
+        "filter": {
+          "type": "lowpass",
+          "freq": 1350,
+          "q": 1.4
+        }
+      }
+    },
+    "tracks": [
+      {
+        "instrument": "kick",
+        "volume": 0.85,
+        "notes": "x . . x . . x . x . . . x . . . | x . . x . . x . x . . x . . . . | x . . x . . x . x . . . x . . . | x . . x . . x . x . . x x . . ."
+      },
+      {
+        "instrument": "snare",
+        "volume": 0.55,
+        "notes": ". . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . . x | . . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . x ."
+      },
+      {
+        "instrument": "hat",
+        "volume": 0.45,
+        "notes": "x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x ."
+      },
+      {
+        "instrument": "bass",
+        "volume": 0.78,
+        "notes": "A2 . A2 . A2 . A2 . A2 . A2 . A2 . . . | F2 . F2 . F2 . F2 . F2 . F2 . F2 . . . | D2 . D2 . D2 . D2 . D2 . D2 . D2 . . . | E2 . E2 . E2 . E2 . E2 . E2 . G2 . . ."
+      },
+      {
+        "instrument": "stab",
+        "volume": 0.48,
+        "notes": "A3+C4 . . . . . . . A3+E4 . . . . . . . | F3+A3 . . . . . . . F3+C4 . . . . . . . | D3+F3 . . . . . . . D3+A3 . . . . . . . | E3+G#3 . . . . . . . E3+B3 . . . . . . ."
+      }
+    ]
   },
-  "tracks": [
-   {
-    "instrument": "pad",
-    "volume": 0.7,
-    "notes": "A2+E3+Eb4 - - - - - - - - - - - - - - - | D2+A2+F3 - - - - - - - - - - - - - - -"
-   },
-   {
-    "instrument": "pulse",
-    "volume": 0.55,
-    "notes": "E3 - - - Eb3 - - - D3 - - - - - - - | A2 - - - - - - - - - - - - - - -"
-   },
-   {
-    "instrument": "sub",
-    "volume": 0.85,
-    "notes": "A1 - - - - - - - - - - - - - - - | D1 - - - - - - - - - - - - - - -"
-   }
-  ]
- }
+  "extract": {
+    "bpm": 144,
+    "steps": 4,
+    "volume": 0.46,
+    "loop": true,
+    "instruments": {
+      "kick": {
+        "wave": "sine",
+        "gain": 0.9,
+        "attack": 0.005,
+        "sustain": false,
+        "length": 0.19,
+        "freq": 125,
+        "slide": 0.3
+      },
+      "snare": {
+        "wave": "noise",
+        "gain": 0.45,
+        "attack": 0.005,
+        "sustain": false,
+        "length": 0.11,
+        "filter": {
+          "type": "bandpass",
+          "freq": 1800,
+          "q": 1.5
+        }
+      },
+      "hat": {
+        "wave": "noise",
+        "gain": 0.2,
+        "attack": 0.004,
+        "sustain": false,
+        "length": 0.04,
+        "filter": {
+          "type": "highpass",
+          "freq": 6500,
+          "q": 1.1
+        }
+      },
+      "arp": {
+        "wave": "square",
+        "gain": 0.28,
+        "attack": 0.008,
+        "sustain": false,
+        "length": 0.14,
+        "filter": {
+          "type": "lowpass",
+          "freq": 1150,
+          "q": 2
+        }
+      },
+      "drone": {
+        "wave": "sawtooth",
+        "gain": 0.42,
+        "attack": 0.15,
+        "sustain": true,
+        "length": 1.8,
+        "filter": {
+          "type": "lowpass",
+          "freq": 620,
+          "q": 2.2
+        }
+      }
+    },
+    "tracks": [
+      {
+        "instrument": "kick",
+        "volume": 0.9,
+        "notes": "x . . . x . . . x . . . x . . . | x . . . x . . . x . . . x . x . | x . . . x . . . x . . . x . . . | x . . . x . . . x . x . x x . ."
+      },
+      {
+        "instrument": "snare",
+        "volume": 0.6,
+        "notes": ". . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . . . | . . . . x . . . . . . . x . . x | . . . . x . . . . . x . x . x ."
+      },
+      {
+        "instrument": "hat",
+        "volume": 0.5,
+        "notes": "x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x . x . x . x . x . x . x . x . | x x x . x x x . x x x . x x x ."
+      },
+      {
+        "instrument": "arp",
+        "volume": 0.62,
+        "notes": "A3 . E4 . A4 . E4 . A3 . E4 . A4 . E4 . | F3 . C4 . A4 . C4 . F3 . C4 . A4 . C4 . | D3 . A3 . F4 . A3 . D3 . A3 . F4 . A3 . | E3 . B3 . G#4 . B3 . E3 . B3 . G#4 . B3 ."
+      },
+      {
+        "instrument": "drone",
+        "volume": 0.55,
+        "notes": "A1 - - - - - - - - - - - - - - - | F1 - - - - - - - - - - - - - - - | D1 - - - - - - - - - - - - - - - | E1 - - - - - - - - - - - - - - -"
+      }
+    ]
+  },
+  "win": {
+    "bpm": 96,
+    "steps": 4,
+    "volume": 0.28,
+    "loop": false,
+    "instruments": {
+      "pad": {
+        "wave": "triangle",
+        "gain": 0.55,
+        "attack": 0.25,
+        "sustain": true,
+        "length": 2.4,
+        "filter": {
+          "type": "lowpass",
+          "freq": 1350,
+          "q": 1
+        }
+      },
+      "bell": {
+        "wave": "sine",
+        "gain": 0.48,
+        "attack": 0.015,
+        "sustain": false,
+        "length": 0.9,
+        "filter": {
+          "type": "lowpass",
+          "freq": 2200,
+          "q": 0.8
+        }
+      },
+      "bass": {
+        "wave": "sine",
+        "gain": 0.65,
+        "attack": 0.05,
+        "sustain": true,
+        "length": 2.2,
+        "filter": {
+          "type": "lowpass",
+          "freq": 400,
+          "q": 0.8
+        }
+      }
+    },
+    "tracks": [
+      {
+        "instrument": "pad",
+        "volume": 0.75,
+        "notes": "A3+C4+E4 - - - - - - - F3+A3+C4 - - - - - - - | C4+E4+G4 - - - - - - - A3+E4+A4 - - - - - - -"
+      },
+      {
+        "instrument": "bell",
+        "volume": 0.65,
+        "notes": "E4 - - - A4 - - - C5 - - - - - - - | G4 - - - E5 - - - A4 - - - - - - -"
+      },
+      {
+        "instrument": "bass",
+        "volume": 0.8,
+        "notes": "A1 - - - - - - - F1 - - - - - - - | C2 - - - - - - - A1 - - - - - - -"
+      }
+    ]
+  },
+  "lose": {
+    "bpm": 76,
+    "steps": 4,
+    "volume": 0.22,
+    "loop": false,
+    "instruments": {
+      "pad": {
+        "wave": "sawtooth",
+        "gain": 0.42,
+        "attack": 0.35,
+        "sustain": true,
+        "length": 2.8,
+        "filter": {
+          "type": "lowpass",
+          "freq": 680,
+          "q": 1.6
+        }
+      },
+      "pulse": {
+        "wave": "triangle",
+        "gain": 0.45,
+        "attack": 0.02,
+        "sustain": false,
+        "length": 0.8,
+        "filter": {
+          "type": "lowpass",
+          "freq": 900,
+          "q": 1.2
+        }
+      },
+      "sub": {
+        "wave": "sine",
+        "gain": 0.7,
+        "attack": 0.1,
+        "sustain": true,
+        "length": 2.8,
+        "filter": {
+          "type": "lowpass",
+          "freq": 240,
+          "q": 0.8
+        }
+      }
+    },
+    "tracks": [
+      {
+        "instrument": "pad",
+        "volume": 0.7,
+        "notes": "A2+E3+Eb4 - - - - - - - - - - - - - - - | D2+A2+F3 - - - - - - - - - - - - - - -"
+      },
+      {
+        "instrument": "pulse",
+        "volume": 0.55,
+        "notes": "E3 - - - Eb3 - - - D3 - - - - - - - | A2 - - - - - - - - - - - - - - -"
+      },
+      {
+        "instrument": "sub",
+        "volume": 0.85,
+        "notes": "A1 - - - - - - - - - - - - - - - | D1 - - - - - - - - - - - - - - -"
+      }
+    ]
+  }
 }

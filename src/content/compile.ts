@@ -335,6 +335,7 @@ export function validateContent(src: unknown): ContentError[] {
   // Obstacles that go off when broken (a gas canister): plain numbers, no skill params.
   for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.onBreak !== undefined) effectsOk(`props.${k}.onBreak`, pr.onBreak, {}, 0);
   for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.nest !== undefined && typeof pr.nest !== 'boolean') err(`props.${k}.nest`, 'must be true or false');
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.low !== undefined && typeof pr.low !== 'boolean') err(`props.${k}.low`, 'must be true or false');
   for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.xp !== undefined) num(`props.${k}.xp`, pr.xp, 0, 10000);
   for (const [k, pr] of Object.entries(props)) {
     if (!isObj(pr) || pr.drop === undefined) continue;

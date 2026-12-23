@@ -277,7 +277,7 @@
   "skills": {
     "acid_spit": {
       "name": "酸液",
-      "text": "a lob of acid: after a warning it splashes and leaves a pool that keeps hurting and slowing for a while",
+      "text": "a lob of acid: after a warning it splashes and leaves a pool that keeps hurting and slowing for a while; cover between the blast and a hero shields them",
       "kind": "effects",
       "target": "point",
       "range": 9,
@@ -313,7 +313,8 @@
                   "id": "slow",
                   "duration": "$slow"
                 }
-              ]
+              ],
+              "blocked": true
             }
           ]
         }
@@ -617,7 +618,7 @@
     },
     "rot_shell": {
       "name": "腐液砲彈",
-      "text": "lobs a shell over walls at where a hero is now: after a warning circle it bursts; three in a row, each at where that hero is by then (keep moving)",
+      "text": "lobs a shell over walls at where a hero is now: after a warning circle it bursts; three in a row, each at where that hero is by then (keep moving); cover between the blast and a hero shields them",
       "kind": "effects",
       "target": "point",
       "range": 14,
@@ -643,7 +644,8 @@
                   "do": "damage",
                   "amount": "$damage"
                 }
-              ]
+              ],
+              "blocked": true
             }
           ]
         }

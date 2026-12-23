@@ -5,7 +5,9 @@ import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { Camera, playerColor } from './view';
 
 interface Flash {
-  kind: 'area' | 'impact' | 'muzzle' | 'crumble';
+  kind: 'area' | 'impact' | 'muzzle' | 'crumble' | 'splat';
+  /** impact: it hit a bug (ichor sprays out, not sparks). */
+  bug?: boolean;
   x: number;
   y: number;
   dx: number;
@@ -51,6 +53,8 @@ export class SkillFx {
   private flashes: Flash[] = [];
   /** Hit flash per unit id (ms), for the white blink. */
   readonly hitAt = new Map<number, number>();
+  /** The way the last shot that hit each unit was flying (a 3D body flinches with it). */
+  readonly hitDir = new Map<number, { dx: number; dy: number }>();
   /** Obstacles drawn by something else (3D): only their cracks' health bar is drawn here. */
   propBodies = true;
   /** Pixels from a unit's feet up to where marks over its head go. */
@@ -65,6 +69,7 @@ export class SkillFx {
   reset(): void {
     this.flashes = [];
     this.hitAt.clear();
+    this.hitDir.clear();
   }
 
   /** Events of one tick: the ones with `fx` are ours (returns true if this event was handled). */
@@ -76,8 +81,10 @@ export class SkillFx {
     if (e.fx === 'area') {
       this.flashes.push({ kind: 'area', x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: e.shape === 'circle' ? 650 : 380, seed });
     } else if (e.fx === 'impact') {
-      this.flashes.push({ kind: 'impact', x: e.x2, y: e.y2, dx, dy, r: 0.5, owner, born: now, life: 320, seed });
-      if (e.targetId) this.hitAt.set(e.targetId, now);
+      const t = e.targetId ? obs.units.find((u) => u.id === e.targetId) : undefined;
+      const bug = !!t && !obs.allies.includes(t.owner);
+      this.flashes.push({ kind: 'impact', x: e.x2, y: e.y2, dx, dy, r: 0.5, owner, born: now, life: bug ? 420 : 320, seed, bug });
+      if (e.targetId) { this.hitAt.set(e.targetId, now); this.hitDir.set(e.targetId, { dx, dy }); }
     } else if (e.fx === 'cast' && this.flashFor(e.shooterId)) {
       this.flashes.push({ kind: 'muzzle', x: e.x1, y: e.y1, dx, dy, r: 0.6, owner, born: now, life: 160, seed });
     }
@@ -96,6 +103,14 @@ export class SkillFx {
     for (const p of obs.props ?? []) {
       const h = was.get(p.id);
       if (h !== undefined && p.hp < h) this.flashes.push({ kind: 'crumble', x: p.tx + p.w / 2, y: p.ty + p.h / 2, dx: p.w, dy: p.h, r: Math.max(p.w, p.h) * 0.35, owner: 0, born: now, life: 450, seed: p.id + now });
+    }
+    // Bugs killed where you can see them: a burst of ichor.
+    const live2 = new Set(obs.units.map((u) => u.id));
+    const w = obs.map.width;
+    for (const u of prev.units) {
+      if (live2.has(u.id) || obs.allies.includes(u.owner) || obs.vision[Math.floor(u.y) * w + Math.floor(u.x)] !== 2) continue;
+      const big = Math.max(0.5, (obs.content.units[u.type]?.radius ?? 0.35) * 2.2);
+      this.flashes.push({ kind: 'splat', x: u.x, y: u.y, dx: 0, dy: 0, r: big, owner: u.owner, born: now, life: 650, seed: u.id });
     }
     // Hit flashes for units whose hp dropped (skills hurt without a shot event of their own).
     const before = new Map(prev.units.map((u) => [u.id, u.hp]));
@@ -255,6 +270,30 @@ export class SkillFx {
             ctx.lineTo(sx + Math.cos(ang) * d1, sy + Math.sin(ang) * d1);
             ctx.stroke();
           }
+        }
+      } else if (f.kind === 'impact' && f.bug) {
+        // Into a bug: a white pop, and ichor spraying out the far side.
+        const c = cam.toScreen(f.x, f.y);
+        c.y -= this.impactLift(z) * 0.8;
+        if (a < 0.35) { ctx.fillStyle = `rgba(255,255,240,${1 - a / 0.35})`; ctx.beginPath(); ctx.arc(c.x, c.y, z * 0.22 * (1 + a * 2), 0, TAU); ctx.fill(); }
+        const base = Math.atan2(f.dy, f.dx);
+        for (let i = 0; i < 7; i++) {
+          const ang = base + (((f.seed * 7 + i * 13) % 11) / 11 - 0.5) * 1.6;
+          const d = z * (0.15 + a * (0.5 + ((i * 5 + f.seed) % 4) * 0.12));
+          ctx.fillStyle = `rgba(${150 + (i % 3) * 20},${215 - (i % 2) * 30},70,${k})`;
+          const s = Math.max(1.5, z * 0.07 * (1 - a * 0.5));
+          ctx.beginPath(); ctx.arc(c.x + Math.cos(ang) * d, c.y + Math.sin(ang) * d + z * a * a * 0.4, s, 0, TAU); ctx.fill();
+        }
+      } else if (f.kind === 'splat') {
+        // A bug killed: a wet burst and a stain that fades.
+        const c = cam.toScreen(f.x, f.y);
+        ctx.fillStyle = `rgba(110,160,50,${0.35 * k})`;
+        ctx.beginPath(); ctx.ellipse(c.x, c.y, z * f.r * (0.6 + a * 0.4), z * f.r * (0.45 + a * 0.3), 0, 0, TAU); ctx.fill();
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * TAU + f.seed;
+          const d = z * f.r * (0.3 + a * (0.9 + (i % 3) * 0.25));
+          ctx.fillStyle = `rgba(${160 + (i % 3) * 25},220,80,${k})`;
+          ctx.beginPath(); ctx.arc(c.x + Math.cos(ang) * d, c.y + Math.sin(ang) * d - z * a * (1 - a) * 1.2, Math.max(1.5, z * 0.09 * (1 - a * 0.6)), 0, TAU); ctx.fill();
         }
       } else if (f.kind === 'impact') {
         const c = cam.toScreen(f.x, f.y);

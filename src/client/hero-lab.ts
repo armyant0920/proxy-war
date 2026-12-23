@@ -212,6 +212,8 @@ export class HeroLab {
     // Bullets and gun flashes come from the 3D model's gun, not the shooter's feet.
     this.renderer.fx.drawShots = () => !this.h3d.drawsShots;
     this.renderer.fx.flashFor = (id) => !(this.h3d.drawsShots && this.h3d.hasMuzzle(id));
+    this.h3d.hitAt = this.renderer.fx.hitAt;
+    this.h3d.hitDir = this.renderer.fx.hitDir;
     this.renderer.fx.impactLift = (z) => (this.h3d.drawsShots ? this.h3d.lift(GUN_HEIGHT, z) : 0);
     // The 3D bodies: their own layer right over the field (not copied into it each frame, which
     // made the picture stutter), at no more than 1.5 pixels per screen point.
@@ -1740,6 +1742,7 @@ export class HeroLab {
       <ul>${hasSwitches ? '<li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>' : '<li>這一關<b>沒有閘門</b>，直接去裝炸彈</li>'}
       <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      <li><b>掩體</b>：石堆、掩體、木箱是矮的。貼著它開槍會從上面打過去；遠處的刺針、子彈會被它擋下，另一邊炸開的酸液和砲彈也炸不到你</li>
       <li><b>其他任務</b>：有些關卡（例如示範關）要做的事不一樣：守住一個區域、搬東西（搬的人不能開火）、打倒指定的大怪、採集樣本。左上的「任務」一直會寫現在要做什麼</li>
       <li><b>升級</b>：全隊共用經驗，打倒蟲、打掉蟲巢、完成任務都算；升級時畫面上方出現三個強化，點一個（只在這一關有效）。打掉蟲巢會留下綠色補給箱，走過去多一個強化、補血</li>
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
@@ -1782,7 +1785,7 @@ export class HeroLab {
       <p class="dim">敵人可以從上方「現在派一波」叫出來，試試從背後被偷襲的感覺。</p>
       ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`
       : `<h3>英雄測試區</h3>
-      <p>試試看操作一個英雄的手感。地上有石堆、掩體和木箱：會擋路，也會擋住步槍和散彈，打久了會壞；手榴彈可以丟過牆。</p>
+      <p>試試看操作一個英雄的手感。地上有石堆、掩體和木箱：會擋路，也會擋住遠處打來的子彈和另一邊的爆炸；你貼著它開槍會從上面打過去。打久了會壞；手榴彈可以丟過牆。</p>
       <p><b>現在的操作：${this.mode === 'arpg' ? '直接操控' : '點地移動'}</b>（上方可以切換；「跟隨視角」是另一種玩法）</p>
       <ul>${this.mode === 'arpg' ? arpg : moba}</ul>
       <p class="dim">技能：精準步槍（打到第一個擋路的東西）、散彈槍（前方扇形、會擊退和緩速）、手榴彈（拋過障礙、延遲爆炸）、震盪衝擊（短暫蓄力，把前方敵人推遠並暈眩）。</p>

@@ -172,6 +172,9 @@ export interface Missile {
   pierce: boolean;
   /** Units already hit (pierce). */
   hit: EntityId[];
+  /** Where it was fired from (a low obstacle right by it does not stop it; v0.57). */
+  ox?: number;
+  oy?: number;
   onHit: Effect[];
   onEnd: Effect[];
 }

@@ -33,19 +33,22 @@
       "name": "石堆",
       "w": 1,
       "h": 1,
-      "hp": 260
+      "hp": 260,
+      "low": true
     },
     "cover": {
       "name": "掩體",
       "w": 2,
       "h": 1,
-      "hp": 520
+      "hp": 520,
+      "low": true
     },
     "crate": {
       "name": "木箱",
       "w": 1,
       "h": 1,
-      "hp": 90
+      "hp": 90,
+      "low": true
     }
   },
   "units": {

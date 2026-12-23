@@ -18,6 +18,7 @@ interface Frame { body: THREE.InstancedMesh; ink: THREE.InstancedMesh | null; n:
 interface Kind { def: ModelDef; frames: Record<Clip, Frame[]>; height: number }
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const C = new THREE.Color();
 
 export class CreatureBatch {
   private kinds = new Map<string, Kind>();
@@ -77,7 +78,7 @@ export class CreatureBatch {
    * Place one creature: where, facing (radians, as atan2(dx, dy) on the ground), scale, its clip
    * and how far into it (seconds), and how far it has sunk (dying).
    */
-  place(look: string, x: number, y: number, face: number, scale: number, clip: Clip, t: number, sink = 0, tilt = 0): void {
+  place(look: string, x: number, y: number, face: number, scale: number, clip: Clip, t: number, sink = 0, tilt = 0, flash = 0): void {
     const k = this.kind(look);
     if (!k) return;
     const list = k.frames[clip];
@@ -91,6 +92,8 @@ export class CreatureBatch {
     M.compose(P.set(x, -sink, y), Q, S.setScalar(scale));
     f.body.setMatrixAt(f.n, M);
     f.ink?.setMatrixAt(f.n, M);
+    // Just hit: it blinks bright for a moment (colours above 1 brighten the model's own).
+    f.body.setColorAt(f.n, C.setScalar(1 + 1.6 * flash));
     f.n++;
   }
 
@@ -106,7 +109,7 @@ export class CreatureBatch {
       if (!old) continue;
       const m = new THREE.InstancedMesh(old.geometry, old.material, size);
       m.frustumCulled = false;
-      for (let i = 0; i < f.n; i++) { old.getMatrixAt(i, M); m.setMatrixAt(i, M); }
+      for (let i = 0; i < f.n; i++) { old.getMatrixAt(i, M); m.setMatrixAt(i, M); if (old.instanceColor) { old.getColorAt(i, C); m.setColorAt(i, C); } }
       this.scene.remove(old);
       old.dispose();
       this.scene.add(m);
@@ -121,6 +124,7 @@ export class CreatureBatch {
         if (!m) continue;
         m.count = f.n;
         if (f.n) m.instanceMatrix.needsUpdate = true;
+        if (f.n && m.instanceColor) m.instanceColor.needsUpdate = true;
       }
     }
   }
