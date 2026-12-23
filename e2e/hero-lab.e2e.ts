@@ -351,7 +351,13 @@ describe('英雄測試區', () => {
     expect(help).toContain('獵鷹');
     expect(JARGON.exec(help)).toBeNull();
     await phone.tap('#hlHelp [data-hl=help]');
+    // The mission panel starts folded to one line (v0.56.4): what to do now, and that they wait.
     expect(await phone.textContent('#hlMission')).toContain('等你下令');
+    expect(await phone.textContent('#hlMission')).not.toContain('獵鷹');
+    const folded = await phone.$eval('#hlMission', (e) => e.getBoundingClientRect().height);
+    await phone.tap('#hlMission [data-hl=mission]');
+    expect(await phone.textContent('#hlMission')).toContain('獵鷹');
+    expect(await phone.$eval('#hlMission', (e) => e.getBoundingClientRect().height)).toBeGreaterThan(folded);
     // Nobody has said anything: they stay where they are.
     await phone.waitForTimeout(1500);
     expect(await phone.textContent('#hlMission')).toContain('等你下令');
@@ -381,6 +387,7 @@ describe('英雄測試區', () => {
     await phone.tap('#mmPanel [data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
+    await phone.tap('#hlMission [data-hl=mission]'); // unfold: who is doing what
     await phone.tap('#hlTalk [data-talk=pad]');
     const pad = () => phone.$$eval('#hlTalk .hl-pad .q', (bs) => bs.map((b) => b.textContent));
     expect(await pad()).toEqual(['大家跟我來', '守住這裡', '自由行動，自己判斷', '集中火力打最近的蟲巢']);
@@ -463,6 +470,7 @@ describe('英雄測試區', () => {
     await page.click('#mmPanel [data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
     await page.click('#hlHelp [data-hl=help]');
+    await page.click('#hlMission [data-hl=mission]'); // unfold: who is doing what
     const roster = () => page.textContent('#hlMission');
     expect(await roster()).toContain('獵鷹：守在指定位置');
     // Typed: Enter opens the box, Enter sends.

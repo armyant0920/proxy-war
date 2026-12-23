@@ -131,6 +131,8 @@ export class HeroLab {
   private floaters: Floater[] = [];
   private shake = 0;
   private touch = false;
+  /** The mission panel unfolded (all its details) or folded to the one line of what to do now. */
+  private missionOpen = (() => { try { return localStorage.getItem(MISSION_OPEN_KEY) === '1'; } catch { return false; } })();
   private helpOpen = true;
   private paused = false;
   // ---- follow view ----
@@ -1246,9 +1248,9 @@ export class HeroLab {
     const bomb = m.objectives.find((o) => o.kind === 'bomb');
     const bar = (v: number) => `<i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i>`;
     const line = STEP_LINE[m.phase]?.(m, bar) ?? (m.phase === 'door'
-      ? `兩個開關要<b>同時</b>有人按住，閘門才會打開 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">按住的人：${sw.filter((o) => o.by).length} / ${sw.length}${sw.some((o) => o.slowed) ? '・<b>被攻擊，變慢了</b>' : ''}</span>`
+      ? `<b>同時</b>按住${sw.length > 1 ? `${sw.length}個` : ''}開關開門 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">全部同時有人按住，閘門才會打開・按住的人：${sw.filter((o) => o.by).length} / ${sw.length}${sw.some((o) => o.slowed) ? '・<b>被攻擊，變慢了</b>' : ''}</span>`
       : m.phase === 'bomb'
-        ? `到閘門後面的炸彈點裝炸彈（被打會變慢）${bar(bomb?.progress ?? 0)}${bomb?.slowed ? '<br><span class="dim"><b>被攻擊，變慢了</b></span>' : ''}`
+        ? `裝炸彈 ${bar(bomb?.progress ?? 0)}<br><span class="dim">${bomb?.slowed ? '<b>被攻擊，變慢了</b>' : '到炸彈點按住「裝炸彈」，被打會變慢'}</span>`
         : m.phase === 'extract'
           ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
           : m.phase === 'won' ? '任務成功' : '任務失敗');
@@ -1277,7 +1279,14 @@ export class HeroLab {
     const gr = m.growth && m.phase !== 'won' && m.phase !== 'lost'
       ? `<br><span class="dim">小隊等級 ${m.growth.level}${m.growth.next !== null ? ` ${bar((m.growth.xp - m.growth.from) / Math.max(1, m.growth.next - m.growth.from))}` : '（最高）'}</span>`
       : '';
-    const html = `<b>任務</b> ${line}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`;
+    // Folded (the default): just what to do now, on one line; tap 「任務」 for the rest.
+    const open = this.missionOpen;
+    const head = `<button class="hl-mtog" data-hl="mission" aria-expanded="${open}">任務 ${open ? '▾' : '▸'}</button> `;
+    const short = line.split('<br>')[0]!;
+    const html = open
+      ? `${head}${line}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
+      : `${head}${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
+    panel.classList.toggle('folded', !open);
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
     const show = !!job && (!this.working() || !!job.carrier);
@@ -1795,6 +1804,11 @@ export class HeroLab {
       this.root.querySelector('.hl-menu')?.setAttribute('aria-expanded', 'false');
     }
     switch (k) {
+      case 'mission':
+        this.missionOpen = !this.missionOpen;
+        try { localStorage.setItem(MISSION_OPEN_KEY, this.missionOpen ? '1' : '0'); } catch { /* not kept: fine */ }
+        this.renderMission();
+        return;
       case 'close': this.close(); return;
       case 'restart': this.newField(); this.renderTop(); return;
       case 'pick':
@@ -1862,6 +1876,9 @@ export class HeroLab {
   }
 }
 
+/** Whether the mission panel is unfolded (kept between visits; folded unless the player opened it). */
+const MISSION_OPEN_KEY = 'proxy-war:mission-open';
+
 /** About where shots fly (tiles up): a hit flashes there, not on the ground. */
 const GUN_HEIGHT = 0.9;
 
@@ -1875,17 +1892,17 @@ const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo', 'samp
 const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: number) => string) => string>> = {
   hold: (m, bar) => {
     const z = m.objectives.find((o) => o.kind === 'hold' && o.active);
-    return `守住標記的區域：有人站在裡面、裡面沒有蟲，進度才會走 ${bar(z?.progress ?? 0)}`;
+    return `守住標記的區域 ${bar(z?.progress ?? 0)}<br><span class="dim">有人站在裡面、裡面沒有蟲，進度才會走</span>`;
   },
   carry: (m) => {
     const c = m.objectives.filter((o) => o.kind === 'cargo');
-    return `把貨物搬到標記的地方（搬的人不能開火，走比較慢，隊友要掩護）<br><span class="dim">送到：${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・有人正在搬' : ''}</span>`;
+    return `把貨物搬到標記的地方 ${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・搬運中' : ''}<br><span class="dim">搬的人不能開火、走比較慢，隊友要掩護</span>`;
   },
   hunt: () => '打倒標記的目標',
   collect: (m, bar) => {
     const q = m.objectives.filter((o) => o.kind === 'sample' && o.step === m.step.at);
     const w = q.find((o) => o.by && !o.done);
-    return `${q.some((o) => o.timed) ? '收集所有樣本（站在旁邊按「採集」，被打會變慢）' : '走過去撿起所有樣本'}${w ? ` ${bar(w.progress)}` : ''} <span class="dim">${q.filter((o) => o.done).length} / ${q.length}</span>`;
+    return `收集樣本 ${q.filter((o) => o.done).length} / ${q.length}${w ? ` ${bar(w.progress)}` : ''}<br><span class="dim">${q.some((o) => o.timed) ? '站在旁邊按「採集」，被打會變慢' : '走過去就撿起來'}</span>`;
   },
 };
 

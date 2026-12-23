@@ -495,6 +495,8 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-mission .bar { display: inline-block; vertical-align: middle; width: 90px; height: 8px; margin-left: 6px; background: #2a2f22; border-radius: 4px; overflow: hidden; }
 #herolab .hl-mission .bar b { display: block; height: 100%; background: #ffd65a; }
 #herolab .hl-mission .dim { color: #b8b29c; font-size: 13px; }
+#herolab .hl-mission .hl-mtog { pointer-events: auto; font: inherit; font-weight: 700; color: #ffd65a; background: rgba(255,214,90,0.12); border: 1px solid #6b6a40; border-radius: 6px; padding: 1px 8px; margin-right: 4px; cursor: pointer; min-height: 26px; }
+#herolab .hl-mission.folded { max-width: min(360px, 46%); }
 #herolab .hl-act { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); padding: 14px 26px; font-size: 18px; font-weight: 800; border-radius: 14px; border: 3px solid #ffd65a; background: rgba(60,46,10,0.92); color: #ffe9a8; touch-action: none; }
 #herolab .hl-act[hidden] { display: none; }
 /* The captain's order bar (squad missions). */
