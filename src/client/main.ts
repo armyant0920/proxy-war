@@ -16,7 +16,7 @@ import {
   type Content,
   type GameMap,
 } from '../sim/index';
-import { applyCommand, DEFAULT_CONTENT } from '../sim/index';
+import { applyCommand, DEFAULT_CONTENT, type HeroId } from '../sim/index';
 import { Renderer, renderMinimap, type Ghost } from './render';
 import { claudeApp } from '../llm/claude-app';
 import { DESKTOP_APP_URL, EXTENSION_URL, GAME_PAGE_URL, isFullscreen, LATEST_RELEASE_API, newerVersion} from './screen';
@@ -27,7 +27,7 @@ import { OnlineRooms } from './app-online';
 import { OPPONENTS, opponentName, type Opponent } from './opponents';
 import { onHudAction } from './hud-actions';
 import { EXAMPLES, MapEditor } from '../editor/map-editor';
-import { aiMatchHtml, artTestHtml, desktopHtml, gameMenuHtml, loadSettings, moreHtml, settingsHtml, skirmishHtml, type AiMatchKind, type ArtTestChoices, type Settings } from './menu';
+import { aiMatchHtml, artTestHtml, desktopHtml, gameMenuHtml, heroVsHtml, loadSettings, moreHtml, settingsHtml, skirmishHtml, type AiMatchKind, type ArtTestChoices, type Settings } from './menu';
 import type { CharEditor } from './char-editor';
 import type { Look } from '../art/rig';
 import { allSets } from '../art/sets';
@@ -56,6 +56,8 @@ import { memoryConnector, type Connector } from '../net/channel';
 import { Room } from '../server/room';
 import type { MapSource } from '../maps/format';
 import { LocalAgents, type LocalSide } from '../bots/local';
+import { HeroDrive } from './hero-drive';
+import { HERO_VERSUS_CONTENT } from '../content/hero-versus';
 import { STYLES, ScriptedBot } from '../bots/scripted';
 import {
   BUILD,
@@ -302,14 +304,16 @@ export class App {
   }
 
   /** 更多 → 測試中 → 英雄測試區. */
-  async openHeroLab(scene: 'lab' | 'squad' = 'lab'): Promise<void> {
+  /** `level`: straight into that squad level (the one-round game from the menu: `mmArcade`). */
+  async openHeroLab(scene: 'lab' | 'squad' = 'lab', level?: string): Promise<void> {
     if (!this.heroLab) {
       const { HeroLab } = await import('./hero-lab');
       this.heroLab = new HeroLab(() => { this.paused = this.pausedBeforeEditor; }, (msg) => this.toast(msg));
     }
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
-    this.heroLab.open(scene);
+    if (level) this.heroLab.openArcade(level);
+    else this.heroLab.open(scene);
   }
 
   openEditor(): void {
@@ -354,6 +358,12 @@ export class App {
       this.remote = null;
     }
     this.playback = null;
+    this.heroVs = null;
+    if (this.heroVsKeep) {
+      this.customContent = this.heroVsKeep.content;
+      this.customMap = this.heroVsKeep.map;
+      this.heroVsKeep = null;
+    }
     overlay.classList.remove('show');
     this.helpShown = false;
     this.inMenu = true;
@@ -362,6 +372,36 @@ export class App {
     mmPanel.hidden = true;
     this.renderArtBar();
     this.startDemo();
+  }
+
+  // ---- hero versus (v0.60): the player drives only the hero; a commander runs the rest ----
+  /** Set while the game being played is a hero-versus one (it survives a restart; the title screen clears it). */
+  heroVs: { hero: HeroId } | null = null;
+  heroDrive: HeroDrive | null = null;
+  /** The player's own content pack and map, set aside while a hero-versus game uses the mode's content. */
+  private heroVsKeep: { content?: Content; map?: GameMap } | null = null;
+
+  /** What the 英雄對抗 panel last had picked. */
+  heroVsChoice: { hero: string; opponent: 'duo' | 'duoRush' } = { hero: 'commander', opponent: 'duo' };
+
+  startHeroVersusFromPanel(): void {
+    const hero = (mmPanel.querySelector('input[name=hvHero]:checked') as HTMLInputElement | null)?.value ?? this.heroVsChoice.hero;
+    const opp = (mmPanel.querySelector('#hvOpp') as HTMLSelectElement | null)?.value === 'duoRush' ? 'duoRush' : 'duo';
+    this.heroVsChoice = { hero, opponent: opp };
+    this.startHeroVersus(hero as HeroId, opp);
+  }
+
+  /** 英雄對抗 → 開始. */
+  startHeroVersus(hero: HeroId, opponent: Opponent): void {
+    this.exitMenu();
+    this.opponent = opponent;
+    this.heroVs = { hero };
+    // The mode's own rules over the default content (shared experience, both skills from level 1);
+    // a custom pack of the player's is kept for the next ordinary game.
+    const keep = this.customContent;
+    const keepMap = this.customMap;
+    this.start((Math.random() * 1e9) | 0, HERO_VERSUS_CONTENT);
+    this.heroVsKeep = { content: keep, map: keepMap };
   }
 
   /** Leave the title screen (a match is about to start). */
@@ -443,7 +483,7 @@ export class App {
   /** A newer release than this page (checked when the page comes from the desktop extension or a host). */
   update: string | null = null;
 
-  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | 'desktop' | 'art' | AiMatchKind): void {
+  showMenuPanel(kind: 'skirmish' | 'settings' | 'more' | 'desktop' | 'art' | 'heroVs' | AiMatchKind): void {
     mmPanel.hidden = false;
     this.menuPanel = kind;
     if (kind === 'art') {
@@ -460,6 +500,17 @@ export class App {
     }
     if (kind === 'more') {
       mmPanel.innerHTML = moreHtml();
+      return;
+    }
+    if (kind === 'heroVs') {
+      const c = HERO_VERSUS_CONTENT;
+      mmPanel.innerHTML = heroVsHtml({
+        hero: this.heroVsChoice.hero,
+        heroes: c.heroIds.map((id) => ({ id, name: c.units[id]!.name, skills: c.heroes[id]!.skills.map((s) => c.skills[s]!.name).join('、') })),
+        opponent: this.heroVsChoice.opponent,
+        opponents: (['duo', 'duoRush'] as const).map((o) => ({ value: o, name: opponentName(o) })),
+        touch: this.touch,
+      });
       return;
     }
     if (kind === 'vsAi' || kind === 'watch') {
@@ -604,6 +655,8 @@ export class App {
     this.log = [];
     this.notes = [];
     this.playback = null;
+    this.heroDrive?.dispose();
+    this.heroDrive = this.heroVs ? new HeroDrive(this, this.heroVs.hero) : null;
     this.rebuildBots();
     this.obs = this.observe();
     this.renderer.resize();
@@ -629,7 +682,7 @@ export class App {
     this.local = new LocalAgents(
       this.state,
       this.state.players.map((p): LocalSide => {
-        if (p.id === this.pid && !this.spectate) return 'human';
+        if (p.id === this.pid && !this.spectate) return this.heroDrive ? 'commander' : 'human';
         return this.spectate && p.id === this.pid ? 'balanced' : this.opponent;
       }),
     );
@@ -1295,6 +1348,7 @@ export class App {
     }
     this.pruneSelection();
     if (this.inMenu) this.demoCamera(dt);
+    else if (this.heroDrive && !this.playback) this.heroDrive.frame();
     else this.edgeScroll(dt);
     this.camera.clamp(this.obs.map.width, this.obs.map.height);
     this.renderer.render({
@@ -1404,6 +1458,7 @@ export class App {
 
   // ---- input ----
   onMouseDown(e: MouseEvent): void {
+    if (this.heroDrive && !this.playback && this.heroDrive.onMouseDown(e)) return;
     const r = canvas.getBoundingClientRect();
     const sx = e.clientX - r.left;
     const sy = e.clientY - r.top;
@@ -1462,6 +1517,7 @@ export class App {
   }
 
   rightClick(wx: number, wy: number): void {
+    if (this.heroDrive) return this.heroDrive.gatherAt(wx, wy);
     const units = this.selectedUnits();
     const b = this.selectedBuilding();
     if (!units.length) {
@@ -1639,6 +1695,7 @@ export class App {
       }
       return;
     }
+    if (this.heroDrive && !this.playback && this.heroDrive.onKey(e)) return;
     if (k.startsWith('Arrow')) {
       this.keys.add(k);
       e.preventDefault();
@@ -1847,6 +1904,7 @@ export class App {
     if (this.playback) return '觀看重播';
     if (this.online) return `線上房間 ${this.online.code}`;
     if (this.remote) return '遊戲伺服器上的對局（例如 Claude 桌面版開的）';
+    if (this.heroDrive) return '英雄對抗（你操作英雄，電腦指揮官帶部隊）';
     if (this.coop) return '開始遊戲＋AI 分隊';
     return '開始遊戲（你對電腦）';
   }

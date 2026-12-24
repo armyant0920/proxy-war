@@ -10,6 +10,7 @@ import { allied } from './teams';
 import { pointVisibleTo } from './fog';
 import { tileWalkable } from './map';
 import { secsToTicks } from './effects';
+import { leftToLeader } from './leader-first';
 import type { Effect } from '../content/types';
 import type { EntityId, GameState, Mission, Order, PlayerId, Unit, Vec } from './types';
 
@@ -75,14 +76,16 @@ export function updateInstincts(state: GameState): void {
   for (const u of squad) {
     if (m.humans.includes(u.owner) || u.order.type === 'interact') continue;
     const posted = u.order.type === 'idle' || u.order.type === 'guard';
-    if (posted) protect(state, m, u, squad, enemies);
+    // What is in front of the person leading is theirs (a level's `leaderFirst`).
+    const foes = m.leaderFirst ? enemies.filter((e) => !leftToLeader(state, u, e)) : enemies;
+    if (posted) protect(state, m, u, squad, foes);
     // Shooting a thing down: at it, unless something alive is close enough to need dealing with first.
     const o = u.order;
     if (o.type === 'breakProp' && !enemies.some((e) => !e.burrowed && d2(e, u) < BREAK_FIRST * BREAK_FIRST && pointVisibleTo(state, e.x, e.y, u.owner))) {
       shootAt(state, u, o);
       continue;
     }
-    shoot(state, u, enemies);
+    shoot(state, u, foes);
     if (posted && u.targetId === null && !u.path) watch(state, u, squad);
   }
 }

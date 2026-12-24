@@ -350,6 +350,8 @@ export interface CreatureDef {
    *  brute: holds the area round where it stands (`guard` tiles), hits with its ability, and `close` when one is right by it;
    *  turret: does not move; fires its ability `volley` times in a row, `gap` seconds apart, at the hero it sees. */
   kind: 'swarm' | 'spitter' | 'lurker' | 'hunter' | 'bloater' | 'brute' | 'turret';
+  /** One plain sentence for the player the first time it shows up (a campaign briefing's card; v0.60). */
+  tip?: string;
   /** A skill (effects) it uses: the spitter's lob, the lurker's burst. */
   ability?: string;
   /** swarm: how many together before charging, and how close counts as together. */

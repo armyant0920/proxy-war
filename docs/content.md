@@ -28,7 +28,7 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `statuses` | 選填（v0.31）：狀態，例如暈眩、緩速；effects 技能用 `status` 積木給 |
 | `props` | 選填（v0.31）：障礙物，例如石堆、掩體；擋路也擋技能子彈，打得壞（v0.36 `unbreakable: true` 打不壞，例如任務的閘門；v0.43 `onBreak`：打破時在中間執行的效果積木，例如燃氣瓶的爆炸，範圍用 `who: "all"` 敵我都傷；v0.44 `nest: true`：小隊任務的蟲巢，波次從它出來，打掉就停） |
 | `grounds` | 選填（v0.45）：地表外觀，只影響畫面。見下方「地表」。障礙物的 `creep: { ground, radius }`：站著時周圍這麼多格變成那種地表（蟲巢的肉質），打掉就消失 |
-| 單位的 `creature` | 選填（v0.39）：小隊闖關的怪物行為（`kind`：`swarm`、`spitter`、`lurker`、`hunter`，與各自的參數），見 `docs/squad.md`「蟲群」（v0.40：`lurker` 的參數改為 `trigger`、`sense`） |
+| 單位的 `creature` | 選填（v0.39）：小隊闖關的怪物行為（`kind`：`swarm`、`spitter`、`lurker`、`hunter`，與各自的參數），見 `docs/squad.md`「蟲群」（v0.40：`lurker` 的參數改為 `trigger`、`sense`）。`tip`（v0.60）：第一次遇到時給玩家看的一句話，顯示在戰役簡報的卡片上（`content/campaign.json`，見 `docs/squad.md`「戰役」） |
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
 | `heroes` | 英雄：技能（依欄位順序）、各等級的二選一天賦；key 必須是一個 `hero: true` 的單位 |
 | `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |

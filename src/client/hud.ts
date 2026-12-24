@@ -182,6 +182,7 @@ export class Hud {
     // Watching (online, or the computer playing both sides here): no orders, so no order buttons.
     if (this.app.remote?.spectator || this.app.lost || this.app.watchingHere) return '';
     const o = this.app.obs;
+    if (this.app.heroDrive && !this.app.playback) return this.app.heroDrive.buttonsHtml(this.heroButtons());
     const b = this.app.selectedBuilding();
     const parts: string[] = [];
     if (b && b.owner === this.app.pid && b.complete) {

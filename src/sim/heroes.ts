@@ -34,6 +34,20 @@ function talentMod(state: GameState, h: HeroState | null, on: string, key: strin
   return { add, mul };
 }
 
+/**
+ * A switch a talent turns on for the hero (mods `on: "hero"`, any key the rules look for; v0.60):
+ * the sum of what its talents add (0: off). E.g. `rollReload`: a dodge roll fills every magazine.
+ */
+export function heroPerk(state: GameState, h: HeroState | null, key: string): number {
+  return talentMod(state, h, 'hero', key).add;
+}
+
+/** Every magazine full again, now (a reload under way is done). */
+export function refillMagazines(h: HeroState): void {
+  h.ammo = undefined;
+  h.reloadAt = undefined;
+}
+
 /** A skill's numbers for this hero, talents applied. Includes `cooldown` and `range`. */
 export function skillNumbers(state: GameState, h: HeroState | null, skill: string): SkillParams & { cooldown: number; range: number } {
   const def = skillDef(state, skill);
@@ -108,7 +122,7 @@ export function applyDamage(state: GameState, target: Unit | Building, amount: n
     target.lastCombat = state.tick;
   }
   target.hp -= dealt;
-  if (attacker && !('tx' in target)) target.hurtBy = { x: attacker.x, y: attacker.y, tick: state.tick };
+  if (attacker && !('tx' in target)) target.hurtBy = { x: attacker.x, y: attacker.y, tick: state.tick, by: attacker.owner };
   if (attacker && attacker.hp > 0) {
     const ls = unitDef(state, attacker.type).hero ? unitStats(state, attacker).lifesteal : 0;
     if (ls > 0) attacker.hp = Math.min(maxHp(state, attacker), attacker.hp + dealt * ls);

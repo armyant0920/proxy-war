@@ -74,7 +74,7 @@ function parse(level: Level): Parsed {
   });
   if (starts.length !== 4 || starts.some((s) => !s)) throw new Error('a level needs hero starts 1, 2, 3 and 4');
   for (const st of steps) {
-    const need = st.do === 'hunt' ? null : (st.at ?? DEFAULT_AT[st.do]);
+    const need = st.do === 'hunt' ? null : st.do === 'survive' ? (st.at ?? null) : (st.at ?? DEFAULT_AT[st.do]);
     if (need && !marks[need]?.length) throw new Error(`step ${st.do}: no '${need}' on the map`);
     if (st.do === 'carry' && !marks[st.to ?? 'Y']?.length) throw new Error(`step carry: no '${st.to ?? 'Y'}' (where it goes) on the map`);
     if (st.do === 'hunt' && !creatures.some((c) => c.ch === st.target)) throw new Error(`step hunt: no creature '${st.target ?? ''}' on the map`);
@@ -87,7 +87,7 @@ function parse(level: Level): Parsed {
 }
 
 /** Where each kind of step is on the map unless the step says (layout character). */
-const DEFAULT_AT: Record<LevelStep['do'], string> = { switches: 'S', bomb: 'B', hold: 'Z', carry: 'K', hunt: '', collect: 'Q', extract: 'X' };
+const DEFAULT_AT: Record<LevelStep['do'], string> = { switches: 'S', bomb: 'B', hold: 'Z', carry: 'K', hunt: '', collect: 'Q', extract: 'X', survive: '' };
 
 function groundOf(g: NonNullable<Level['ground']>, width: number, height: number): NonNullable<GameMap['ground']> {
   const names = [g.default, ...new Set(Object.values(g.key ?? {}))].filter((n, i, a) => a.indexOf(n) === i);
@@ -102,7 +102,13 @@ function groundOf(g: NonNullable<Level['ground']>, width: number, height: number
 }
 
 /** A fresh mission: the level, four heroes, the creatures placed. */
-export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
+/** What a mission can start with beyond its level (v0.60): upgrades every hero carries in (a campaign's kit). */
+export interface MissionStart {
+  /** Talent ids, the same for all four heroes; ids the content does not have are left out. */
+  talents?: string[];
+}
+
+export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0], start: MissionStart = {}): GameState {
   const parsed = parse(level);
   const { map, starts, props, creatures, nests, crevices } = parsed;
   if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
@@ -156,13 +162,19 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     boss: level.boss && nests.length ? { type: level.boss.type, back: Math.round(level.boss.back * TICK_RATE), grow: level.boss.grow, unitId: null, at: Math.round(level.boss.after * TICK_RATE), falls: 0 } : null,
     ...(level.downed ? { downed: downedRule(level)! } : {}),
     ...(level.growth ? { growth: { xp: 0, level: 1, levels: [...level.growth.levels], pool: level.growth.pool.filter((t) => content.talents[t]), step: level.growth.step ?? 0 } } : {}),
+    tally: { kills: SQUAD_SEATS.map(() => 0) },
+    ...(level.leaderFirst ? { leaderFirst: true } : {}),
   };
   state.mission = mission;
   // Weapon crates the level lays out (W): supplies of the 'arms' kind from the start.
   layPickups(state, 'arms', parsed.marks.W ?? []);
+  // Carried in (a campaign's kit): every seat the same, none favoured.
+  const carried = (start.talents ?? []).filter((t) => typeof t === 'string' && !!content.talents[t]);
   SQUAD_SEATS.forEach((pid, i) => {
     const h = content.heroes[level.hero]!;
-    state.players[pid]!.hero = { id: level.hero, level: 1, xp: 0, talents: [], unitId: null, respawnAt: null, readyAt: h.skills.map(() => 0) };
+    // The level's kit (v0.60): talents everyone starts with here; then what was carried in.
+    const kit = (level.growth?.kit ?? []).filter((t) => content.talents[t]);
+    state.players[pid]!.hero = { id: level.hero, level: 1, xp: 0, talents: [...kit, ...carried.filter((t) => !kit.includes(t))], unitId: null, respawnAt: null, readyAt: h.skills.map(() => 0) };
     const u = createUnit(state, pid, level.hero, starts[i]!.x, starts[i]!.y);
     state.players[pid]!.hero!.unitId = u.id;
     u.hp = maxHp(state, u);
@@ -180,7 +192,7 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
 }
 
 /** What each kind of step is called while it runs. */
-const PHASE: Record<LevelStep['do'], MissionPhase> = { switches: 'door', bomb: 'bomb', extract: 'extract', hold: 'hold', carry: 'carry', hunt: 'hunt', collect: 'collect' };
+const PHASE: Record<LevelStep['do'], MissionPhase> = { switches: 'door', bomb: 'bomb', extract: 'extract', hold: 'hold', carry: 'carry', hunt: 'hunt', collect: 'collect', survive: 'survive' };
 
 /** The spots of every step, in order (a hunt's targets are filled in as its creatures are placed). */
 function stepObjectives(state: GameState, level: Level, steps: LevelStep[], parsed: Parsed): MissionObjective[] {
@@ -195,6 +207,7 @@ function stepObjectives(state: GameState, level: Level, steps: LevelStep[], pars
     else if (st.do === 'bomb') add(i, 'bomb', spots[0]!, st.radius ?? level.reach.bomb, sec(level.bombHold));
     else if (st.do === 'extract') add(i, 'extract', spots[0]!, st.radius ?? level.reach.extract, 0);
     else if (st.do === 'hold') add(i, 'hold', spots[0]!, st.radius ?? 3, sec(st.seconds ?? 30));
+    else if (st.do === 'survive') add(i, 'survive', spots[0] ?? middle(parsed.starts), st.radius ?? 3, sec(st.seconds ?? 30));
     else if (st.do === 'collect') for (const p of spots) add(i, 'sample', p, st.radius ?? level.reach.switch, sec(st.seconds ?? 0));
     else if (st.do === 'carry') {
       for (const p of spots) add(i, 'cargo', p, level.reach.bomb, 0, { carrier: 0 });
@@ -205,6 +218,13 @@ function stepObjectives(state: GameState, level: Level, steps: LevelStep[], pars
     }
   });
   return out;
+}
+
+/** The middle of some spots (where the squad starts: a survive step's mark on the map). */
+function middle(ps: Vec[]): Vec {
+  let x = 0, y = 0;
+  for (const p of ps) { x += p.x; y += p.y; }
+  return { x: x / ps.length, y: y / ps.length };
 }
 
 /** Which objectives can be worked now: the current step's, until done. */
@@ -358,6 +378,14 @@ const STEP: Partial<Record<MissionPhase, StepRun>> = {
       if (o.progress >= o.hold) { o.done = true; o.by = 0; const w = heroes.find((u) => u.order.type === 'interact' && u.order.objectiveId === o.id); if (w) w.order = { type: 'idle' }; }
     }
     return mine.every((o) => o.done);
+  },
+  survive(_state, m, mine) {
+    // Nothing to do but last: the clock runs once the mission has begun.
+    const o = mine[0]!;
+    if (m.begun) o.progress++;
+    if (o.progress < o.hold) return false;
+    o.done = true;
+    return true;
   },
   carry: carryStep,
   hunt(state, _m, mine) {

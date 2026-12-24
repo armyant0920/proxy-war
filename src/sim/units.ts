@@ -9,6 +9,7 @@ import { applyDamage, dashStep, unitStats } from './heroes';
 import { pushStep, rooted, stunned } from './effects';
 import type { Building, GameState, Unit, Vec } from './types';
 import { allied } from './teams';
+import { leftToLeader } from './leader-first';
 
 /** Tiles from a thing's edge a unit shooting it down stands at (breakProp). */
 const BREAK_REACH = 5;
@@ -70,7 +71,7 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
   for (const e of state.units) {
     if (e.hp <= 0 || e.burrowed || e.downed || allied(state, e.owner, u.owner)) continue; // (buried: bullets cannot reach it; down: left alone)
     const d = edgeDistance(u, e);
-    if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
+    if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner) || leftToLeader(state, u, e)) continue;
     const group = d <= range && TACTICS.focusFire ? 0 : 1;
     const share = group === 0 ? hpShare(state, e) : 0;
     if (group < bestGroup || (group === bestGroup && (share < bestShare - 1e-9 || (Math.abs(share - bestShare) <= 1e-9 && d < bestD)))) {
@@ -408,6 +409,7 @@ export function updateUnits(state: GameState): void {
 
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && (!visibleTo(state, target, u.owner) || ('burrowed' in target && target.burrowed))) target = undefined;
+    if (target && !('tx' in target) && leftToLeader(state, u, target)) target = undefined;
     const guard = u.order.type === 'guard' ? u.order : null;
     const holding = u.order.type === 'idle' || u.order.type === 'capture' || u.order.type === 'retreat' || guard !== null;
     if (target && guard) {

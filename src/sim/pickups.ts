@@ -30,7 +30,9 @@ export function updatePickups(state: GameState, heroes: Unit[]): void {
   const m = state.mission;
   if (!m?.pickups?.length) return;
   m.pickups = m.pickups.filter((k) => {
-    const u = heroes.find((h) => (h.x - k.x) * (h.x - k.x) + (h.y - k.y) * (h.y - k.y) <= REACH * REACH);
+    // With a person leading and `leaderFirst`, weapons on the ground are the people's: teammates walk past them.
+    const forPeople = !!m.leaderFirst && m.humans.length > 0 && !!state.content.props[k.kind]?.drop?.weapons?.length;
+    const u = heroes.find((h) => (h.x - k.x) * (h.x - k.x) + (h.y - k.y) * (h.y - k.y) <= REACH * REACH && !(forPeople && !m.humans.includes(h.owner)));
     if (!u) return true;
     take(state, u, k.kind);
     m.taken = { by: u.owner, kind: k.kind, tick: state.tick };

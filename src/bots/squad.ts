@@ -100,6 +100,13 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
     for (const p of free) plan.set(p, { go: { x: exit.x, y: exit.y } });
     return plan;
   }
+  // Just staying alive (v0.60): with the person leading; with nobody leading, together where they started.
+  const surv = active.find((o) => o.kind === 'survive');
+  if (surv) {
+    const lead = humans.map((p) => hs.get(p)).find((u) => u && !u.downed);
+    free.forEach((p, i) => plan.set(p, lead ? { follow: true } : { guard: around(surv, i, 2) }));
+    return plan;
+  }
   // Hold a zone, bring down a target: everyone there, fighting (spread a little around the spot).
   const all = active.find((o) => o.kind === 'hold' || o.kind === 'hunt');
   if (all) {

@@ -8,7 +8,8 @@ import { LAB_CONTENT } from '../content/lab';
 import { observe, REVIVE_REACH, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
 import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
 import { createMission, step, type Level, type ObsMission, type ObsObjective } from '../sim/index';
-import { SQUAD_CONTENT, SQUAD_LEVELS } from '../content/squad';
+import { ARCADE_LEVELS, SQUAD_CONTENT, SQUAD_LEVELS, squadLevel } from '../content/squad';
+import { ArcadeHud, arcadeEndHtml, arcadeHelpHtml, arcadeResult, loadBest, saveBest } from './arcade';
 import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
 import { GameMusic } from '../audio/game-music';
@@ -22,6 +23,7 @@ import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
+import { CampaignUi, radio } from './campaign';
 import { aimAssist, heavyShot, rollButton, specialButton } from './hero-feel';
 import { rosterHtml, SquadCommand } from './squad-command';
 import { makeReplay, type LoggedCommand, type TalkEntry } from '../bots/replay';
@@ -106,11 +108,17 @@ export class HeroLab {
   private scene: 'lab' | 'squad' = 'lab';
   /** The squad level being played (SQUAD_LEVELS id); the last one picked is remembered. */
   private levelId = loadKey(LEVEL_KEY) ?? 'hive';
+  /** The campaign (v0.60): which tab of the level picker, what this browser has won, the kit carried along. */
+  private camp = new CampaignUi((id) => talentText(this.obs, id));
+  private helpWas = false;
   private agents: LocalAgents | null = null;
   /** Teammates' speech bubbles (scripted for now), and when each last said something. */
   private bubbles: { id: number; text: string; until: number }[] = [];
   private spoke = new Map<string, number>();
   private endShown = false;
+  /** A one-round game (v0.60): your kills and streak, and the moment the game holds after a big hit (ms clock). */
+  private arc = new ArcadeHud();
+  private holdUntil = 0;
   private sounds = new GameSounds();
   private music = new GameMusic();
   /** What this device went through (smoothness, sticks, fingers), carried by 匯出這一局. */
@@ -275,7 +283,7 @@ export class HeroLab {
   /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
   private async exportMatch(): Promise<void> {
     if (this.scene !== 'squad' || !this.state.mission) return;
-    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: this.level().level, humans: [0] }, talk: this.talkLog, pid: 0 }), client: this.dlog.log };
+    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) }, talk: this.talkLog, pid: 0 }), client: this.dlog.log };
     const secs = Math.floor(this.state.tick / TICK_RATE);
     const name = `proxy-war 小隊闖關 ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
     const msg = await saveFile(name, JSON.stringify(r));
@@ -307,7 +315,7 @@ export class HeroLab {
     return !this.root.hidden;
   }
 
-  open(scene: 'lab' | 'squad' = 'lab'): void {
+  open(scene: 'lab' | 'squad' = 'lab', level?: string): void {
     this.scene = scene;
     this.root.classList.toggle('squad', scene === 'squad');
     (this.root.querySelector('.hl-title') as HTMLElement).textContent = scene === 'squad' ? '小隊闖關' : '英雄測試區';
@@ -316,6 +324,7 @@ export class HeroLab {
     this.root.hidden = false;
     this.touch = matchMedia('(pointer: coarse)').matches;
     this.talk.show(scene === 'squad');
+    if (scene === 'squad') this.levelId = level ?? this.camp.startLevel(loadKey(LEVEL_KEY));
     this.newField();
     this.helpOpen = true;
     this.renderTop();
@@ -346,15 +355,20 @@ export class HeroLab {
     this.bubbles = [];
     this.spoke.clear();
     this.endShown = false;
+    this.arc.reset();
+    this.holdUntil = 0;
     (this.root.querySelector('#hlEnd') as HTMLElement).hidden = true;
     if (this.scene === 'squad') {
       // Seat 0 is you; seats 1-3 are teammates on the scripted plan (through the gateway); seat 4 the creatures.
-      this.state = createMission(this.level().level, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
+      this.state = createMission(this.level().level, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0], this.camp.begin(this.levelId));
+      radio(this.root, '');
       this.agents = new LocalAgents(this.state, ['human', 'squad', 'squad', 'squad', null]);
-      // Until the captain says otherwise, each teammate waits where it starts.
+      // Until the captain says otherwise, each teammate waits where it starts; in a level that
+      // does not wait for orders (the first one), they come along with the captain instead.
+      const wait = !!this.level().level.waitForOrders;
       for (const a of this.agents.agents) {
         const u = this.state.units.find((x) => x.id === this.state.players[a.pid]?.hero?.unitId);
-        if (u) (a.bot as SquadBot).order = { kind: 'hold', x: u.x, y: u.y };
+        if (u) (a.bot as SquadBot).order = wait ? { kind: 'hold', x: u.x, y: u.y } : { kind: 'follow' };
       }
     } else {
       this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
@@ -380,7 +394,8 @@ export class HeroLab {
     this.queue = [{ type: 'steer', unitIds: [this.heroId()], dx: 0, dy: 0 }];
     const hu = this.state.units.find((u) => u.id === this.heroId());
     if (hu) this.heading = Math.atan2(hu.fy, hu.fx);
-    this.cam.zoom = this.touch ? 30 : 40;
+    // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
+    this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
     this.setEl(this.el);
   }
 
@@ -426,8 +441,10 @@ export class HeroLab {
     this.updateSteer();
     const s0 = performance.now();
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
-    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing);
-    if (!this.paused && !waiting) {
+    // It also waits while you choose an upgrade (you play alone: nobody else is held up), and for
+    // the blink a big hit holds everything.
+    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!this.obs.hero?.talentChoice));
+    if (!this.paused && !waiting && t >= this.holdUntil) {
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
       // making the next frame longer still.
@@ -540,6 +557,7 @@ export class HeroLab {
     this.obs = observe(this.state, 0);
     if (this.scene === 'squad') this.squadNews(now);
     const me = this.hero();
+    this.arcadeStep(now, me);
     this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
     if (this.scene === 'squad') this.music.update(this.obs, me ? { x: me.x, y: me.y } : null);
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
@@ -1181,9 +1199,14 @@ export class HeroLab {
   private squadNews(now: number): void {
     const m = this.obs.mission, pm = this.prev?.mission;
     if (!m) return;
+    // A bug this chapter brings in, seen for the first time: what it does, in a line.
+    const foe = this.camp.watch(this.obs);
+    if (foe) radio(this.root, foe, true);
     if (pm && pm.step.at !== m.step.at && m.phase !== 'won' && m.phase !== 'lost') {
-      const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : '這一步完成了！';
-      this.toast(was + (m.step.text || STEP_TOAST[m.phase]?.(m) || ''));
+      const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : pm.phase === 'survive' ? '撐過一波！' : '這一步完成了！';
+      // What to do next: command's words stay long enough to read; without any, a short note.
+      this.toast(was + (m.step.text ? '' : STEP_TOAST[m.phase]?.(m) || ''));
+      radio(this.root, m.step.text);
     }
     const say = (u: ObsUnit, key: string, every = 8000) => {
       const k = `${u.owner}:${key}`;
@@ -1253,18 +1276,44 @@ export class HeroLab {
     if ((m.phase === 'won' || m.phase === 'lost') && !this.endShown) this.showEnd(m.phase === 'won');
   }
 
+  /** A one-round game: your kills counted, and what a big hit does to the screen. */
+  private arcadeStep(now: number, me: ObsUnit | undefined): void {
+    const on = this.scene === 'squad' && !!this.level().level.arcade;
+    if (on) {
+      const fb = this.arc.update(this.obs, now);
+      if (fb.hold) this.holdUntil = now + fb.hold;
+      if (fb.shake) this.shake = Math.max(this.shake, fb.shake);
+      if (fb.say && me) this.floaters.push({ x: me.x, y: me.y - 1.2, text: fb.say, born: now, color: '#ffd166' });
+    }
+    this.arc.render(this.root, on, now);
+  }
+
+  /** Straight into the one-round game (from the main menu). */
+  openArcade(id = 'arcade'): void {
+    this.open('squad', squadLevel(id) ? id : undefined);
+  }
+
   private level(): { id: string; level: Level } {
-    return SQUAD_LEVELS.find((l) => l.id === this.levelId) ?? SQUAD_LEVELS[0]!;
+    return squadLevel(this.levelId) ?? SQUAD_LEVELS[0]!;
   }
 
   private showEnd(won: boolean): void {
     this.endShown = true;
     const el = this.root.querySelector('#hlEnd') as HTMLElement;
-    const why = won ? '全員撤離，炸彈炸掉了目標。' : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
+    if (this.level().level.arcade) {
+      const r = arcadeResult(this.obs, won, this.arc.best);
+      const place = saveBest(r);
+      el.innerHTML = arcadeEndHtml(r, place, loadBest());
+      el.hidden = false;
+      return;
+    }
+    const why = won ? (this.obs.mission?.bombIn != null ? '全員撤離，炸彈炸掉了目標。' : '全員撤離，任務完成。') : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
     if (won) markCleared(this.levelId);
+    radio(this.root, '');
+    this.camp.finish(won, this.obs);
     const i = SQUAD_LEVELS.findIndex((l) => l.id === this.levelId);
     const next = won ? SQUAD_LEVELS[i + 1] : undefined;
-    el.innerHTML = `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p>${next ? `<button data-hl="pick:${next.id}">下一關：${next.level.name.replace(/（.*）/, '')}</button> ` : ''}<button data-hl="restart">再玩一次</button> <button data-hl="export">匯出這一局</button> <button data-hl="close">返回</button></p>`;
+    el.innerHTML = this.camp.endHtml(won, why) ?? `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p>${next ? `<button data-hl="pick:${next.id}">下一關：${next.level.name.replace(/（.*）/, '')}</button> ` : ''}<button data-hl="restart">再玩一次</button> <button data-hl="export">匯出這一局</button> <button data-hl="close">返回</button></p>`;
     el.hidden = false;
   }
 
@@ -1334,7 +1383,7 @@ export class HeroLab {
     const head = `<button class="hl-mtog" data-hl="mission" aria-expanded="${open}">任務 ${open ? '▾' : '▸'}</button> `;
     const short = line.split('<br>')[0]!;
     const html = open
-      ? `${head}${line}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
+      ? `${head}${line}${m.step.text && m.phase !== 'won' && m.phase !== 'lost' ? `<br><span class="dim">${esc(m.step.text)}</span>` : ''}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
       : `${head}${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
     panel.classList.toggle('folded', !open);
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
@@ -1420,6 +1469,7 @@ export class HeroLab {
     this.ground((g) => {
       this.drawMarks(g, z, pulse);
       for (const o of m.objectives) {
+        if (o.kind === 'survive') continue; // nothing to stand on
         if (o.kind === 'extract' && m.phase !== 'extract' && !o.done) {
           // The way out: shown faintly from the start.
           const c = this.cam.toScreen(o.x, o.y);
@@ -1448,7 +1498,7 @@ export class HeroLab {
     ctx.textAlign = 'center';
     const W = this.cam.viewW, H = this.cam.viewH;
     for (const o of m.objectives) {
-      if (!o.active && !(o.kind === 'extract' && !o.done)) continue;
+      if (o.kind === 'survive' || (!o.active && !(o.kind === 'extract' && !o.done))) continue;
       const p = this.toScreen(o.x, o.y);
       const label = SPOT_NAME[o.kind];
       const inside = p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30;
@@ -1855,27 +1905,36 @@ export class HeroLab {
   private renderHelp(): void {
     const el = this.root.querySelector('#hlHelp') as HTMLElement;
     el.hidden = !this.helpOpen;
-    if (!this.helpOpen) return;
+    if (!this.helpOpen) {
+      // The briefing closes: what to do now, in command's words (again each time the help is closed).
+      const m = this.obs?.mission;
+      if (this.helpWas && this.scene === 'squad' && m && m.phase !== 'won' && m.phase !== 'lost') radio(this.root, m.step.text);
+      this.helpWas = false;
+      return;
+    }
+    this.helpWas = true;
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
         ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準；「翻滾」閃開攻擊' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>Shift</b> 翻滾、<b>右鍵</b>放開丟手榴彈')
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       const cleared = loadCleared();
       const lv = this.level();
-      const hasSwitches = lv.level.layout.some((r) => r.includes('S'));
+      if (lv.level.arcade) { el.innerHTML = arcadeHelpHtml(lv.level.name, this.touch, loadBest()[0]?.score ?? null); return; }
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
-      <div class="hl-levels">${SQUAD_LEVELS.map((l) => `<button data-hl="pick:${l.id}" class="${l.id === lv.id ? 'on' : ''}">${cleared.includes(l.id) ? '✓ ' : ''}${l.level.name}</button>`).join('')}</div>
-      ${lv.level.brief ? `<p class="hl-brief">${lv.level.brief}</p>` : ''}
+      ${this.camp.pickerHtml(lv.id, cleared)}
+      <div class="hl-arcade">${ARCADE_LEVELS.map((l) => `<button data-hl="pick:${l.id}">${l.level.name.replace(/（.*）/, '')}：爽玩一局</button>`).join('')}</div>
+      <details class="hl-rules"${this.camp.tab === 'free' ? ' open' : ''}><summary>操作與規則說明</summary>
       <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
       <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（打開時也可以按方向鍵）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
-      <ul>${hasSwitches ? '<li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>' : '<li>這一關<b>沒有閘門</b>，直接去裝炸彈</li>'}
-      <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
-      <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      <ul><li>每一關要做的事不一樣，照順序一步一步來；左上的「任務」一直會寫現在要做什麼，換下一步時畫面上方會出現指揮部的說明（點一下就收起來）</li>
+      <li><b>開門</b>：有開關的關卡，兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
+      <li><b>裝炸彈</b>：到炸彈點站著裝；被打到不會中斷，但會慢下來一下子。裝好就開始倒數，時間內全員回到撤離點才算成功</li>
+      <li><b>撤離</b>：最後一步都是全員回到撤離點</li>
       <li><b>武器箱與強化</b>：地上的武器箱（綠色箱子）走過去就拿到一把特殊武器（火焰噴射器或磁軌砲），放在武器列最後一格，打完就沒了。有些強化會改變武器的效果：子彈穿透、打中的地方燒起來、標記蟲讓大家打得更痛、霰彈和手榴彈帶暈眩</li>
       <li><b>倒下與救援</b>：生命歸零先倒下（地上有紅色圓圈和秒數），這時不會再受傷、蟲也不理他；隊友站進圈裡幾秒就能救起來，時間到沒人救才會真的倒下、晚一點才回來。全隊同時倒下就失敗。隊員會自己去救人</li>
       <li><b>掩體</b>：石堆、掩體、木箱是矮的。貼著它開槍會從上面打過去；遠處的刺針、子彈會被它擋下，另一邊炸開的酸液和砲彈也炸不到你</li>
-      <li><b>其他任務</b>：有些關卡（例如示範關）要做的事不一樣：守住一個區域、搬東西（搬的人不能開火）、打倒指定的大怪、採集樣本。左上的「任務」一直會寫現在要做什麼</li>
-      <li><b>升級</b>：全隊共用經驗，打倒蟲、打掉蟲巢、完成任務都算；升級時畫面上方出現三個強化，點一個（只在這一關有效）。打掉蟲巢會留下綠色補給箱，走過去多一個強化、補血</li>
+      <li><b>其他任務</b>：守住一個區域（圈裡要有人、不能有蟲）、搬東西（搬的人不能開火、走得慢）、打倒指定的大怪、採集樣本（站在旁邊按「採集」）</li>
+      <li><b>升級</b>：全隊共用經驗，打倒蟲、打掉蟲巢、完成任務都算；升級時畫面上方出現三個強化，點一個（只在這一關有效；戰役過關時可以挑一個當隨身裝備帶到後面的關卡）。打掉蟲巢會留下綠色補給箱，走過去多一個強化、補血</li>
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
       <li>${ctl}</li>
       <li>不管命令是什麼，隊員都會自己還擊、看你沒在看的方向、掩護正在做任務的人；叫他們「自由行動」就會自己去做任務</li></ul>
@@ -1883,8 +1942,8 @@ export class HeroLab {
       <p><b>後面關卡的蟲</b>：<b>爆囊蟲</b>（圓滾滾、肚子透橘光）衝到身邊會停下膨脹，地上出現圈就快跑；牠炸開敵我都傷，在牠靠近蟲群或燃氣瓶時打爆最划算。<b>縛網蟲</b>把黏網拋到你腳下，踩在網裡走不動（還能轉身開槍），被黏住就叫隊友幫忙打。<b>重鎚獸</b>守在自己的房間，只打進去的人；舉鎚時前方出現扇形就往旁邊閃，有人貼在身邊牠會重踏。<b>腐炮蟲</b>不會動，一輪連發三枚砲彈，每枚都瞄準你當下的位置，一直移動或躲出牠的視線。</p>
       <p><b>燃氣瓶</b>（紅色的罐子）：打破就爆炸，敵我都會受傷，也會炸掉旁邊的障礙物。可以引蟲過去再打它。</p>
       <p><b>蟲巢</b>（地上的紫色大肉塊）：成群的蟲從這裡出來，打掉一個就少一個來源，全部打掉就不會再有成群的蟲（獵殺者照樣會來）。可以叫隊員「集中火力打那個蟲巢」。蟲巢出來的蟲會先守在旁邊，<b>發現你們</b>（看到、聽到槍聲、被打到）之後才成群去你們最後出現的地方找，找不到就回去。地上發著紫光的<b>裂縫</b>偶爾會爬出幾隻在附近遊蕩，裂縫封不住；蟲巢清乾淨之後，就只剩這些少量的蟲。獵殺者出現時，會帶著最近蟲巢的守衛一起來。</p>
-      <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>
-      <p><button data-hl="help">開始</button></p>`;
+      </details>
+      <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>`;
       return;
     }
     const arpg = this.touch
@@ -1923,6 +1982,31 @@ export class HeroLab {
       ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`;
   }
 
+  /** The level picker and the campaign's buttons: another tab, another level, the upgrade carried on. */
+  private campClick(k: string, v: string | undefined): void {
+    if (this.scene !== 'squad') return;
+    if (k === 'pick') {
+      // A one-round level is picked on its own: no tab, no lock, and it is not "the level last played".
+      const round = ARCADE_LEVELS.some((l) => l.id === v);
+      if (!round && (!SQUAD_LEVELS.some((l) => l.id === v) || !this.camp.canPick(v!))) return;
+      this.levelId = v!;
+      if (!round && this.camp.tab === 'free') saveKey(LEVEL_KEY, v!);
+    } else if (k === 'levels') {
+      // Back from a one-round level to the list: the campaign's next chapter, or the level last played.
+      this.levelId = this.camp.startLevel(loadKey(LEVEL_KEY));
+    } else {
+      const ask = this.camp.click(k, v);
+      if (ask === 'end') (this.root.querySelector('#hlEnd') as HTMLElement).innerHTML = this.camp.endHtml(true, '') ?? '';
+      if (ask !== 'field') return;
+      // The other tab: the campaign plays its next chapter (with the kit), free play the level last picked.
+      this.levelId = this.camp.startLevel(loadKey(LEVEL_KEY));
+    }
+    this.newField();
+    this.helpOpen = true;
+    this.renderTop();
+    this.renderHelp();
+  }
+
   private onClick(e: Event): void {
     const b = (e.target as HTMLElement).closest('[data-hl]') as HTMLElement | null;
     if (!b) return;
@@ -1944,16 +2028,8 @@ export class HeroLab {
         this.renderMission();
         return;
       case 'close': this.close(); return;
-      case 'restart': this.newField(); this.renderTop(); return;
-      case 'pick':
-        if (!SQUAD_LEVELS.some((l) => l.id === v) || this.scene !== 'squad') return;
-        this.levelId = v!;
-        saveKey(LEVEL_KEY, v!);
-        this.newField();
-        this.helpOpen = true;
-        this.renderTop();
-        this.renderHelp();
-        return;
+      case 'restart': this.newField(); this.renderTop(); if (this.scene === 'squad') radio(this.root, this.obs.mission?.step.text ?? ''); return;
+      case 'tab': case 'keep': case 'drop': case 'pick': case 'levels': this.campClick(k, v); return;
       case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
       case 'music': setMusicOff(!isMusicOff()); unlockAudio(); this.renderTop(); return;
@@ -2022,7 +2098,7 @@ const MISSION_OPEN_KEY = 'proxy-war:mission-open';
 const GUN_HEIGHT = 0.9;
 
 /** What each mission spot is called on the field. */
-const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標' };
+const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標', survive: '' };
 
 /** Spots the hero works with the action button (samples are picked up by walking over them). */
 const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo', 'sample']);
@@ -2038,6 +2114,12 @@ const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: nu
     return `把貨物搬到標記的地方 ${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・搬運中' : ''}<br><span class="dim">搬的人不能開火、走比較慢，隊友要掩護</span>`;
   },
   hunt: () => '打倒標記的目標',
+  survive: (m) => {
+    const all = m.objectives.filter((x) => x.kind === 'survive');
+    const o = all.find((x) => x.active);
+    const left = Math.ceil(o?.left ?? 0);
+    return `撐住！還有 <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>${all.length > 1 && o ? `（第 ${all.indexOf(o) + 1}／${all.length} 波）` : ''}<br><span class="dim">${m.step.text || '時間到就進下一步'}</span>`;
+  },
   collect: (m, bar) => {
     const q = m.objectives.filter((o) => o.kind === 'sample' && o.step === m.step.at);
     const w = q.find((o) => o.by && !o.done);
@@ -2120,6 +2202,7 @@ function levelCreatures(level: Level, state: GameState): string[] {
   const out = new Set<string>(Object.values(level.creatures ?? {}));
   for (const k of level.waves?.kinds ?? []) out.add(k);
   for (const k of level.crevices?.kinds ?? []) out.add(k);
+  for (const st of level.steps ?? []) for (const k of st.waves?.kinds ?? []) out.add(k);
   if (level.boss) out.add(level.boss.type);
   for (const u of state.units) if (u.owner === state.mission?.creatures) out.add(u.type);
   return [...out].sort();
