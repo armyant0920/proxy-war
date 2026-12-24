@@ -38,6 +38,7 @@ describe('magazines', () => {
     until(s, () => observe(s, 0).hero!.skills[0]!.reloadIn === 0);
     expect(observe(s, 0).hero!.skills[0]!.ammo).toBe(30);
     fire(s);
+    s.mission!.downed = undefined; // (straight to dead: no lying down first)
     hero(s, 0).hp = 0;
     until(s, () => s.players[0]!.hero!.respawnAt === null && s.players[0]!.hero!.unitId !== null && hero(s, 0)?.hp > 0, 2000);
     expect(observe(s, 0).hero!.skills[0]!.ammo).toBe(30);

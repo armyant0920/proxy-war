@@ -9,6 +9,7 @@ import { createUnit, getUnit } from './entities';
 import { placeProp } from './effects';
 import { squadXp } from './growth';
 import { updatePickups } from './pickups';
+import { downedRule, updateDowned } from './downed';
 import { createGame } from './game';
 import { maxHp } from './heroes';
 import { nearestFreeSpot } from './map';
@@ -153,6 +154,7 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
       : null,
     nextCrevice: level.crevices ? Math.round(level.crevices.first * TICK_RATE) : 0,
     boss: level.boss && nests.length ? { type: level.boss.type, back: Math.round(level.boss.back * TICK_RATE), grow: level.boss.grow, unitId: null, at: Math.round(level.boss.after * TICK_RATE), falls: 0 } : null,
+    ...(level.downed ? { downed: downedRule(level)! } : {}),
     ...(level.growth ? { growth: { xp: 0, level: 1, levels: [...level.growth.levels], pool: level.growth.pool.filter((t) => content.talents[t]), step: level.growth.step ?? 0 } } : {}),
   };
   state.mission = mission;
@@ -262,7 +264,7 @@ function heroUnits(state: GameState): Unit[] {
   for (const pid of m.squad) {
     const id = state.players[pid]?.hero?.unitId;
     const u = id != null ? getUnit(state, id) : undefined;
-    if (u && u.hp > 0) out.push(u);
+    if (u && u.hp > 0 && !u.downed) out.push(u);
   }
   return out;
 }
@@ -286,6 +288,7 @@ export function updateMission(state: GameState): void {
   const m = state.mission;
   if (!m || m.phase === 'won' || m.phase === 'lost') return;
   const heroes = heroUnits(state);
+  updateDowned(state);
   assignWorkers(state, m, heroes);
   updatePickups(state, heroes);
   const mine = m.objectives.filter((o) => o.step === m.step);

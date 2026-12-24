@@ -45,6 +45,7 @@ export function hashState(state: GameState): string {
     num(u.id);
     str(u.type);
     num(u.owner);
+    if (u.downed) { num(u.downed.until); num(u.downed.progress); }
     num(u.x);
     num(u.y);
     num(u.hp);

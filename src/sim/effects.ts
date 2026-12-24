@@ -543,6 +543,6 @@ export const CARRY_PACE = 0.75;
 
 /** Speed after statuses (used by steering). */
 export function moveStep(state: GameState, u: Unit): number {
-  // Carrying a mission's cargo: three quarters of the pace.
-  return rooted(u) ? 0 : (unitStats(state, u).speed / TICK_RATE) * (u.carrying ? CARRY_PACE : 1);
+  // Carrying a mission's cargo: three quarters of the pace. Down: not at all.
+  return rooted(u) || u.downed ? 0 : (unitStats(state, u).speed / TICK_RATE) * (u.carrying ? CARRY_PACE : 1);
 }

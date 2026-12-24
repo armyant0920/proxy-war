@@ -5,7 +5,7 @@
 // Phone: a joystick on the left, skill buttons on the right (drag a button to aim).
 // The game runs locally (the same simulation as matches); everything here sends commands.
 import { LAB_CONTENT } from '../content/lab';
-import { observe, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
+import { observe, REVIVE_REACH, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
 import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
 import { createMission, step, type Level, type ObsMission, type ObsObjective } from '../sim/index';
 import { SQUAD_CONTENT, SQUAD_LEVELS } from '../content/squad';
@@ -132,6 +132,8 @@ export class HeroLab {
   private shake = 0;
   private touch = false;
   /** The mission panel unfolded (all its details) or folded to the one line of what to do now. */
+  /** A finger down on the reload button (it reloads if let go there). */
+  private reloadTap: { id: number; x: number; y: number } | null = null;
   private missionOpen = (() => { try { return localStorage.getItem(MISSION_OPEN_KEY) === '1'; } catch { return false; } })();
   private helpOpen = true;
   private paused = false;
@@ -679,20 +681,28 @@ export class HeroLab {
     (this.root.querySelector('#hlAct') as HTMLElement).addEventListener('pointerdown', (e) => { e.preventDefault(); this.interact(); });
     // Phone skill buttons: press, drag to aim, let go to use; a tap uses it straight ahead.
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
+    hud.addEventListener('pointerup', (e) => {
+      const r = this.reloadTap;
+      if (r && r.id === e.pointerId && Math.hypot(e.clientX - r.x, e.clientY - r.y) < 14) this.reload();
+      if (r?.id === e.pointerId) this.reloadTap = null;
+    });
     hud.addEventListener('pointerdown', (e) => {
       const t = e.target as HTMLElement;
-      if (t.closest('[data-reload]')) { e.preventDefault(); this.reload(); return; }
+      // Reload on a tap (let go where it went down), so a thumb that rests on it and pushes only aims.
+      const rl = t.closest('[data-reload]');
+      if (rl) { e.preventDefault(); this.reloadTap = { id: e.pointerId, x: e.clientX, y: e.clientY }; if (this.mode !== 'twin') return; }
       if (this.mode === 'twin') {
         // Two sticks: every button is also a stick, so a thumb that lands on one still aims.
         // A weapon button takes that weapon (a tap only takes it); the skill button aims the
         // skill and uses it on letting go (a tap: where the hero faces).
+        // (The reload button too: a thumb resting on it still aims and fires when pushed.)
         const w = t.closest('[data-weapon]') as HTMLElement | null;
-        const sk = t.closest('[data-slot]');
-        if (!w && !sk) return;
+        const sk = rl ? null : t.closest('[data-slot]');
+        if (!w && !sk && !rl) return;
         e.preventDefault();
         this.touch ||= e.pointerType === 'touch';
         if (w) this.selectWeapon(Number(w.dataset.weapon));
-        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w ? 'button' : 'skill' };
+        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w || rl ? 'button' : 'skill' };
         this.dlog.input('down', e, w ? 'weapon' : 'skill', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
       }
@@ -1187,6 +1197,16 @@ export class HeroLab {
       say(near, key, 3000);
     };
     if (pm && m.nests && pm.nests && m.nests.left < pm.nests.left) anyone('hive_down');
+    // Teammates going down and getting up.
+    if (pm) {
+      const was = new Map(this.prev?.units.map((u) => [u.id, !!u.downed] as const) ?? []);
+      for (const u of this.obs.units) {
+        if (!this.obs.allies.includes(u.owner) || !this.obs.content.units[u.type]?.hero) continue;
+        const name = u.owner === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === u.owner)?.name ?? '隊友';
+        if (u.downed && was.get(u.id) === false) this.toast(u.owner === 0 ? '你倒下了：等隊友過來救' : `${name}倒下了：過去站在他旁邊就能救起來`);
+        else if (!u.downed && was.get(u.id) === true) this.toast(`${name}被救起來了`);
+      }
+    }
     if (m.taken && m.taken.tick !== pm?.taken?.tick) {
       const d = this.obs.content.props[m.taken.kind]?.drop;
       const who = m.taken.by === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === m.taken!.by)?.name ?? '隊友';
@@ -1309,6 +1329,57 @@ export class HeroLab {
     }
   }
 
+  /** Marks on the ground: a big bug's hard front, teammates down, supplies to pick up. */
+  private drawMarks(g: CanvasRenderingContext2D, z: number, pulse: number): void {
+    // A hard-fronted creature: a pale wedge where its armour faces, a glowing spot on its back.
+    for (const u of this.obs.units) {
+      const a = this.obs.content.units[u.type]?.creature?.armor;
+      if (!a || u.hp <= 0) continue;
+      const c = this.cam.toScreen(u.x, u.y);
+      const ang = Math.atan2(u.fy, u.fx);
+      const r = 2.2 * z;
+      g.fillStyle = 'rgba(230,225,200,0.18)';
+      g.strokeStyle = 'rgba(230,225,200,0.6)';
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y, r, ang - Math.PI / 3, ang + Math.PI / 3); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = `rgba(255,106,58,${0.45 + 0.35 * pulse})`;
+      g.beginPath(); g.arc(c.x - u.fx * 1.4 * z, c.y - u.fy * 1.4 * z, 0.35 * z, 0, Math.PI * 2); g.fill();
+    }
+    // A teammate down: a red ring to stand in (it fills as they get up) and the time left.
+    for (const u of this.obs.units) {
+      if (!u.downed) continue;
+      const c = this.cam.toScreen(u.x, u.y);
+      const r = REVIVE_REACH * z;
+      g.strokeStyle = `rgba(255,90,70,${0.55 + 0.35 * pulse})`;
+      g.lineWidth = 3;
+      g.setLineDash([6, 5]);
+      g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2); g.stroke();
+      g.setLineDash([]);
+      if (u.downed.revive > 0) {
+        g.strokeStyle = 'rgba(120,255,140,0.95)';
+        g.lineWidth = 5;
+        g.beginPath(); g.arc(c.x, c.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * u.downed.revive); g.stroke();
+      }
+      g.fillStyle = '#fff';
+      g.font = `bold ${Math.max(12, Math.round(z * 0.38))}px sans-serif`;
+      g.textAlign = 'center';
+      g.fillText(u.downed.revive > 0 ? '救援中' : `倒下 ${Math.ceil(u.downed.in / TICK_RATE)} 秒`, c.x, c.y - r - 4);
+    }
+    // Supplies on the ground: a green crate that pulses (walk over it to take it).
+    for (const k of this.obs.mission?.pickups ?? []) {
+      const c = this.cam.toScreen(k.x, k.y);
+      const r = 0.35 * z;
+      g.fillStyle = `rgba(120,230,140,${0.55 + 0.35 * pulse})`;
+      g.strokeStyle = 'rgba(230,255,230,0.95)';
+      g.lineWidth = 2;
+      g.fillRect(c.x - r, c.y - r, r * 2, r * 2);
+      g.strokeRect(c.x - r, c.y - r, r * 2, r * 2);
+      g.fillStyle = 'rgba(255,255,255,0.95)';
+      g.fillRect(c.x - r * 0.15, c.y - r * 0.6, r * 0.3, r * 1.2);
+      g.fillRect(c.x - r * 0.6, c.y - r * 0.15, r * 1.2, r * 0.3);
+    }
+  }
+
   /** Mission spots on the field, and what teammates say. */
   private drawMission(alpha: number, now: number): void {
     const m = this.obs.mission;
@@ -1317,33 +1388,7 @@ export class HeroLab {
     const z = this.cam.zoom;
     const pulse = 0.5 + 0.5 * Math.sin(now / 260);
     this.ground((g) => {
-      // A hard-fronted creature: a pale wedge where its armour faces, a glowing spot on its back.
-      for (const u of this.obs.units) {
-        const a = this.obs.content.units[u.type]?.creature?.armor;
-        if (!a || u.hp <= 0) continue;
-        const c = this.cam.toScreen(u.x, u.y);
-        const ang = Math.atan2(u.fy, u.fx);
-        const r = 2.2 * z;
-        g.fillStyle = 'rgba(230,225,200,0.18)';
-        g.strokeStyle = 'rgba(230,225,200,0.6)';
-        g.lineWidth = 2;
-        g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y, r, ang - Math.PI / 3, ang + Math.PI / 3); g.closePath(); g.fill(); g.stroke();
-        g.fillStyle = `rgba(255,106,58,${0.45 + 0.35 * pulse})`;
-        g.beginPath(); g.arc(c.x - u.fx * 1.4 * z, c.y - u.fy * 1.4 * z, 0.35 * z, 0, Math.PI * 2); g.fill();
-      }
-      // Supplies on the ground: a green crate that pulses (walk over it to take it).
-      for (const k of m.pickups ?? []) {
-        const c = this.cam.toScreen(k.x, k.y);
-        const r = 0.35 * z;
-        g.fillStyle = `rgba(120,230,140,${0.55 + 0.35 * pulse})`;
-        g.strokeStyle = 'rgba(230,255,230,0.95)';
-        g.lineWidth = 2;
-        g.fillRect(c.x - r, c.y - r, r * 2, r * 2);
-        g.strokeRect(c.x - r, c.y - r, r * 2, r * 2);
-        g.fillStyle = 'rgba(255,255,255,0.95)';
-        g.fillRect(c.x - r * 0.15, c.y - r * 0.6, r * 0.3, r * 1.2);
-        g.fillRect(c.x - r * 0.6, c.y - r * 0.15, r * 1.2, r * 0.3);
-      }
+      this.drawMarks(g, z, pulse);
       for (const o of m.objectives) {
         if (o.kind === 'extract' && m.phase !== 'extract' && !o.done) {
           // The way out: shown faintly from the start.
@@ -1694,7 +1739,7 @@ export class HeroLab {
     set(q('lv'), `等級 ${H.level}`);
     set(q('st'), (u?.buffs ?? []).filter((b) => b.startsWith('status:')).map((b) => C.statuses[b.slice(7)]?.name ?? '').filter(Boolean).join('、'));
     width(q('hp'), u ? u.hp / u.maxHp : 0);
-    set(q('hpt'), u ? `${Math.ceil(u.hp)} / ${Math.round(u.maxHp)}` : `倒下了，${Math.ceil((H.respawnIn ?? 0) / TICK_RATE)} 秒後回來`);
+    set(q('hpt'), u?.downed ? `倒下了：隊友站到你旁邊就能救起來（${Math.ceil(u.downed.in / TICK_RATE)} 秒）` : u ? `${Math.ceil(u.hp)} / ${Math.round(u.maxHp)}` : `倒下了，${Math.ceil((H.respawnIn ?? 0) / TICK_RATE)} 秒後回來`);
     const base = C.heroRules.levels[H.level - 1] ?? 0;
     width(q('xp'), H.nextXp ? (H.xp - base) / Math.max(1, H.nextXp - base) : 1);
     H.skills.forEach((s, i) => {
@@ -1758,6 +1803,7 @@ export class HeroLab {
       <ul>${hasSwitches ? '<li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>' : '<li>這一關<b>沒有閘門</b>，直接去裝炸彈</li>'}
       <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      <li><b>倒下與救援</b>：生命歸零先倒下（地上有紅色圓圈和秒數），這時不會再受傷、蟲也不理他；隊友站進圈裡幾秒就能救起來，時間到沒人救才會真的倒下、晚一點才回來。全隊同時倒下就失敗。隊員會自己去救人</li>
       <li><b>掩體</b>：石堆、掩體、木箱是矮的。貼著它開槍會從上面打過去；遠處的刺針、子彈會被它擋下，另一邊炸開的酸液和砲彈也炸不到你</li>
       <li><b>其他任務</b>：有些關卡（例如示範關）要做的事不一樣：守住一個區域、搬東西（搬的人不能開火）、打倒指定的大怪、採集樣本。左上的「任務」一直會寫現在要做什麼</li>
       <li><b>升級</b>：全隊共用經驗，打倒蟲、打掉蟲巢、完成任務都算；升級時畫面上方出現三個強化，點一個（只在這一關有效）。打掉蟲巢會留下綠色補給箱，走過去多一個強化、補血</li>

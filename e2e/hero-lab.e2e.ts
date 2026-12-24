@@ -527,4 +527,25 @@ describe('英雄測試區', () => {
     expect(JARGON.exec(await shown(page, '#herolab'))).toBeNull();
     expect(errors).toEqual([]);
   }, 120_000);
+
+  it('magazines on a phone (v0.58): shots left under the weapon, the reload button reloads on a tap', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await phone.tap('[data-action=mmMore]');
+    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    const ammo = () => phone.textContent('#hlHud [data-weapon="0"] .hl-ammo');
+    expect(await ammo()).toBe('30 / 30');
+    const cdp = await phone.context().newCDPSession(phone);
+    const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts } as never);
+    await touch('touchStart', [{ x: 600, y: 150, id: 3 }]);
+    for (let i = 1; i <= 5; i++) { await touch('touchMove', [{ x: 600 + i * 12, y: 150 - i * 4, id: 3 }]); await phone.waitForTimeout(40); }
+    await phone.waitForTimeout(600);
+    await touch('touchEnd', []);
+    expect(await ammo()).not.toBe('30 / 30');
+    await phone.tap('#hlHud [data-reload]');
+    await phone.waitForTimeout(150);
+    expect(await ammo()).toContain('裝填');
+    await phone.context().close();
+  });
 });

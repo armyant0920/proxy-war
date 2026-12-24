@@ -217,7 +217,7 @@ function squadHeroes(state: GameState, m: Mission): Unit[] {
   for (const pid of m.squad) {
     const id = state.players[pid]?.hero?.unitId;
     const u = id != null ? getUnit(state, id) : undefined;
-    if (u && u.hp > 0) out.push(u);
+    if (u && u.hp > 0 && !u.downed) out.push(u);
   }
   return out;
 }

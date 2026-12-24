@@ -105,6 +105,8 @@ export interface Unit {
   /** An armoured creature: where its hard front faces (turns slowly; v0.55.2), and the hp phases it has passed. */
   face?: Vec;
   phase?: number;
+  /** A squad hero down, not dead (v0.58.1): it dies at `until` unless a teammate gets it up first (`progress` ticks of help). */
+  downed?: { until: number; progress: number };
   /** Sent by a step's waves (the step's index; v0.56.2). */
   stepWave?: number;
   /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
@@ -404,6 +406,8 @@ export interface Mission {
   /** Supplies on the ground (what left them: a prop type), and the last ones taken (v0.55.1). */
   pickups?: { id: EntityId; kind: string; x: number; y: number }[];
   taken?: { by: PlayerId; kind: string; tick: number };
+  /** Heroes go down before they die (ticks: how long they last down, how long a teammate takes to get them up; v0.58.1). */
+  downed?: { bleed: number; revive: number };
   /** Squad XP and level for this mission only (v0.55; see Level.growth). */
   growth?: { xp: number; level: number; levels: number[]; pool: string[]; step: number };
 }
@@ -451,6 +455,8 @@ export interface Level {
    * time. Bugs give their `creature.xp`, obstacles their `xp` (a hive).
    */
   growth?: { levels: number[]; step?: number; pool: string[] };
+  /** A hero brought to 0 hp goes down first (v0.58.1): seconds it lasts down, seconds a teammate next to it takes to get it up. */
+  downed?: { bleed: number; revive: number };
   /** One or two plain sentences for the level list: what is special here. */
   brief?: string;
   /** The squad's hero (all four the same for now). */

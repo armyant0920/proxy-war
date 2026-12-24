@@ -78,6 +78,8 @@ const PROP_MODELS: Record<string, ModelDef> = {
 };
 
 interface Body {
+  /** 0..1: how far over it lies (down, waiting to be got up). */
+  down?: number;
   id: number;
   type: string;
   def: ModelDef;
@@ -388,6 +390,10 @@ export class Hero3D {
       b.face += d * (1 - Math.exp(-dt * (aimed ? 28 : 14)));
       b.root.rotation.y = b.face;
       this.posed(b, u, now);
+      // Down (waiting for a teammate): lying on its side, eased over.
+      b.down = (b.down ?? 0) + ((u.downed ? 1 : 0) - (b.down ?? 0)) * Math.min(1, dt * 6);
+      b.model.rotation.z = (b.down ?? 0) * 1.45;
+      b.model.position.y = (b.down ?? 0) * 0.12;
       b.seen = now;
       this.byOwner.set(u.owner, b);
     }
