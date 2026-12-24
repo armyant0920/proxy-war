@@ -53,10 +53,11 @@ function bindKeys(app: App): void {
   window.addEventListener('keydown', (e) => app.onKey(e));
   window.addEventListener('keyup', (e) => {
     app.keys.delete(e.key);
+    app.heroDrive?.onKeyUp(e);
     if (e.key.toLowerCase() === 'v' && app.voice.listening) void app.voice.end();
   });
   void app.voice.ready.then((on) => app.agentPanel.setVoice(on));
-  window.addEventListener('blur', () => app.keys.clear());
+  window.addEventListener('blur', () => { app.keys.clear(); app.heroDrive?.letGo(); });
   window.addEventListener('resize', () => app.renderer.resize());
   document.addEventListener('fullscreenchange', () => {
     app.renderer.resize();
@@ -152,11 +153,14 @@ function bindTouch(app: App, minimapTo: MinimapTo): void {
     const r = canvas.getBoundingClientRect();
     for (const t of Array.from(e.changedTouches)) fn.call(gestures, t.identifier, t.clientX - r.left, t.clientY - r.top, performance.now());
   };
-  canvas.addEventListener('touchstart', (e) => onTouches(e, gestures.down), { passive: false });
-  canvas.addEventListener('touchmove', (e) => onTouches(e, gestures.move), { passive: false });
-  canvas.addEventListener('touchend', (e) => onTouches(e, gestures.up), { passive: false });
+  // Hero versus: the battlefield is the hero's stick, not a map to pan and tap.
+  const hero = (e: TouchEvent, phase: 'start' | 'move' | 'end') => !!app.heroDrive && !app.playback && app.heroDrive.onTouch(e, phase);
+  canvas.addEventListener('touchstart', (e) => hero(e, 'start') || onTouches(e, gestures.down), { passive: false });
+  canvas.addEventListener('touchmove', (e) => hero(e, 'move') || onTouches(e, gestures.move), { passive: false });
+  canvas.addEventListener('touchend', (e) => hero(e, 'end') || onTouches(e, gestures.up), { passive: false });
   canvas.addEventListener('touchcancel', (e) => {
     e.preventDefault();
+    app.heroDrive?.letGo();
     gestures.cancel();
   });
   const tickGestures = () => {

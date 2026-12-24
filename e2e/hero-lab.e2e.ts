@@ -347,8 +347,7 @@ describe('英雄測試區', () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true, claude: { say: '大家自由行動', delay: 50 } });
     const errors: string[] = [];
     phone.on('pageerror', (e) => errors.push(e.message));
-    await phone.click('[data-action=mmMore]');
-    await phone.click('#mmPanel [data-action=mmSquad]');
+    await phone.click('[data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     const help = await shown(phone, '#hlHelp');
     expect(help).toContain('同時');
@@ -387,8 +386,7 @@ describe('英雄測試區', () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true, claude: { delay: 50 } });
     const errors: string[] = [];
     phone.on('pageerror', (e) => errors.push(e.message));
-    await phone.tap('[data-action=mmMore]');
-    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.tap('[data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
     await phone.tap('#hlMission [data-hl=mission]'); // unfold: who is doing what
@@ -426,8 +424,7 @@ describe('英雄測試區', () => {
     // Kept in this browser: there after reopening the game.
     await phone.reload();
     await phone.waitForSelector('#mainmenu:not([hidden])');
-    await phone.tap('[data-action=mmMore]');
-    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.tap('[data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
     await phone.tap('#hlTalk [data-talk=pad]');
@@ -437,8 +434,7 @@ describe('英雄測試區', () => {
 
   it('squad levels: the list in the briefing, each with what is special about it; the pick is played, remembered and exported', async () => {
     const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { delay: 50 } });
-    await page.click('[data-action=mmMore]');
-    await page.click('#mmPanel [data-action=mmSquad]');
+    await page.click('[data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
     expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(8);
     await page.click('#hlHelp [data-hl="pick:depot"]');
@@ -455,8 +451,7 @@ describe('英雄測試區', () => {
 
   it('squad mission inside Claude where there is no voice: no mic button, and V says where voice works', async () => {
     const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { delay: 50 } });
-    await page.click('[data-action=mmMore]');
-    await page.click('#mmPanel [data-action=mmSquad]');
+    await page.click('[data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
     await page.click('#hlHelp [data-hl=help]');
     await page.waitForSelector('#hlTalk.no-voice');
@@ -470,8 +465,7 @@ describe('英雄測試區', () => {
     const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { say: '山貓跟著我', delay: 50 } });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.click('[data-action=mmMore]');
-    await page.click('#mmPanel [data-action=mmSquad]');
+    await page.click('[data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
     await page.click('#hlHelp [data-hl=help]');
     await page.click('#hlMission [data-hl=mission]'); // unfold: who is doing what
@@ -534,8 +528,7 @@ describe('英雄測試區', () => {
 
   it('magazines on a phone (v0.58): shots left under the weapon, the reload button reloads on a tap', async () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
-    await phone.tap('[data-action=mmMore]');
-    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.tap('[data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
     const ammo = () => phone.textContent('#hlHud [data-weapon="0"] .hl-ammo');
@@ -554,8 +547,7 @@ describe('英雄測試區', () => {
   });
   it('phone (v0.59): a special weapon has its own place above, the weapon buttons do not move; the roll button rolls', async () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
-    await phone.tap('[data-action=mmMore]');
-    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.tap('[data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
     await phone.tap('#hlHelp [data-hl=help]');
     const rects = () => phone.evaluate(() => [...document.querySelectorAll('#hlHud .hl-skills > .hl-skill, #hlHud .hl-reload')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));

@@ -39,7 +39,7 @@ describe('plain words on every ordinary screen', () => {
   it('main menu and its panels, inside Claude', async () => {
     const page = await openGame({ claude: {} });
     await noJargon(page, '主選單');
-    for (const a of ['mmPlay', 'mmVsAi', 'mmWatchAi', 'mmDesktop', 'mmSettings', 'mmMore']) {
+    for (const a of ['mmPlay', 'mmHeroVs', 'mmVsAi', 'mmWatchAi', 'mmDesktop', 'mmSettings', 'mmMore']) {
       await page.click(`[data-action=${a}]`);
       await page.waitForTimeout(150);
       await noJargon(page, a);
@@ -75,6 +75,18 @@ describe('plain words on every ordinary screen', () => {
     await page.click('#mmPanel [data-action=skStart]');
     await page.waitForTimeout(600);
     await noJargon(page, '開始遊戲');
+    await page.context().close();
+  });
+
+  it('hero versus (v0.60): its panel and the game itself', async () => {
+    const page = await openGame();
+    await page.click('[data-action=mmHeroVs]');
+    await noJargon(page, '英雄對抗（說明）');
+    await page.click('#mmPanel [data-action=hvStart]');
+    await page.waitForSelector('#commands [data-action=hvRoll]', { timeout: 15_000 });
+    await page.keyboard.press('g');
+    await page.waitForTimeout(400);
+    await noJargon(page, '英雄對抗（對局中）');
     await page.context().close();
   });
 });

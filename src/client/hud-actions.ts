@@ -54,6 +54,12 @@ function titleActions(app: App, el: HTMLElement, a: string | undefined): void {
     case 'mmReplay':
       app.showReplay();
       return;
+    case 'mmHeroVs':
+      app.showMenuPanel('heroVs');
+      return;
+    case 'hvStart':
+      app.startHeroVersusFromPanel();
+      return;
   }
 }
 
@@ -393,6 +399,7 @@ function orderActions(app: App, el: HTMLElement, a: string | undefined): void {
  */
 export function onHudAction(app: App, el: HTMLElement): void {
   const a = el.dataset.action;
+  if (app.heroDrive?.action(a)) return;
   titleActions(app, el, a);
   toolActions(app, el, a);
   menuActions(app, el, a);
