@@ -1,7 +1,7 @@
 import type { Content } from '../content/types';
 import { unitDef, buildingDef, skillDef, heroDef } from './defs';
 import { type BuildingType, type HeroId, type SkillTarget, type Stance, type UnitType } from './config';
-import { heroOf, maxHp, pendingTalents, skillNumbers } from './heroes';
+import { heroOf, magazine, maxHp, pendingTalents, shotsLeft, skillNumbers } from './heroes';
 import { incomePerSecond, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
@@ -96,7 +96,8 @@ export interface ObsHero {
   unitId: EntityId | null;
   /** Ticks until it comes back (while dead). */
   respawnIn: number | null;
-  skills: { id: string; name: string; target: SkillTarget; range: number; unlocked: boolean; readyIn: number }[];
+  /** mag/ammo/reloadIn (v0.58): a skill with a magazine — its size, shots left, ticks until its reload is done (0: not reloading). */
+  skills: { id: string; name: string; target: SkillTarget; range: number; unlocked: boolean; readyIn: number; mag?: number; ammo?: number; reloadIn?: number }[];
 }
 
 /** A strike on its way down that you can see (yours always). */
@@ -399,9 +400,13 @@ function observeHero(state: GameState, pid: PlayerId): ObsHero | null {
     respawnIn: h.respawnAt !== null ? Math.max(0, h.respawnAt - state.tick) : null,
     skills: heroDef(state, h.id).skills.map((id, slot) => {
       const def = skillDef(state, id);
+      const n = skillNumbers(state, h, id);
+      const { mag } = magazine(n as unknown as Record<string, number>);
+      const reloadAt = h.reloadAt?.[slot] ?? 0;
       return {
-        id, name: def.name, target: def.target, range: skillNumbers(state, h, id).range,
+        id, name: def.name, target: def.target, range: n.range,
         unlocked: h.level >= def.unlock, readyIn: Math.max(0, h.readyAt[slot]! - state.tick),
+        ...(mag ? { mag, ammo: shotsLeft(state, h, slot), reloadIn: Math.max(0, reloadAt - state.tick) } : {}),
       };
     }),
   };

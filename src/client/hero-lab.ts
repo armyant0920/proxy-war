@@ -579,6 +579,7 @@ export class HeroLab {
       if (this.scene === 'squad' && k === 'enter') { e.preventDefault(); this.held.clear(); this.talk.focus(); return; }
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
       if (MANUAL(this.mode)) {
+        if (k === 'r') { this.reload(); return; }
         if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
         else if (k === 'x' && this.mode === 'follow') this.quickTurn();
@@ -680,6 +681,7 @@ export class HeroLab {
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
     hud.addEventListener('pointerdown', (e) => {
       const t = e.target as HTMLElement;
+      if (t.closest('[data-reload]')) { e.preventDefault(); this.reload(); return; }
       if (this.mode === 'twin') {
         // Two sticks: every button is also a stick, so a thumb that lands on one still aims.
         // A weapon button takes that weapon (a tap only takes it); the skill button aims the
@@ -886,6 +888,14 @@ export class HeroLab {
     const H = this.obs.hero;
     if (!H) return [];
     return H.skills.map((s, i) => (this.obs.content.skills[s.id]?.weapon ? i : -1)).filter((i) => i >= 0);
+  }
+
+  /** Reload the weapon in hand (R, or the 「裝填」 button; it also reloads by itself when empty). */
+  private reload(): void {
+    const slot = this.weapons()[this.weapon];
+    const sk = slot !== undefined ? this.obs.hero?.skills[slot] : undefined;
+    if (!sk?.mag || sk.reloadIn || (sk.ammo ?? 0) >= sk.mag) return;
+    this.queue.push({ type: 'reload', slot: slot! });
   }
 
   private selectWeapon(i: number): void {
@@ -1674,8 +1684,8 @@ export class HeroLab {
         <div class="hl-skills">${H.skills.map((s, i) => `
           <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}" data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
             <span class="hl-k">${keys[i]}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
-            <span class="hl-cd"></span><span class="hl-cdn"></span>
-          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}</div>`;
+            <span class="hl-cd"></span><span class="hl-cdn"></span>${s.mag ? '<span class="hl-ammo"></span>' : ''}
+          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}</div>`;
     }
     const q = (k: string) => hud.querySelector(`[data-h="${k}"]`) as HTMLElement;
     const set = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
@@ -1699,7 +1709,13 @@ export class HeroLab {
       // Scaled rather than resized: a change of size makes the browser lay the page out again.
       const h = `scaleY(${k.toFixed(2)})`;
       if (cd.style.transform !== h) cd.style.transform = h;
-      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      // A magazine: shots left, or reloading (v0.58).
+      const am = b.querySelector('.hl-ammo') as HTMLElement | null;
+      if (am && s.mag) {
+        set(am, s.reloadIn ? '裝填…' : `${s.ammo} / ${s.mag}`);
+        am.classList.toggle('low', !s.reloadIn && (s.ammo ?? 0) <= s.mag / 4);
+      }
     });
     const tal = this.root.querySelector('#hlTalent') as HTMLElement;
     const c = H.talentChoice;
@@ -1729,7 +1745,7 @@ export class HeroLab {
     if (!this.helpOpen) return;
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
-        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>右鍵</b>放開丟手榴彈')
+        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>右鍵</b>放開丟手榴彈')
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       const cleared = loadCleared();
       const lv = this.level();
@@ -1763,11 +1779,11 @@ export class HeroLab {
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
       : '<li><b>右鍵</b>點地面走過去，點敵人攻擊；<b>S</b> 停下</li><li><b>Q W E R</b>：按住看範圍，放開往滑鼠方向施放</li>';
     const follow = this.touch
-      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li>'
-      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li>';
+      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li>'
+      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填</li>';
     const twin = this.touch
-      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li>'
-      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li>';
+      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li>'
+      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填（打完會自己裝填），<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li>';
     if (this.mode === 'twin') {
       el.innerHTML = `<h3>雙搖桿（測試中）</h3>
       <p>畫面不轉、北方永遠朝上。英雄只看得到瞄準方向的扇形和身邊一小圈，岩石會擋住視線；沒在瞄準時看向走路的方向。</p>

@@ -41,7 +41,9 @@
       "up_conc",
       "up_armor",
       "up_suit",
-      "up_light"
+      "up_light",
+      "up_mag",
+      "up_reload"
     ]
   },
   "waves": {

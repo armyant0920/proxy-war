@@ -247,7 +247,7 @@
     },
     "assault_rifle": {
       "name": "突擊步槍",
-      "text": "rapid fire: each shot stops at the first thing in its way",
+      "text": "rapid fire: each shot stops at the first thing in its way A 30-round magazine; reloading takes 1.8 s (it reloads itself when empty).",
       "kind": "effects",
       "target": "direction",
       "range": 12,
@@ -256,7 +256,9 @@
       "weapon": true,
       "p": {
         "damage": 14,
-        "speed": 36
+        "speed": 36,
+        "mag": 30,
+        "reload": 1.8
       },
       "effects": [
         {
@@ -274,7 +276,7 @@
     },
     "pump_shotgun": {
       "name": "霰彈槍",
-      "text": "a wide blast in front, slow to reload; cover blocks it",
+      "text": "a wide blast in front, slow to reload; cover blocks it 6 shells; reloading takes 2.4 s.",
       "kind": "effects",
       "target": "direction",
       "range": 4.5,
@@ -284,7 +286,9 @@
       "p": {
         "damage": 60,
         "radius": 4.5,
-        "angle": 55
+        "angle": 55,
+        "mag": 6,
+        "reload": 2.4
       },
       "effects": [
         {

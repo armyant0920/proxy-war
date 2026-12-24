@@ -4,7 +4,7 @@ import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
 import { zoneBuildings } from './economy';
-import { chooseTalent, pendingTalents, pickHero, useSkill } from './heroes';
+import { chooseTalent, pendingTalents, pickHero, reloadSkill, useSkill } from './heroes';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
@@ -41,6 +41,8 @@ export type CommandBody =
   | { type: 'pickHero'; hero: HeroId }
   | { type: 'useSkill'; slot: number; x?: number; y?: number; targetId?: EntityId }
   | { type: 'chooseTalent'; option: number }
+  /** Reload a hero skill with a magazine (v0.58). */
+  | { type: 'reload'; slot: number }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
   | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
   | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
@@ -330,6 +332,11 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     }
     case 'interact': {
       const err = startInteract(state, pid, cmd.objectiveId);
+      return err ? reject(err) : { ok: true };
+    }
+    case 'reload': {
+      if (!Number.isInteger(cmd.slot)) return reject('BAD_ARGS');
+      const err = reloadSkill(state, pid, cmd.slot);
       return err ? reject(err) : { ok: true };
     }
     case 'useSkill': {

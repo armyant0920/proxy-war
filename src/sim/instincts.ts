@@ -5,7 +5,7 @@
 // An order from its agent (move, interact, attack, steer...) replaces all this until it is
 // done. Same rules for every seat; everything in id order.
 import { getUnit } from './entities';
-import { useSkill, maxHp } from './heroes';
+import { magazine, maxHp, reloadSkill, shotsLeft, skillNumbers, useSkill } from './heroes';
 import { allied } from './teams';
 import { pointVisibleTo } from './fog';
 import { tileWalkable } from './map';
@@ -259,7 +259,16 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
     const seenFoes = enemies.filter((e) => pointVisibleTo(state, e.x, e.y, u.owner));
     t = nearest(seenFoes.filter((e) => !e.burrowed), u) ?? nearest(seenFoes, u);
   }
-  if (!t) return;
+  if (!t) {
+    // A lull: top up a half-empty magazine (v0.58).
+    const skills0 = h.id ? state.content.heroes[h.id]!.skills : [];
+    skills0.forEach((_id, slot) => {
+      const n = skillNumbers(state, h, skills0[slot]!) as unknown as Record<string, number>;
+      const { mag } = magazine(n);
+      if (mag && shotsLeft(state, h, slot) <= mag / 2 && shotsLeft(state, h, slot) > 0) reloadSkill(state, u.owner, slot);
+    });
+    return;
+  }
   const d = Math.sqrt(d2(t, u));
   const ready = (slot: number) => state.tick >= h.readyAt[slot]!;
   const skills = h.id ? state.content.heroes[h.id]!.skills : [];
@@ -291,6 +300,8 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
       if (s?.weapon && s.target !== 'point' && (s.range ?? 0) > len) { longest = slot; len = s.range ?? 0; }
     });
     if (longest >= 0 && ready(longest) && d <= len) pick = longest;
+    // The long one reloading: whatever else reaches (a shotgun up close).
+    if (pick < 0) skills.forEach((id, slot) => { const s = state.content.skills[id]; if (pick < 0 && s?.weapon && s.target !== 'point' && ready(slot) && d <= (s.range ?? 0)) pick = slot; });
   }
   if (pick < 0) return;
   if (useSkill(state, u.owner, pick, at) === null) {

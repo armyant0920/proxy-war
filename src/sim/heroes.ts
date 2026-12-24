@@ -134,6 +134,9 @@ function spawnHero(state: GameState, pid: PlayerId): boolean {
   const u = createUnit(state, pid, h.id, p.x, p.y);
   h.unitId = u.id;
   h.respawnAt = null;
+  // Back in with full magazines.
+  h.ammo = undefined;
+  h.reloadAt = undefined;
   u.hp = maxHp(state, u);
   return true;
 }
@@ -221,6 +224,50 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
     u.pathGoal = null;
   }
   h.readyAt[slot] = state.tick + Math.max(0, n.cooldown);
+  spendShot(state, h, slot, n);
+  return null;
+}
+
+/** A skill's magazine (shots before it must reload; 0: none) and reload time in ticks (`p.mag`, `p.reload` seconds). */
+export function magazine(n: Record<string, number | undefined>): { mag: number; reload: number } {
+  return { mag: Math.max(0, Math.round(n.mag ?? 0)), reload: Math.max(0, Math.round((n.reload ?? 0) * TICK_RATE)) };
+}
+
+/** Shots left in a slot's magazine (Infinity: it has none). */
+export function shotsLeft(state: GameState, h: HeroState, slot: number): number {
+  const skill = heroDef(state, h.id).skills[slot];
+  const { mag } = magazine(skill ? (skillNumbers(state, h, skill) as unknown as Record<string, number>) : {});
+  return mag ? Math.min(mag, h.ammo?.[slot] ?? mag) : Infinity;
+}
+
+function spendShot(state: GameState, h: HeroState, slot: number, n: object): void {
+  const { mag, reload } = magazine(n as Record<string, number>);
+  if (!mag) return;
+  const left = Math.min(mag, h.ammo?.[slot] ?? mag) - 1;
+  (h.ammo ??= [])[slot] = Math.max(0, left);
+  // The last shot: it reloads by itself.
+  if (left <= 0) startReload(state, h, slot, reload);
+}
+
+function startReload(state: GameState, h: HeroState, slot: number, reload: number): void {
+  (h.ammo ??= [])[slot] = 0;
+  (h.reloadAt ??= [])[slot] = state.tick + reload;
+  h.readyAt[slot] = Math.max(h.readyAt[slot]!, state.tick + reload);
+}
+
+/** The reload command: refill skill `slot`'s magazine now (it cannot fire until done). */
+export function reloadSkill(state: GameState, pid: PlayerId, slot: number): SkillError | null {
+  const h = state.players[pid]?.hero;
+  if (!h) return 'NO_HERO';
+  const skill = heroDef(state, h.id).skills[slot];
+  if (!skill) return 'BAD_ARGS';
+  const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
+  if (!u || u.hp <= 0) return 'HERO_DEAD';
+  const { mag, reload } = magazine(skillNumbers(state, h, skill) as unknown as Record<string, number>);
+  if (!mag) return 'BAD_ARGS';
+  const left = shotsLeft(state, h, slot);
+  if (left >= mag || (left === 0 && state.tick < (h.reloadAt?.[slot] ?? 0))) return 'BUSY';
+  startReload(state, h, slot, reload);
   return null;
 }
 
@@ -233,6 +280,8 @@ export function updateHeroes(state: GameState): void {
   for (const p of state.players) {
     const h = p.hero;
     if (h && h.respawnAt !== null && state.tick >= h.respawnAt) spawnHero(state, p.id);
+    // Reloads done: full again.
+    if (h?.reloadAt) h.reloadAt.forEach((t, slot) => { if (t && state.tick >= t) { h.ammo![slot] = shotsLeft(state, { ...h, ammo: undefined }, slot); h.reloadAt![slot] = 0; } });
   }
 
   // Strikes due this tick, in id order. Damage to everyone in the radius at once.

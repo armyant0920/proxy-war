@@ -75,11 +75,12 @@ describe('the titan: a hard front, a soft back', () => {
 
   it('the scripted squad brings it down by going round it', () => {
     const s = createMission(ARENA, SQUAD_CONTENT, 2, []);
-    for (let t = 0; t < 20 * 180 && !s.over; t++) {
+    // Four first-level heroes (no upgrades, magazines to reload) against its 20000 hp: a long fight.
+    for (let t = 0; t < 20 * 480 && !s.over; t++) {
       if (t % 10 === 0) for (const seat of [0, 1, 2, 3]) for (const c of squadCommands(observe(s, seat), seat)) applyCommand(s, seat, c);
       step(s);
     }
     expect(s.mission!.phase).toBe('won');
     expect(s.tick).toBeGreaterThan(20 * 30); // a real fight, not a walk-over
-  });
+  }, 20000);
 });
