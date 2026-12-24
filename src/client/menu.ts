@@ -45,7 +45,7 @@ export function mainMenuHtml(version: string): string {
           <button data-action="mmSquad" class="mm-role"><b>隊員</b>小隊闖關 <span class="mm-test">測試中</span><small>只操作你自己，帶 3 名 AI 隊友闖關</small></button>
           <button data-action="mmArcade" class="mm-pill" title="單局：撐過一波波蟲海再殺去撤離，輸贏都算分數">蟲海<small>爽玩一局</small></button>
         </div>
-        <button data-action="mmHeroVs" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作你的英雄，基地和部隊交給電腦指揮官</small></button>
+        <button data-action="mmHeroVs" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作你的英雄，基地和部隊交給電腦副官</small></button>
         <button data-action="mmPlay" class="mm-role mm-primary"><b>指揮官</b>指揮作戰<small>自己蓋基地、帶部隊，對手是電腦</small></button>
         <button data-action="mmWatchAi" class="mm-role"><b>總指揮</b>大戰場 <span class="mm-test">先行版</span><small>你只出計畫和喊話，Claude 替你打整場</small></button>
         <div class="mm-sep"></div>
@@ -107,7 +107,7 @@ export interface HeroVsChoices {
 /** "英雄對抗": which hero you drive, and how the other side's computer plays. */
 export function heroVsHtml(c: HeroVsChoices): string {
   return `<h2>英雄對抗 <span class="mm-test">測試中</span></h2>
-    <p>你只操作一位英雄。蓋基地、出兵、帶部隊都由我方的<b>電腦指揮官</b>負責；對面也是一位英雄加一位電腦指揮官。打掉對方主堡就贏。</p>
+    <p>你只操作一位英雄。蓋基地、出兵、帶部隊都由我方的<b>電腦副官</b>負責；對面也是一位英雄加一位電腦副官。打掉對方主堡就贏。</p>
     <table class="mm-form">
       <tr><td>英雄</td><td>${c.heroes.map((h) => `<label class="mm-side"><input type="radio" name="hvHero" value="${esc(h.id)}" ${h.id === c.hero ? 'checked' : ''}> <b>${esc(h.name)}</b> <span class="dim">${esc(h.skills)}</span></label>`).join('<br>')}</td></tr>
       <tr><td>對手</td><td><select id="hvOpp">${c.opponents.map((o) => `<option value="${esc(o.value)}" ${o.value === c.opponent ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></td></tr>
@@ -115,8 +115,8 @@ export function heroVsHtml(c: HeroVsChoices): string {
     <ul class="mm-tips">
       ${c.touch ? '<li>左半邊螢幕拖曳：走路。技能、翻滾、佔領在畫面下方的按鈕</li>' : '<li><b>W A S D</b> 走路、<b>空白鍵</b>翻滾（翻滾中不會受傷）、<b>E R</b> 放技能（朝滑鼠的方向）</li>'}
       <li>英雄會自己攻擊射程內的敵人。全隊共享經驗：部隊在別處打贏，你也會升級</li>
-      <li>走進還不是我方的據點圈，按「佔領據點」；佔下後指揮官會來蓋採集點</li>
-      <li>「部隊來我這裡」：叫指揮官把部隊帶過來一分鐘${c.touch ? '' : '（在戰場上按右鍵可以指定別的地點）'}</li>
+      <li>走進還不是我方的據點圈，按「佔領據點」；佔下後副官會來蓋採集點</li>
+      <li>「部隊來我這裡」：叫副官把部隊帶過來一分鐘${c.touch ? '' : '（在戰場上按右鍵可以指定別的地點）'}</li>
     </ul>
     <p><button data-action="hvStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
 }
@@ -190,21 +190,24 @@ const TIERS: [string, string][] = [['quick', '快速（反應快、比較省用�
 
 /** 和 Claude 對戰／看 AI 對打: everything an everyday player needs, nothing about endpoints or keys. */
 export function aiMatchHtml(c: AiMatchChoices): string {
-  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '大戰場（先行版）：看 AI 對打';
+  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '大戰場（先行版）';
+  /** What the title screen calls it (the button to look for). */
+  const entry = c.kind === 'vsAi' ? '和 Claude 對戰' : '總指揮 大戰場';
+  const what = c.kind === 'vsAi' ? '' : '<p>你是總指揮：只出計畫和喊話，Claude 替你打整場，你在旁邊看、隨時喊話。<b>現在可以</b>：寫下打法、看 Claude 對 Claude（或對電腦）打一場、對任一方喊話。<b>還不行</b>：更大的地圖、多位 AI 參謀分頭帶兵。</p>';
   if (c.claude === null)
     return `<h2>${title}</h2><p>正在確認能不能使用 Claude…</p><p class="dim">通常幾秒內就好。</p><p><button data-action="mmBack">返回</button></p>`;
   if (!c.claude)
-    return `<h2>${title}</h2>
+    return `<h2>${title}</h2>${what}
       <p>這個模式用你的 Claude 訂閱讓 Claude 上場，要在 Claude 裡打開遊戲才能用。</p>
       <p><a class="btn" href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a></p>
-      <p class="dim">打開後登入你的 Claude 帳號，再從主選單選「${title}」。</p>
+      <p class="dim">打開後登入你的 Claude 帳號，再從主選單選「${entry}」。</p>
       <p class="dim">已經有其他 AI 服務的帳號：主選單「更多」→「其他 AI 服務」。</p>
       <p><button data-action="mmBack">返回</button></p>`;
   const tier = (id: string, cur: string) => `<select id="${id}">${TIERS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const everyOpts = [10, 20, 30, 60].map((v) => `<option value="${v}"${v === c.every ? ' selected' : ''}>${v} 秒</option>`).join('');
   const watch = c.kind === 'watch';
   return `<h2>${title}</h2>
-    ${watch ? '<p>你是總指揮：只出計畫和喊話，Claude 替你打整場。在下面「給 AI 的打法」寫下計畫，對戰中隨時可以喊話。<span class="dim">更大的地圖、多位 AI 參謀分頭帶兵還在做。</span></p>' : ''}
+    ${what}
     <p class="dim">${watch ? '右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
     <table class="mm-form">
       ${watch ? `<tr><td style="color:#4da3ff">藍軍</td><td><label><input type="radio" name="aiBlue" value="claude"${c.blue === 'claude' ? ' checked' : ''}> Claude</label> <label><input type="radio" name="aiBlue" value="bot"${c.blue === 'bot' ? ' checked' : ''}> 電腦</label></td></tr>

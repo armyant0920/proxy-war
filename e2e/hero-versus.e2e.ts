@@ -21,6 +21,12 @@ describe('hero versus', () => {
     expect(actions).not.toContain('build');
     expect(actions).not.toContain('produce');
     expect(actions).not.toContain('attackMove');
+    // A skill that needs a target, pressed with the mouse: it answers (here: nobody in reach), it does not wait in silence.
+    await page.dispatchEvent('#commands [data-action=skill][data-v="1"]', 'mousedown', { button: 0, bubbles: true });
+    await page.waitForFunction(() => /射程內沒有敵人/.test(document.querySelector('#toasts')?.textContent ?? ''), null, { timeout: 5_000 });
+    // Not on a point: the button says why instead of being dead.
+    await page.dispatchEvent('#commands [data-action=hvCapture]', 'mousedown', { button: 0, bubbles: true });
+    await page.waitForFunction(() => /據點圈/.test(document.querySelector('#toasts')?.textContent ?? ''), null, { timeout: 5_000 });
     await page.keyboard.down('d');
     await page.waitForTimeout(700);
     await page.keyboard.press(' ');

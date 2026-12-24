@@ -5,6 +5,23 @@ import type { Content } from '../content/types';
 import { TICK_RATE, buildingDef, unitDef, type BuildingType, type ObsBuilding, type Observation, type UnitType } from '../sim/index';
 import { esc } from './html';
 
+/**
+ * What a unit is good for, in a line of plain words, read off its numbers (so it holds for any
+ * content pack): how it fights, what it is good and bad against, how it moves.
+ */
+export function unitBlurb(obs: Observation, t: UnitType): string {
+  const d = unitDef(obs, t);
+  const parts: string[] = [d.range < 1 ? '近戰' : `遠程（射程 ${d.range} 格）`];
+  if (d.splash) parts.push('打中時旁邊的敵人也受傷，適合對付成群的小兵');
+  if ((d.vsBuildings ?? 1) > 1) parts.push('拆建築特別快');
+  else if ((d.vsBuildings ?? 1) < 1) parts.push('拆建築很慢');
+  if ((d.fromTowers ?? 1) < 1) parts.push('不太怕防禦塔');
+  if (d.hp >= 250) parts.push('很耐打');
+  if (d.speed >= 3.3) parts.push('跑得快');
+  else if (d.speed <= 2) parts.push('走得慢');
+  return parts.join('、');
+}
+
 /** Keys for a production building's units, in `produces` order. */
 export const PRODUCE_KEYS = ['Q', 'W', 'Z', 'X'];
 
@@ -75,7 +92,7 @@ export function factionRowsHtml(content: Content, mine: string, theirs: string):
   const opts = (cur: string) => content.factionIds.map((id) => `<option value="${esc(id)}" ${id === cur ? 'selected' : ''}>${esc(content.factions[id]!.name)}</option>`).join('');
   return `<tr><td>你的陣營</td><td><select id="skFaction">${opts(mine)}</select></td></tr>
       <tr><td>對手陣營</td><td><select id="skEnemyFaction">${opts(theirs)}</select>
-        <div class="dim" style="max-width:34em">人類：主堡和兵營一個一個生產，防禦塔守據點。蟲族：沒有兵營和防禦塔，單位用「幼體」成批孵化，主巢收入少，要多佔據點。</div></td></tr>`;
+        <div class="dim" style="max-width:34em">人類：主堡和兵營一個一個生產，防禦塔守據點。蟲族：沒有兵營，單位用「幼體」成批孵化、一波一波來；據點蓋生物質節點和刺塔；主巢收入少，要多佔據點。</div></td></tr>`;
 }
 
 /** Each seat's faction for a match: the player's seat gets `mine`, the others `theirs` (ids the content lacks fall back to its first). */

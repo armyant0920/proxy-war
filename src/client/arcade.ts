@@ -74,9 +74,9 @@ export class ArcadeHud {
     }
     const live = now - this.lastKill <= STREAK_MS && this.streak >= 3;
     const html = on ? `擊殺 <b>${this.kills}</b>${live ? ` <span class="streak">連殺 ×${this.streak}</span>` : ''}` : '';
+    el.hidden = !on; // (also when nothing changed: a new round's counter starts empty while the last one's is still on the page)
     if (html === this.shown) return;
     this.shown = html;
-    el.hidden = !on;
     el.innerHTML = html;
   }
 }

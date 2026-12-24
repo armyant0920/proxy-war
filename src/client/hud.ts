@@ -1,7 +1,7 @@
 // The HUD around the battlefield: the top bar (resources, sides, controls), the info box and the
 // command buttons. Everything shown comes from the player's observation (app.obs), never raw state.
 import { buildingDef, heroDef, skillDef, TICK_RATE, unitDef, type UnitType } from '../sim/index';
-import { buildMenu, economyHint, eggProgress, larvaeStat, PRODUCE_KEYS, roomFor } from './faction-ui';
+import { buildMenu, economyHint, eggProgress, larvaeStat, PRODUCE_KEYS, roomFor, unitBlurb } from './faction-ui';
 import type { App } from './main';
 import { commands, controlsEl, debugBanner, info, moreCue, rbSlider, replayBar, sideBanner, sidesEl, statsEl } from './dom';
 import { esc } from './html';
@@ -123,7 +123,8 @@ export class Hud {
       return `<h4 style="color:${playerColor(u.owner)}">${esc(def.name)}${u.owner === this.app.pid ? '' : `（${PLAYER_NAMES[u.owner]}）`}</h4>
         ${u.heroLevel ? `<div class="row">英雄 ${u.heroLevel} 級</div>` : ''}
         <div class="row">生命 ${Math.ceil(u.hp)} / ${Math.ceil(u.maxHp)}　狀態 ${u.owner === this.app.pid ? orderText(u.order, !!u.targetId) : '—'}${u.owner === this.app.pid ? `　姿態 ${esc(STANCE_TEXT[u.stance ?? 'defensive']!.name)}` : ''}${u.detachment ? `　分隊 ${esc(this.app.obs.detachments.find((d) => d.id === u.detachment)?.name ?? '?')}` : ''}</div>
-        <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>`;
+        <div class="row dim">傷害 ${def.damage}／${(def.cooldown / TICK_RATE).toFixed(1)} 秒　射程 ${def.range}　視野 ${def.sight}　速度 ${def.speed}</div>
+        ${u.heroLevel ? '' : `<div class="row dim">${esc(unitBlurb(this.app.obs, u.type))}</div>`}`;
     }
     if (units.length > 1) {
       const counts = new Map<UnitType, number>();
@@ -194,11 +195,13 @@ export class Hud {
         const queued = (b.queue ?? []).filter((q) => q === t).length;
         const egg = hatches ? eggProgress(b, t) : null;
         const making = hatches ? egg !== null : b.queue?.[0] === t;
-        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${esc(t)}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="${hatches ? `用 ${Math.max(1, def.pop)} 隻幼體，所有的卵同時孵化。` : ''}Shift＋點擊（或 Shift＋${key ?? ''}）一次${hatches ? '孵到幼體用完' : '排滿'}">
-          ${queued ? `<span class="qn">×${queued}</span>` : ''}${esc(def.name)}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small>
+        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${esc(t)}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="${esc(unitBlurb(this.app.obs, t))}。${hatches ? `用 ${Math.max(1, def.pop)} 隻幼體，所有的卵同時孵化。` : ''}Shift＋點擊（或 Shift＋${key ?? ''}）一次${hatches ? '孵到幼體用完' : '排滿'}">
+          ${queued ? `<span class="qn">×${queued}</span>` : ''}${esc(def.name)}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口${hatches ? `・${Math.max(1, def.pop)} 幼體` : ''}</small>
           ${making ? `<span class="qbar"><i style="width:${Math.round((egg ?? b.produceProgress ?? 0) * 100)}%"></i></span>` : ''}</button>`);
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
+      // Out of larvae: the buttons are greyed, and a greyed button cannot say why when pressed.
+      if (buildingDef(this.app.obs, b.type).hatch && o.larvae && o.larvae.have < 1) parts.push('<span class="hv-note">幼體用完了：等一下就會長出來；多佔有收入的據點，長得更快、上限更高。</span>');
     }
     parts.push(...this.heroButtons());
     const sel = this.app.selectedUnits();
