@@ -31,7 +31,7 @@ const SAFE = 9;
 function followArmy(obs: Observation, state: { home: boolean }): Command[] {
   const id = obs.hero?.unitId ?? null;
   const me = id === null ? undefined : obs.units.find((u) => u.id === id);
-  const hq = obs.buildings.find((b) => b.owner === obs.playerId && b.type === obs.content.hq);
+  const hq = obs.buildings.find((b) => b.owner === obs.playerId && obs.content.buildings[b.type]?.main);
   if (!me || !hq) return [];
   const home = { x: hq.tx + hq.w / 2 + 3, y: hq.ty + hq.h / 2 };
   if (me.hp < me.maxHp * HOME_AT) state.home = true;

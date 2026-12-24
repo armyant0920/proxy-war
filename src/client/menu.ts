@@ -83,7 +83,7 @@ export interface SkirmishChoices {
 /** "開始遊戲": who you play, against what, on which map with which content. */
 export function skirmishHtml(c: SkirmishChoices): string {
   const opt = (list: { value: string; name: string }[], cur: string) => list.map((o) => `<option value="${esc(o.value)}" ${o.value === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
-  return `<h2>開始遊戲</h2>
+  return `<h2>指揮作戰</h2>
     <table class="mm-form">
       <tr><td>你是</td><td>${c.sideNames.map((n, i) => `<label class="mm-side"><input type="radio" name="skSide" value="${i}" ${i === c.side ? 'checked' : ''}><span style="color:${c.sideColors[i]}">●</span> ${esc(n)}</label>`).join(' ')}</td></tr>
       ${c.factionRows ?? ''}

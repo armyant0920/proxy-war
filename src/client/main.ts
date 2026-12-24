@@ -400,6 +400,7 @@ export class App {
     // a custom pack of the player's is kept for the next ordinary game.
     const keep = this.customContent;
     const keepMap = this.customMap;
+    this.matchFactions = undefined; // both sides the first faction: the mode is a mirror for now
     this.start((Math.random() * 1e9) | 0, HERO_VERSUS_CONTENT);
     this.heroVsKeep = { content: keep, map: keepMap };
   }
@@ -506,7 +507,8 @@ export class App {
       const c = HERO_VERSUS_CONTENT;
       mmPanel.innerHTML = heroVsHtml({
         hero: this.heroVsChoice.hero,
-        heroes: c.heroIds.map((id) => ({ id, name: c.units[id]!.name, skills: c.heroes[id]!.skills.map((s) => c.skills[s]!.name).join('、') })),
+        // Both sides are the first faction here (a mirror): its heroes.
+        heroes: Object.values(c.factions)[0]!.heroes.map((id) => ({ id, name: c.units[id]!.name, skills: c.heroes[id]!.skills.map((s) => c.skills[s]!.name).join('、') })),
         opponent: this.heroVsChoice.opponent,
         opponents: (['duo', 'duoRush'] as const).map((o) => ({ value: o, name: opponentName(o) })),
         touch: this.touch,
@@ -1905,8 +1907,8 @@ export class App {
     if (this.online) return `線上房間 ${this.online.code}`;
     if (this.remote) return '遊戲伺服器上的對局（例如 Claude 桌面版開的）';
     if (this.heroDrive) return '英雄對抗（你操作英雄，電腦指揮官帶部隊）';
-    if (this.coop) return '開始遊戲＋AI 分隊';
-    return '開始遊戲（你對電腦）';
+    if (this.coop) return '指揮作戰＋AI 分隊';
+    return '指揮作戰（你對電腦）';
   }
 
   /** The match so far as a replay: this page's game, the in-page room, or the server's record. */
