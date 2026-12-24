@@ -1,6 +1,5 @@
 import './style.css';
 import {
-  unitDef,
   buildingDef,
   TICK_RATE,
   UNEXPLORED,
@@ -72,6 +71,7 @@ import {
   type ReplayFile,
 } from '../bots/replay';
 import { hashState } from '../sim/index';
+import { buildForKey, factionRowsHtml, PRODUCE_KEYS, roomFor, seatFactions } from './faction-ui';
 import { debugRevealObservation, type DebugObservation } from '../gateway/debug';
 import type { NoteEntry } from '../gateway/notes';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
@@ -239,6 +239,7 @@ export class App {
     await this.setArt(look, view);
     this.exitMenu();
     this.opponent = 'balanced';
+    this.matchFactions = undefined; // (the model sets are made for the first faction's units)
     this.start((Math.random() * 1e9) | 0, undefined, undefined);
     if (this.artChoice.mode === 'watch') {
       this.spectate = true;
@@ -338,7 +339,9 @@ export class App {
   private demoT = 0;
   private demoOverAt = 0;
   /** The main menu's 開始遊戲 choices, kept between visits. */
-  private skirmish = { side: 0, opponent: 'balanced', map: 'random', seed: '', content: 'default' };
+  private skirmish = { side: 0, opponent: 'balanced', map: 'random', seed: '', content: 'default', faction: 'human', enemyFaction: 'swarm' };
+  /** Factions of the match being played, by seat ([seat 0, the others]); undefined: everyone plays the content's first. Restarts keep them. */
+  matchFactions: [string, string] | undefined;
 
   /** Back to the title screen from wherever we are (a match, a room, a replay, an LLM match). */
   enterMenu(): void {
@@ -383,7 +386,11 @@ export class App {
     this.paused = false;
     this.speed = 1.5;
     this.demoOverAt = 0;
+    // The title screen's battle shows both factions (when the content has two).
+    const ids = (this.customContent ?? DEFAULT_CONTENT).factionIds;
+    this.matchFactions = ids.length > 1 ? [ids[0]!, ids[1]!] : undefined;
     this.start((Math.random() * 1e9) | 0, this.customContent, this.customMap);
+    this.matchFactions = undefined;
     // Skip the opening so the title screen shows armies, not workers walking out.
     const until = this.state.tick + 100 * TICK_RATE;
     while (this.state.tick < until && !this.state.over) step(this.state, this.botCommands());
@@ -479,6 +486,7 @@ export class App {
       content: contents.some((c) => c.value === k.content) ? k.content : 'default',
       sideNames: [PLAYER_NAMES[0]!, PLAYER_NAMES[1]!],
       sideColors: [playerColor(0), playerColor(1)],
+      factionRows: factionRowsHtml(DEFAULT_CONTENT, k.faction, k.enemyFaction),
     });
   }
 
@@ -518,6 +526,8 @@ export class App {
     k.map = q<HTMLSelectElement>('skMap').value;
     k.seed = q<HTMLInputElement>('skSeed')?.value.trim() ?? '';
     k.content = q<HTMLSelectElement>('skContent').value;
+    k.faction = (mmPanel.querySelector('#skFaction') as HTMLSelectElement | null)?.value ?? k.faction;
+    k.enemyFaction = (mmPanel.querySelector('#skEnemyFaction') as HTMLSelectElement | null)?.value ?? k.enemyFaction;
     let map: GameMap | undefined;
     if (k.map === 'custom') map = this.customMap;
     else if (k.map.startsWith('ex:')) map = mapFromSource(EXAMPLES[Number(k.map.slice(3))]!);
@@ -529,6 +539,7 @@ export class App {
     // Keep the user's custom content/map available for next time even when this match uses the defaults.
     const keepContent = this.customContent;
     const keepMap = this.customMap;
+    this.matchFactions = k.side === 0 ? [k.faction, k.enemyFaction] : [k.enemyFaction, k.faction];
     this.start(seed, content, map);
     if (!content) this.customContent = keepContent;
     if (!map) this.customMap = keepMap;
@@ -582,7 +593,7 @@ export class App {
     this.seed = seed;
     this.customMap = map;
     this.customContent = content && content.hash !== DEFAULT_CONTENT.hash ? content : undefined;
-    this.state = createGame({ seed, content, map });
+    this.state = createGame({ seed, content, map, factions: this.matchFactions && seatFactions(content ?? DEFAULT_CONTENT, map?.starts.length ?? 2, 0, this.matchFactions[0]!, this.matchFactions[1]!) });
     this.pid = 0;
     this.selection.clear();
     this.groups.clear();
@@ -1168,7 +1179,7 @@ export class App {
   }
 
   centerOnHq(): void {
-    const hq = this.obs.buildings.find((b) => b.owner === this.pid && b.type === this.obs.content.hq);
+    const hq = this.obs.buildings.find((b) => b.owner === this.pid && !!this.obs.content.buildings[b.type]?.main);
     if (hq) this.camera.centerOn(hq.tx + hq.w / 2 + 6, hq.ty + hq.h / 2);
     this.camera.clamp(this.obs.map.width, this.obs.map.height);
   }
@@ -1363,7 +1374,7 @@ export class App {
     const ty = Math.round(w.y - def.h / 2);
     // Where it may go: our points' zones, and (except collectors) around our HQ.
     const anchors = [
-      ...(buildingDef(this.obs, this.mode.type).collector ? [] : this.obs.buildings.filter((b) => b.owner === this.pid && b.type === this.obs.content.hq).map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2, r: this.obs.content.buildRadius }))),
+      ...(buildingDef(this.obs, this.mode.type).collector ? [] : this.obs.buildings.filter((b) => b.owner === this.pid && !!this.obs.content.buildings[b.type]?.main).map((b) => ({ x: b.tx + b.w / 2, y: b.ty + b.h / 2, r: this.obs.content.buildRadius }))),
       ...this.obs.points.filter((p) => p.owner === this.pid).map((p) => ({ x: p.x, y: p.y, r: this.obs.content.zoneRadius })),
     ];
     return { type: this.mode.type, tx, ty, ok: this.placementOk(this.mode.type, tx, ty, anchors), anchors };
@@ -1386,7 +1397,7 @@ export class App {
       const zone = this.obs.points
         .filter((p) => p.owner === this.pid && Math.hypot(p.x - c.x, p.y - c.y) <= this.obs.content.zoneRadius)
         .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y) || a.id - b.id)[0];
-      if (!zone || this.obs.buildings.some((b) => b.owner === this.pid && b.type === 'collector' && b.pointId === zone.id)) return false;
+      if (!zone || this.obs.buildings.some((b) => b.owner === this.pid && !!this.obs.content.buildings[b.type]?.collector && b.pointId === zone.id)) return false;
     }
     return anchors.some((a) => Math.hypot(a.x - c.x, a.y - c.y) <= a.r) && this.obs.resources >= def.cost;
   }
@@ -1678,19 +1689,19 @@ export class App {
         break;
       }
       case 'b':
-        this.beginBuild('barracks');
-        break;
       case 'c':
-        this.beginBuild('collector');
+      case 't': {
+        const type = buildForKey(this.obs, lower);
+        if (type) this.beginBuild(type);
         break;
-      case 't':
-        this.beginBuild('tower');
-        break;
+      }
       case 'q':
-      case 'w': {
+      case 'w':
+      case 'z':
+      case 'x': {
         const b = this.selectedBuilding();
         if (b && b.owner === this.pid) {
-          const t = buildingDef(this.obs, b.type).produces[lower === 'q' ? 0 : 1];
+          const t = buildingDef(this.obs, b.type).produces[PRODUCE_KEYS.indexOf(lower.toUpperCase())];
           if (t) this.produce(b.id, t, e.shiftKey);
         }
         break;
@@ -1748,15 +1759,7 @@ export class App {
   /** Queue one, or with Shift as many as fit (queue room, money, population). */
   produce(buildingId: number, t: UnitType, many = false): void {
     let n = 1;
-    if (many) {
-      const b = this.obs.buildings.find((x) => x.id === buildingId);
-      const def = unitDef(this.obs, t);
-      const o = this.obs;
-      const room = o.content.economy.maxQueue - (b?.queue?.length ?? 0);
-      const money = Math.floor(o.resources / Math.max(1, def.cost));
-      const pop = Math.floor((o.pop.cap - o.pop.used - o.pop.queued) / Math.max(1, def.pop));
-      n = Math.max(1, Math.min(room, money, pop));
-    }
+    if (many) n = Math.max(1, roomFor(this.obs, this.obs.buildings.find((x) => x.id === buildingId), t));
     for (let i = 0; i < n; i++) this.send({ type: 'produce', buildingId, unitType: t });
   }
 
@@ -1943,7 +1946,7 @@ export class App {
       this.toast(`這個重播是 ${file.build ?? '舊'} 版錄的，規則已經改了（目前 ${BUILD}），無法正確重現`);
       return;
     }
-    { const c = replayContent(file); this.start(file.seed, c, replayMap(file, c)); }
+    { const c = replayContent(file); this.matchFactions = file.factions ? [file.factions[0]!, file.factions[1] ?? file.factions[0]!] : undefined; this.start(file.seed, c, replayMap(file, c)); }
     this.playback = { file, cursor: new ReplayCursor(file) };
     this.notes = file.notes ?? [];
     this.pid = file.pid ?? 0;
@@ -1969,7 +1972,7 @@ export class App {
       const { pid, speed } = this;
       const cam = { x: this.camera.x, y: this.camera.y, zoom: this.camera.zoom };
       const file = pb.file;
-      { const c = replayContent(file); this.start(file.seed, c, replayMap(file, c)); }
+      { const c = replayContent(file); this.matchFactions = file.factions ? [file.factions[0]!, file.factions[1] ?? file.factions[0]!] : undefined; this.start(file.seed, c, replayMap(file, c)); }
       this.playback = { file, cursor: new ReplayCursor(file) };
       this.notes = file.notes ?? [];
       Object.assign(this, { pid, speed });

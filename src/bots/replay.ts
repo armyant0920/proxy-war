@@ -10,7 +10,7 @@ export const BUILD = '0.30.0';
  * bump it whenever a change makes the same commands give a different game
  * (BUILD can move on for client, tools or maps without breaking replays).
  */
-export const SIM_RULES = '0.14';
+export const SIM_RULES = '0.15';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -33,6 +33,8 @@ export interface ReplayFile {
   /** A map loaded from a map file (generated maps are rebuilt from the seed). */
   mapHash?: string;
   map?: MapSource;
+  /** Each seat's faction (v0.60), when not everyone played the content's first one. */
+  factions?: string[];
   /** Tick the recording ends at. */
   tick: number;
   hash: string;
@@ -67,6 +69,7 @@ export function makeReplay(state: GameState, commands: LoggedCommand[], extra: P
     v: 1, game: 'proxy-war', build: BUILD, rules: SIM_RULES, seed: state.seed, contentHash: state.content.hash,
     ...(custom ? { content: state.content.source } : {}),
     ...(state.map.file ? { mapHash: state.map.file.hash, map: state.map.file.source as MapSource } : {}),
+    ...(state.players.some((p) => p.faction !== state.content.factionIds[0]) ? { factions: state.players.map((p) => p.faction) } : {}),
     tick: state.tick, hash: hashState(state), commands, ...extra,
   };
 }
@@ -160,7 +163,7 @@ export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
 /** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
   const content = replayContent(r);
-  const state = r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans) : createGame({ seed: r.seed, content, map: replayMap(r, content) });
+  const state = r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans) : createGame({ seed: r.seed, content, map: replayMap(r, content), factions: r.factions });
   const cursor = new ReplayCursor(r);
   advanceReplay(state, cursor, until);
   if (state.tick >= r.tick) applyTrailing(state, cursor);

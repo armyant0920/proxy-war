@@ -1,7 +1,11 @@
 // What an AI commander did, in words an everyday player reads at a glance.
 // The panel shows these; the exact tool call stays in the entry's `raw` for the problem report.
 
-const UNIT_NAMES: Record<string, string> = { rifleman: '步槍兵', assault: '突擊兵', heavy: '重裝兵' };
+import { DEFAULT_CONTENT } from '../content';
+
+/** Names from the default content (an id it does not know is shown as it is). */
+const unitName = (id: string): string => DEFAULT_CONTENT.units[id]?.name ?? id;
+const buildingName = (id: string): string => DEFAULT_CONTENT.buildings[id]?.name ?? id;
 const STANCES: Record<string, string> = { defensive: '防守', aggressive: '積極', hold: '固守', skirmish: '游擊' };
 
 function who(units: unknown): string {
@@ -33,11 +37,11 @@ export function toolText(name: string, a: Record<string, unknown>): string {
     case 'set_stance':
       return `${who(a.units)}改成${STANCES[String(a.stance)] ?? String(a.stance)}姿態`;
     case 'produce':
-      return `生產 ${Number(a.count) > 1 ? `${a.count} 個` : ''}${UNIT_NAMES[String(a.unit_type)] ?? String(a.unit_type)}`;
+      return `生產 ${Number(a.count) > 1 ? `${a.count} 個` : ''}${unitName(String(a.unit_type))}`;
     case 'build':
-      return `蓋${String(a.type) === 'collector' ? '採集點' : String(a.type) === 'tower' ? '防禦塔' : String(a.type) === 'barracks' ? '兵營' : String(a.type)}${pt(a.point) ? `（${pt(a.point)}）` : at(a) ? `（${at(a)}）` : ''}`;
+      return `蓋${buildingName(String(a.type))}${pt(a.point) ? `（${pt(a.point)}）` : at(a) ? `（${at(a)}）` : ''}`;
     case 'pick_hero':
-      return `選英雄：${String(a.hero) === 'commander' ? '指揮官' : String(a.hero) === 'vanguard' ? '先鋒' : String(a.hero)}`;
+      return `選英雄：${unitName(String(a.hero))}`;
     case 'use_skill':
       return `英雄放技能 ${a.skill}`;
     case 'choose_talent':

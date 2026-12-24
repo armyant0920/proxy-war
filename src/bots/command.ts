@@ -113,7 +113,7 @@ function centroid(us: ObsUnit[]): Vec {
 }
 
 function enemyHq(obs: Observation): Vec {
-  const hq = obs.buildings.find((b) => b.owner !== obs.playerId && b.type === obs.content.hq);
+  const hq = obs.buildings.find((b) => b.owner !== obs.playerId && !!obs.content.buildings[b.type]?.main);
   if (hq) return { x: hq.tx + hq.w / 2, y: hq.ty + hq.h / 2 };
   const s = obs.map.starts.find((_, i) => i !== obs.playerId)!;
   return { x: s.x + buildingDef(obs, obs.content.hq).w / 2, y: s.y + buildingDef(obs, obs.content.hq).h / 2 };
