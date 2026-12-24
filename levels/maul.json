@@ -18,7 +18,7 @@
     "revive": 3
   },
   "switchHold": 8,
-  "bombHold": 26,
+  "bombHold": 36,
   "bombTimer": 70,
   "reach": {
     "switch": 1.3,
