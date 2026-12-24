@@ -70,7 +70,7 @@ export const STYLES: Record<string, BotStyle> = {
     name: '細水',
     attackAt: 9,
     capturers: 2,
-    captureTargets: 3,
+    captureTargets: 2,
     mix: ['grub', 'acid_spitter', 'grub', 'tunneler', 'shellbug'],
     barracksAt: Infinity,
     defense: 'tower',
@@ -361,10 +361,10 @@ export class ScriptedBot implements Controller {
     const i = this.mixIndex.get(b.id) ?? 0;
     this.mixIndex.set(b.id, i + 1);
     if (b.type === planIds(obs, style).barracks) {
-      // The heaviest it makes; against swarms of cheap units, every other one is a unit whose hits spill over.
+      // The heaviest it makes; against swarms of cheap units, two in three are a unit whose hits spill over.
       const big = [...produces].sort((x, y) => unitDef(obs, y).pop - unitDef(obs, x).pop || unitDef(obs, y).cost - unitDef(obs, x).cost || (x < y ? -1 : 1))[0]!;
       const spill = produces.find((t) => unitDef(obs, t).splash);
-      return spill && facingSwarm(obs) && i % 2 === 0 ? spill : big;
+      return spill && facingSwarm(obs) && i % 3 !== 2 ? spill : big;
     }
     const mix = style.mix.filter((t) => produces.includes(t));
     return mix[i % mix.length] ?? produces[0]!;
