@@ -473,7 +473,7 @@ export function stunned(u: Unit): boolean {
 }
 
 export function rooted(u: Unit): boolean {
-  return u.buffs.some((b) => b.p.root || b.p.stun);
+  return !!u.downed || u.buffs.some((b) => b.p.root || b.p.stun);
 }
 
 /**

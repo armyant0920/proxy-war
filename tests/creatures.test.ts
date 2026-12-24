@@ -401,7 +401,8 @@ describe('the bugs\' ways (v0.47)', () => {
     h.x = 5.5; h.y = 20.5;
     for (let k = 0; k < 4; k++) run(s, cw.every);
     for (const i of [0, 1, 2]) expect(s.units.filter((u) => u.crevice === i).length).toBeLessThanOrEqual(cw.cap);
-    for (const u of s.units.filter((u) => u.crevice !== undefined && u.task === 'wander')) {
+    // (Ones fighting a hero — they saw one, or were shot at (v0.57) — are not wandering any more.)
+    for (const u of s.units.filter((u) => u.crevice !== undefined && u.task === 'wander' && u.mode !== 'rush' && !u.hurtBy && u.targetId === null)) {
       const c = s.mission!.crevices[u.crevice!]!;
       expect(dist(u, c)).toBeLessThan(9);
     }

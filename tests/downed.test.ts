@@ -37,6 +37,20 @@ describe('downed, not dead', () => {
     expect(bug.targetId).not.toBe(h.id);
   });
 
+  it('a hero down stays where it fell, even with its player steering it (v0.58.4: it walked about)', () => {
+    const s = quiet();
+    const h = hero(s, 0);
+    h.hp = 0;
+    run(s, 1);
+    const at = { x: h.x, y: h.y };
+    // A teammate walking right through where it lies does not shove it either.
+    const m = hero(s, 1); m.x = h.x - 0.2; m.y = h.y;
+    for (let i = 0; i < 35; i++) { applyCommand(s, 0, { type: 'steer', unitIds: [h.id], dx: 1, dy: 0.3 }); step(s); } // (not yet got up: that takes 40)
+    expect(h.downed).toBeDefined();
+    expect(h.x).toBeCloseTo(at.x, 5);
+    expect(h.y).toBeCloseTo(at.y, 5);
+  });
+
   it('a teammate standing next to it for the revive time gets it up with some hp; alone too long it dies', () => {
     const s = quiet();
     const h = hero(s, 0);
