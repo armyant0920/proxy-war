@@ -582,7 +582,7 @@ export class HeroLab {
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
       if (MANUAL(this.mode)) {
         if (k === 'r') { this.reload(); return; }
-        if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
+        if (k === '1' || k === '2' || k === '3' || k === '4') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
         else if (k === 'x' && this.mode === 'follow') this.quickTurn();
         if (k === ' ') e.preventDefault();
@@ -1210,7 +1210,10 @@ export class HeroLab {
     if (m.taken && m.taken.tick !== pm?.taken?.tick) {
       const d = this.obs.content.props[m.taken.kind]?.drop;
       const who = m.taken.by === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === m.taken!.by)?.name ?? '隊友';
-      if (d) this.toast(`${who}撿到${d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
+      const sp = m.taken.by === 0 ? this.obs.hero?.skills.find((x) => x.special) : undefined;
+      // Picked up a special weapon: it is in hand straight away.
+      if (sp) this.selectWeapon(this.weapons().indexOf(this.obs.hero!.skills.indexOf(sp)));
+      if (d) this.toast(`${who}撿到${sp ? `${sp.name}（${sp.special} 發，打完就沒了）` : d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
     }
     if (pm && pm.phase !== m.phase && m.phase === 'extract') anyone('extract');
     if (m.hunter && pm?.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) anyone('hunter');
@@ -1719,6 +1722,8 @@ export class HeroLab {
       this.hudShape = shape;
       const follow = MANUAL(this.mode);
       const weapons = follow ? this.weapons() : [];
+      // A special weapon gone: back to the first weapon if that was the one in hand.
+      if (this.weapon >= Math.max(1, this.weapons().length)) this.weapon = 0;
       const keys = this.touch ? ['', '', '', ''] : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
       hud.innerHTML = `
         <div class="hl-hero">
@@ -1728,8 +1733,8 @@ export class HeroLab {
         </div>
         <div class="hl-skills">${H.skills.map((s, i) => `
           <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}" data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
-            <span class="hl-k">${keys[i]}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
-            <span class="hl-cd"></span><span class="hl-cdn"></span>${s.mag ? '<span class="hl-ammo"></span>' : ''}
+            <span class="hl-k">${keys[i] ?? ''}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
+            <span class="hl-cd"></span><span class="hl-cdn"></span>${s.mag || s.special !== undefined ? '<span class="hl-ammo"></span>' : ''}
           </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}</div>`;
     }
     const q = (k: string) => hud.querySelector(`[data-h="${k}"]`) as HTMLElement;
@@ -1757,7 +1762,8 @@ export class HeroLab {
       set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
       // A magazine: shots left, or reloading (v0.58).
       const am = b.querySelector('.hl-ammo') as HTMLElement | null;
-      if (am && s.mag) {
+      if (am && s.special !== undefined) { set(am, `剩 ${s.special} 發`); am.classList.toggle('low', s.special <= 3); }
+      else if (am && s.mag) {
         set(am, s.reloadIn ? '裝填…' : `${s.ammo} / ${s.mag}`);
         am.classList.toggle('low', !s.reloadIn && (s.ammo ?? 0) <= s.mag / 4);
       }
@@ -1803,6 +1809,7 @@ export class HeroLab {
       <ul>${hasSwitches ? '<li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>' : '<li>這一關<b>沒有閘門</b>，直接去裝炸彈</li>'}
       <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打到不會中斷，但會慢下來一下子</li>
       <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      <li><b>武器箱與強化</b>：地上的武器箱（綠色箱子）走過去就拿到一把特殊武器（火焰噴射器或磁軌砲），放在武器列最後一格，打完就沒了。有些強化會改變武器的效果：子彈穿透、打中的地方燒起來、標記蟲讓大家打得更痛、霰彈和手榴彈帶暈眩</li>
       <li><b>倒下與救援</b>：生命歸零先倒下（地上有紅色圓圈和秒數），這時不會再受傷、蟲也不理他；隊友站進圈裡幾秒就能救起來，時間到沒人救才會真的倒下、晚一點才回來。全隊同時倒下就失敗。隊員會自己去救人</li>
       <li><b>掩體</b>：石堆、掩體、木箱是矮的。貼著它開槍會從上面打過去；遠處的刺針、子彈會被它擋下，另一邊炸開的酸液和砲彈也炸不到你</li>
       <li><b>其他任務</b>：有些關卡（例如示範關）要做的事不一樣：守住一個區域、搬東西（搬的人不能開火）、打倒指定的大怪、採集樣本。左上的「任務」一直會寫現在要做什麼</li>
@@ -1997,11 +2004,26 @@ const KEY_NAMES: Record<string, string> = {
 function talentText(obs: Observation, id: string): string {
   const t = obs.content.talents[id];
   if (!t) return '';
-  return t.mods.map((m) => {
+  const nums = t.mods.map((m) => {
     const what = m.on === 'hero' ? '英雄' : obs.content.skills[m.on]?.name ?? m.on;
+    // A switch (a number that is 0 or 1): just says it now does it.
+    if (m.key === 'pierce') return `${what}的子彈會穿過蟲，打到後面的`;
     const pct = m.mul !== undefined ? Math.round((m.mul - 1) * 100) : 0;
     return `${what}${KEY_NAMES[m.key] ?? m.key} ${m.add !== undefined ? (m.add > 0 ? `+${m.add}` : m.add) : `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`}`;
-  }).join('，');
+  });
+  // What its hits now also do, in plain words.
+  for (const h of t.hits ?? []) {
+    const what = obs.content.skills[h.on]?.name ?? h.on;
+    const parts = h.effects.map((e) => {
+      if (e.do === 'area' && e.repeat) return '打中的地方燒起來';
+      if (e.do === 'status') return `被打中的蟲${obs.content.statuses[e.id]?.name ?? e.id}${typeof e.duration === 'number' ? ` ${e.duration} 秒` : ''}`;
+      if (e.do === 'knockback') return '擊退更遠';
+      if (e.do === 'damage') return '多一些傷害';
+      return '';
+    }).filter(Boolean);
+    if (parts.length) nums.push(`${what}：${parts.join('、')}`);
+  }
+  return nums.join('，');
 }
 
 

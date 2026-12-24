@@ -5,6 +5,7 @@ import { createUnit, getUnit, spawnPointFor } from './entities';
 import { dist, distToRect } from './geometry';
 import { nearestFreeSpot } from './map';
 import type { Building, EntityId, GameState, HeroState, PlayerId, Unit } from './types';
+import type { Effect } from '../content/types';
 import { castEffects, resolveEffects, stunned } from './effects';
 import { allied, hostile } from './teams';
 import { missionSpawn } from './mission';
@@ -171,13 +172,13 @@ export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN
 export function useSkill(state: GameState, pid: PlayerId, slot: number, target: { x?: number; y?: number; unitId?: EntityId }): SkillError | null {
   const h = state.players[pid]?.hero;
   if (!h) return 'NO_HERO';
-  const skill = heroDef(state, h.id).skills[slot];
+  const skill = heroSkills(state, h)[slot];
   if (!skill) return 'BAD_ARGS';
   const def = skillDef(state, skill);
   const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
   if (!u || u.hp <= 0) return 'HERO_DEAD';
-  if (h.level < def.unlock) return 'SKILL_LOCKED';
-  if (state.tick < h.readyAt[slot]!) return 'ON_COOLDOWN';
+  if (h.level < def.unlock && slot < heroDef(state, h.id).skills.length) return 'SKILL_LOCKED';
+  if (state.tick < (h.readyAt[slot] ?? 0)) return 'ON_COOLDOWN';
   if (stunned(u)) return 'STUNNED';
   if (state.tick < u.busyUntil || u.push) return 'BUSY';
   if (u.downed) return 'HERO_DEAD';
@@ -199,7 +200,7 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
       }
     }
     const params = n as unknown as Record<string, number | undefined>;
-    castEffects(state, u, skill, resolveEffects(def.effects ?? [], params), Math.max(0, params.windup ?? 0), n.range, px, py);
+    castEffects(state, u, skill, withTalentHits(state, h, skill, resolveEffects(def.effects ?? [], params), params), Math.max(0, params.windup ?? 0), n.range, px, py);
     u.dash = null;
   } else if (def.kind === 'buff') {
     const radius = n.radius ?? 0;
@@ -228,7 +229,39 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
   }
   h.readyAt[slot] = state.tick + Math.max(0, n.cooldown);
   spendShot(state, h, slot, n);
+  spendSpecial(state, h, slot);
   return null;
+}
+
+/**
+ * The hero's talents that add to a skill's hits (TalentDef.hits): their effects joined to every
+ * projectile or area of the cast that deals damage. Returns a new list (the content is untouched).
+ */
+function withTalentHits(state: GameState, h: HeroState, skill: string, effects: Effect[], params: Record<string, number | undefined>): Effect[] {
+  const more: Effect[] = [];
+  for (const t of h.talents) for (const hh of state.content.talents[t]?.hits ?? []) if (hh.on === skill) more.push(...resolveEffects(hh.effects, params));
+  if (!more.length) return effects;
+  const walk = (list: Effect[]): Effect[] => list.map((e) => {
+    const x = { ...e } as Effect & { onHit?: Effect[]; onLand?: Effect[]; onEnd?: Effect[] };
+    if (x.onHit) x.onHit = x.onHit.some((y) => y.do === 'damage') ? [...walk(x.onHit), ...more] : walk(x.onHit);
+    if (x.onLand) x.onLand = walk(x.onLand);
+    if (x.onEnd) x.onEnd = walk(x.onEnd);
+    return x;
+  });
+  return walk(effects);
+}
+
+/** The hero's skills by slot: its own, then a special weapon it picked up (if any). */
+export function heroSkills(state: GameState, h: HeroState): string[] {
+  const own = heroDef(state, h.id).skills;
+  return h.special ? [...own, h.special.skill] : own;
+}
+
+/** A shot of the special weapon used: gone when the last is. */
+function spendSpecial(state: GameState, h: HeroState, slot: number): void {
+  if (!h.special || slot !== heroDef(state, h.id).skills.length) return;
+  h.special.shots--;
+  if (h.special.shots <= 0) { h.special = undefined; h.readyAt.length = heroDef(state, h.id).skills.length; }
 }
 
 /** A skill's magazine (shots before it must reload; 0: none) and reload time in ticks (`p.mag`, `p.reload` seconds). */
@@ -238,7 +271,7 @@ export function magazine(n: Record<string, number | undefined>): { mag: number; 
 
 /** Shots left in a slot's magazine (Infinity: it has none). */
 export function shotsLeft(state: GameState, h: HeroState, slot: number): number {
-  const skill = heroDef(state, h.id).skills[slot];
+  const skill = heroSkills(state, h)[slot];
   const { mag } = magazine(skill ? (skillNumbers(state, h, skill) as unknown as Record<string, number>) : {});
   return mag ? Math.min(mag, h.ammo?.[slot] ?? mag) : Infinity;
 }
@@ -262,7 +295,7 @@ function startReload(state: GameState, h: HeroState, slot: number, reload: numbe
 export function reloadSkill(state: GameState, pid: PlayerId, slot: number): SkillError | null {
   const h = state.players[pid]?.hero;
   if (!h) return 'NO_HERO';
-  const skill = heroDef(state, h.id).skills[slot];
+  const skill = heroSkills(state, h)[slot];
   if (!skill) return 'BAD_ARGS';
   const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
   if (!u || u.hp <= 0) return 'HERO_DEAD';

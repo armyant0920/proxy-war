@@ -46,6 +46,26 @@
         "upgrade": 1,
         "heal": 0.5
       }
+    },
+    "arms": {
+      "name": "武器箱",
+      "w": 1,
+      "h": 1,
+      "hp": 1,
+      "low": true,
+      "drop": {
+        "name": "特殊武器",
+        "weapons": [
+          {
+            "skill": "flamer",
+            "shots": 80
+          },
+          {
+            "skill": "railgun",
+            "shots": 10
+          }
+        ]
+      }
     }
   },
   "units": {
@@ -693,6 +713,71 @@
           ]
         }
       ]
+    },
+    "flamer": {
+      "name": "火焰噴射器",
+      "text": "a special weapon picked up: a short cone of fire that burns hard; 80 bursts, then it is gone",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4,
+      "cooldown": 0.1,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 9,
+        "radius": 4,
+        "angle": 40
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "blocked": true,
+          "structures": 0.3,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "railgun": {
+      "name": "磁軌砲",
+      "text": "a special weapon picked up: a slug that goes straight through everything in a long line, hitting very hard; 10 shots, then it is gone",
+      "kind": "effects",
+      "target": "direction",
+      "range": 18,
+      "cooldown": 0.9,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 420,
+        "speed": 60
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.3,
+          "pierce": true,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.5,
+              "time": 0.1
+            }
+          ]
+        }
+      ]
     }
   },
   "grounds": {
@@ -1236,6 +1321,125 @@
           "on": "pump_shotgun",
           "key": "reload",
           "mul": 0.65
+        }
+      ]
+    },
+    "up_burn": {
+      "name": "燃燒彈頭",
+      "text": "assault rifle hits set the ground alight for a moment (burns every bug standing there)",
+      "mods": [],
+      "hits": [
+        {
+          "on": "assault_rifle",
+          "effects": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": 0.8,
+              "repeat": 3,
+              "every": 0.4,
+              "structures": 0,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": 3
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "up_mark": {
+      "name": "標記彈",
+      "text": "assault rifle hits mark the bug: it takes more damage from everyone for a moment",
+      "mods": [],
+      "hits": [
+        {
+          "on": "assault_rifle",
+          "effects": [
+            {
+              "do": "status",
+              "id": "exposed",
+              "duration": 1.5
+            }
+          ]
+        }
+      ]
+    },
+    "up_pierce": {
+      "name": "穿甲彈",
+      "text": "assault rifle rounds go through bugs and hit the ones behind",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "pierce",
+          "add": 1
+        }
+      ]
+    },
+    "up_slug": {
+      "name": "震撼霰彈",
+      "text": "shotgun hits daze bugs and throw them further back",
+      "mods": [],
+      "hits": [
+        {
+          "on": "pump_shotgun",
+          "effects": [
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": 0.35
+            },
+            {
+              "do": "knockback",
+              "distance": 0.8,
+              "time": 0.12
+            }
+          ]
+        }
+      ]
+    },
+    "up_nade_stun": {
+      "name": "震撼手榴彈",
+      "text": "grenades stun what they hit",
+      "mods": [],
+      "hits": [
+        {
+          "on": "frag",
+          "effects": [
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": 1.0
+            }
+          ]
+        }
+      ]
+    },
+    "up_nade_fire": {
+      "name": "燃燒手榴彈",
+      "text": "grenades leave the ground burning for 3 seconds",
+      "mods": [],
+      "hits": [
+        {
+          "on": "frag",
+          "effects": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "repeat": 6,
+              "every": 0.5,
+              "structures": 0,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": 8
+                }
+              ]
+            }
+          ]
         }
       ]
     }

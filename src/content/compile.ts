@@ -293,7 +293,7 @@ export function validateContent(src: unknown): ContentError[] {
       };
       switch (e.do) {
         case 'projectile':
-          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5); flag('pierce');
+          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5); if (typeof e.pierce !== 'boolean') n('pierce', true, 0, 1);
           effectsOk(`${ep}.onHit`, e.onHit, params, depth + 1);
           if (e.onEnd !== undefined) effectsOk(`${ep}.onEnd`, e.onEnd, params, depth + 1);
           break;
@@ -344,6 +344,13 @@ export function validateContent(src: unknown): ContentError[] {
     str(`props.${k}.drop.name`, d.name);
     num(`props.${k}.drop.upgrade`, d.upgrade, 0, 5, true);
     num(`props.${k}.drop.heal`, d.heal, 0, 1, true);
+    if (d.weapons !== undefined) {
+      if (!Array.isArray(d.weapons) || !d.weapons.length) err(`props.${k}.drop.weapons`, 'must be a non-empty list of { skill, shots }');
+      else (d.weapons as unknown[]).forEach((w, i) => {
+        if (!isObj(w) || typeof w.skill !== 'string' || !isObj(skills[w.skill])) return err(`props.${k}.drop.weapons[${i}]`, 'must be { skill: a skill id, shots }');
+        num(`props.${k}.drop.weapons[${i}].shots`, w.shots, 1, 1000);
+      });
+    }
   }
 
   const KINDS = ['buff', 'strike', 'dash', 'effects'];
@@ -381,7 +388,16 @@ export function validateContent(src: unknown): ContentError[] {
     }
     str(`${p}.name`, t.name);
     str(`${p}.text`, t.text);
-    if (!Array.isArray(t.mods) || !t.mods.length) err(`${p}.mods`, 'must be a non-empty list');
+    if (t.hits !== undefined) {
+      if (!Array.isArray(t.hits)) err(`${p}.hits`, 'must be a list of { on: skill id, effects }');
+      else (t.hits as unknown[]).forEach((hh, i) => {
+        const hp = `${p}.hits[${i}]`;
+        if (!isObj(hh) || typeof hh.on !== 'string' || !isObj(skills[hh.on])) return err(hp, 'must be { on: a skill id, effects }');
+        const sp = (skills[hh.on] as Record<string, unknown>).p;
+        effectsOk(`${hp}.effects`, hh.effects, isObj(sp) ? sp : {}, 1);
+      });
+    }
+    if (!Array.isArray(t.mods) || (!t.mods.length && !t.hits)) err(`${p}.mods`, 'must be a list (it may be empty when the talent has hits)');
     else
       t.mods.forEach((m, i) => {
         const mp = `${p}.mods[${i}]`;

@@ -82,7 +82,7 @@ export type EffNum = number | string;
  */
 export type Effect =
   /** Flies along the aim and stops at the first enemy, building or obstacle it meets (or flies through units: pierce). */
-  | { do: 'projectile'; speed: EffNum; range?: EffNum; width?: EffNum; pierce?: boolean; onHit: Effect[]; onEnd?: Effect[] }
+  | { do: 'projectile'; speed: EffNum; range?: EffNum; width?: EffNum; pierce?: boolean | EffNum; onHit: Effect[]; onEnd?: Effect[] }
   /** Thrown over everything to the target point (clamped to the skill's range); lands after distance / speed. */
   | { do: 'lob'; speed: EffNum; onLand: Effect[] }
   /**
@@ -162,6 +162,12 @@ export interface TalentDef {
   name: string;
   text: string;
   mods: { on: string; key: string; add?: number; mul?: number }[];
+  /**
+   * More that happens when a skill of the hero hits (v0.58.2): these effects are added to every
+   * hit of skill `on` (each projectile or area of it that deals damage), e.g. setting the ground
+   * alight, a stun, a mark. `$name` numbers come from the skill's own (talent-changed) numbers.
+   */
+  hits?: { on: string; effects: Effect[] }[];
 }
 
 export interface HeroDef {
@@ -348,5 +354,5 @@ export interface PropDef {
    * Supplies it leaves where it breaks (squad missions; v0.55.1): the first hero over them gets
    * `upgrade` more upgrades to choose (with squad growth) and `heal` of its max hp back.
    */
-  drop?: { name: string; upgrade?: number; heal?: number };
+  drop?: { name: string; upgrade?: number; heal?: number; weapons?: { skill: string; shots: number }[] };
 }

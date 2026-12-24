@@ -8,7 +8,7 @@ import { TICK_RATE } from './config';
 import { createUnit, getUnit } from './entities';
 import { placeProp } from './effects';
 import { squadXp } from './growth';
-import { updatePickups } from './pickups';
+import { layPickups, updatePickups } from './pickups';
 import { downedRule, updateDowned } from './downed';
 import { createGame } from './game';
 import { maxHp } from './heroes';
@@ -39,7 +39,7 @@ export function levelSteps(level: Level): LevelStep[] {
 }
 
 /** Layout characters that mark mission spots (not walls, props or creatures). */
-const MARKS = new Set(['S', 'B', 'X', 'Z', 'K', 'Y', 'Q']);
+const MARKS = new Set(['S', 'B', 'X', 'Z', 'K', 'Y', 'Q', 'W']);
 
 function parse(level: Level): Parsed {
   const height = level.layout.length;
@@ -158,6 +158,8 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     ...(level.growth ? { growth: { xp: 0, level: 1, levels: [...level.growth.levels], pool: level.growth.pool.filter((t) => content.talents[t]), step: level.growth.step ?? 0 } } : {}),
   };
   state.mission = mission;
+  // Weapon crates the level lays out (W): supplies of the 'arms' kind from the start.
+  layPickups(state, 'arms', parsed.marks.W ?? []);
   SQUAD_SEATS.forEach((pid, i) => {
     const h = content.heroes[level.hero]!;
     state.players[pid]!.hero = { id: level.hero, level: 1, xp: 0, talents: [], unitId: null, respawnAt: null, readyAt: h.skills.map(() => 0) };
