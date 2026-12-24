@@ -218,6 +218,8 @@ export interface HeroState {
    */
   ammo?: number[];
   reloadAt?: number[];
+  /** A special weapon picked up in a squad mission (v0.58.2): an extra skill slot after the hero's own, until its shots run out. */
+  special?: { skill: string; shots: number };
   /** A squad mission's upgrades on offer now (pick one), and how many level-ups are still owed one (v0.55). */
   offers?: string[];
   owed?: number;

@@ -3,10 +3,19 @@
 // (with squad growth) and some of its hp back.
 import { maxHp } from './heroes';
 import { owe } from './growth';
+import { heroDef } from './defs';
+import { randomInt } from './rng';
 import type { GameState, Prop, Unit } from './types';
 
 /** How close a hero walks to take one (tiles). */
 const REACH = 1.2;
+
+/** Supplies the level lays out from the start (layout mark: a prop type whose `drop` says what they give). */
+export function layPickups(state: GameState, kind: string, at: { x: number; y: number }[]): void {
+  const m = state.mission;
+  if (!m || !state.content.props[kind]?.drop) return;
+  for (const p of at) (m.pickups ??= []).push({ id: state.nextId++, kind, x: p.x, y: p.y });
+}
 
 /** An obstacle that broke this tick leaves its supplies where it stood. */
 export function dropFrom(state: GameState, p: Prop): void {
@@ -34,4 +43,10 @@ function take(state: GameState, u: Unit, kind: string): void {
   if (d.heal) u.hp = Math.min(maxHp(state, u), u.hp + maxHp(state, u) * d.heal);
   const h = state.players[u.owner]?.hero;
   if (h && d.upgrade && state.mission?.growth) for (let i = 0; i < d.upgrade; i++) owe(state, h);
+  // A special weapon (one of the list, by the game's dice): it takes the slot after the hero's own.
+  if (h && d.weapons?.length) {
+    const w = d.weapons[randomInt(state, d.weapons.length)]!;
+    h.special = { skill: w.skill, shots: w.shots };
+    h.readyAt[heroDef(state, h.id).skills.length] = state.tick;
+  }
 }

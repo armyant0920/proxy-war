@@ -258,7 +258,8 @@
         "damage": 14,
         "speed": 36,
         "mag": 30,
-        "reload": 1.8
+        "reload": 1.8,
+        "pierce": 0
       },
       "effects": [
         {
@@ -270,7 +271,8 @@
               "do": "damage",
               "amount": "$damage"
             }
-          ]
+          ],
+          "pierce": "$pierce"
         }
       ]
     },

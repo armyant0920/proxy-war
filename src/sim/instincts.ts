@@ -5,7 +5,7 @@
 // An order from its agent (move, interact, attack, steer...) replaces all this until it is
 // done. Same rules for every seat; everything in id order.
 import { getUnit } from './entities';
-import { magazine, maxHp, reloadSkill, shotsLeft, skillNumbers, useSkill } from './heroes';
+import { heroSkills, magazine, maxHp, reloadSkill, shotsLeft, skillNumbers, useSkill } from './heroes';
 import { allied } from './teams';
 import { pointVisibleTo } from './fog';
 import { tileWalkable } from './map';
@@ -250,7 +250,7 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
   const sb = u.shelledBy && state.tick - u.shelledBy.tick <= SHELLED_MEMORY ? u.shelledBy : undefined;
   if (sb && t?.id !== sb.id) {
     const thrower = enemies.find((e) => e.id === sb.id && !e.burrowed && pointVisibleTo(state, e.x, e.y, u.owner));
-    const reach = longestReach(state, h.id ? state.content.heroes[h.id]!.skills : []);
+    const reach = longestReach(state, h.id ? heroSkills(state, h) : []);
     const close = t && d2(t, u) < 2.5 * 2.5; // something at its throat still comes first
     if (thrower && d2(thrower, u) <= reach * reach && !close) t = thrower;
   }
@@ -261,7 +261,7 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
   }
   if (!t) {
     // A lull: top up a half-empty magazine (v0.58).
-    const skills0 = h.id ? state.content.heroes[h.id]!.skills : [];
+    const skills0 = h.id ? heroSkills(state, h) : [];
     skills0.forEach((_id, slot) => {
       const n = skillNumbers(state, h, skills0[slot]!) as unknown as Record<string, number>;
       const { mag } = magazine(n);
@@ -270,10 +270,14 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
     return;
   }
   const d = Math.sqrt(d2(t, u));
-  const ready = (slot: number) => state.tick >= h.readyAt[slot]!;
-  const skills = h.id ? state.content.heroes[h.id]!.skills : [];
+  const ready = (slot: number) => state.tick >= (h.readyAt[slot] ?? 0);
+  const skills = h.id ? heroSkills(state, h) : [];
   let pick = -1;
   let at: Vec = { x: t.x, y: t.y };
+  // A special weapon picked up comes first while it reaches (that is what it is for).
+  const sp = h.special ? skills.length - 1 : -1;
+  const spDef = sp >= 0 ? state.content.skills[skills[sp]!] : undefined;
+  if (spDef && ready(sp) && spDef.target !== 'point' && d <= (spDef.range ?? 0) && !t.burrowed) pick = sp;
   // Data, not names: a thrown weapon (lands on a point), a short one, the long one.
   skills.forEach((id, slot) => {
     const s = state.content.skills[id];
@@ -317,7 +321,7 @@ const BREAK_FIRST = 6;
 function shootAt(state: GameState, u: Unit, at: Vec): void {
   const h = state.players[u.owner]?.hero;
   if (!h?.id) return;
-  const skills = state.content.heroes[h.id]!.skills;
+  const skills = heroSkills(state, h);
   let slot = -1, len = 0;
   skills.forEach((id, i) => {
     const s = state.content.skills[id];

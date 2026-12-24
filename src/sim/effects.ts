@@ -207,7 +207,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           x: ctx.x, y: ctx.y, dx: ctx.dx, dy: ctx.dy,
           step: n(e.speed, 10) / TICK_RATE,
           left: Number.isNaN(range) ? ctx.range : range,
-          width: n(e.width, 0.15), pierce: !!e.pierce, hit: [], onHit: e.onHit, onEnd: e.onEnd ?? [],
+          width: n(e.width, 0.15), pierce: typeof e.pierce === 'boolean' ? e.pierce : n(e.pierce, 0) > 0, hit: [], onHit: e.onHit, onEnd: e.onEnd ?? [],
           ox: ctx.x, oy: ctx.y,
         };
         state.missiles.push(m);
