@@ -156,8 +156,10 @@ function matchActions(app: App, el: HTMLElement, a: string | undefined): void {
       if (app.gameMenuOpen) app.renderGameMenu();
       break;
     case 'opponent': {
-      const i = OPPONENTS.indexOf(app.opponent);
-      app.opponent = OPPONENTS[(i + 1) % OPPONENTS.length]!;
+      // Hero versus: the other side stays a hero with a commander; only how it plays changes.
+      const list = app.heroDrive ? (['duo', 'duoRush'] as typeof OPPONENTS) : OPPONENTS;
+      const i = list.indexOf(app.opponent);
+      app.opponent = list[(i + 1) % list.length]!;
       app.rebuildBots();
       app.toast(`對手：${opponentName(app.opponent)}`);
       if (app.gameMenuOpen) app.renderGameMenu();
