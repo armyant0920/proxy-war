@@ -176,7 +176,7 @@ export class CampaignUi {
     const best = done ? `最佳紀錄 ${stars(done.stars)}${done.seconds ? `（${clock(done.seconds)}、倒下 ${done.downs} 次）` : ''}。` : '';
     return `<div class="hl-briefing"><h4>第 ${i + 1} 關　${esc(ch.title)}${levelName(ch.level) === ch.title ? '' : `<small>${esc(levelName(ch.level))}</small>`}</h4>
       <p class="hl-brief">${ch.before.map(esc).join('<br>')}</p>${foes}${kit}
-      <p class="dim">${best}三顆星：過關、${clock(ch.par.seconds)}內完成、倒下不超過 ${ch.par.downs} 次。</p></div>`;
+      <p class="dim">${best}三顆星：過關、${clock(ch.par.seconds)}內完成、${ch.par.downs > 0 ? `倒下不超過 ${ch.par.downs} 次` : '沒有人倒下'}。</p></div>`;
   }
 
   /** The end of a campaign run (null: not one, the squad screen shows its own). */

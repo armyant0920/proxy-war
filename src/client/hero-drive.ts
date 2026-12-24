@@ -222,7 +222,7 @@ export class HeroDrive {
     if (!me) return;
     if (!p) return this.app.toast('走進一個還不是我方的據點圈，才能佔領');
     this.app.send({ type: 'capture', unitIds: [me.id], pointId: p.id });
-    this.app.toast('佔領中：站著別動，走開就中斷。佔下後指揮官會來蓋採集點');
+    this.app.toast('佔領中：站著別動，走開就中斷。佔下後副官會來蓋採集點');
   }
 
   private commander() {
@@ -238,17 +238,23 @@ export class HeroDrive {
     const c = this.commander();
     if (!c) return;
     c.gather(x, y, this.app.obs.tick);
-    this.app.toast(`已通知指揮官：部隊往那裡集合（${MARK_SECONDS} 秒後回到他自己的判斷）`, 3200);
+    this.app.toast(`已通知副官：部隊往那裡集合（${MARK_SECONDS} 秒後回到他自己的判斷）`, 3200);
   }
 
   release(): void {
     this.commander()?.release();
-    this.app.toast('指揮官回到自己的判斷');
+    this.app.toast('副官回到自己的判斷');
   }
 
-  /** A button of the mode's own (data-action hv…). True: it was one. */
-  action(a: string | undefined): boolean {
-    if (a === 'hvRoll') this.roll();
+  /**
+   * A button of the mode's own (data-action hv…), or a skill button: here a skill is cast at
+   * once (the battle's way, "press, then click a target", has no click to give it: clicks on
+   * the field are the hero's). True: it was one of these.
+   */
+  action(el: HTMLElement): boolean {
+    const a = el.dataset.action;
+    if (a === 'skill') this.cast(Number(el.dataset.v));
+    else if (a === 'hvRoll') this.roll();
     else if (a === 'hvCapture') this.capture();
     else if (a === 'hvGather') this.gatherHere();
     else if (a === 'hvRelease') this.release();
@@ -260,15 +266,19 @@ export class HeroDrive {
   buttonsHtml(heroButtons: string[]): string {
     const { app } = this;
     const h = app.obs.hero;
-    const out = [...heroButtons];
+    // Skills keep their place: a talent on offer goes after everything else, not before them.
+    const talents = heroButtons.filter((b) => b.includes('data-action="talent"'));
+    const out = heroButtons.filter((b) => !talents.includes(b)).map((b) => (app.touch ? b.replace(/ <small>\([A-Z]\)<\/small>/, '') : b));
+    const key = (k: string) => (app.touch ? '' : ` <small>(${k})</small>`);
     if (h && h.unitId !== null) {
       const cd = h.rollIn > 0 ? `${Math.ceil(h.rollIn / TICK_RATE)} 秒` : '可用';
-      out.push(`<button data-action="hvRoll" class="hero" ${h.rollIn > 0 ? 'disabled' : ''} title="往走的方向翻滾，翻滾中不會受傷">翻滾 <small>(空白鍵)</small><br><small>${cd}</small></button>`);
-      out.push(`<button data-action="hvCapture" ${this.pointHere() ? 'class="on"' : 'disabled'} title="站在還不是我方的據點圈裡才能按">佔領據點 <small>(C)</small></button>`);
+      out.push(`<button data-action="hvRoll" class="hero" ${h.rollIn > 0 ? 'disabled' : ''} title="往走的方向翻滾，翻滾中不會受傷">翻滾${key('空白鍵')}<br><small>${cd}</small></button>`);
+      out.push(`<button data-action="hvCapture" class="${this.pointHere() ? 'on' : 'hv-off'}" title="站在還不是我方的據點圈裡才能按">佔領據點${key('C')}</button>`);
     }
     const left = this.commander()?.markLeft(app.obs.tick) ?? 0;
-    out.push(`<button data-action="hvGather" title="通知指揮官把部隊帶到英雄這裡；在戰場上按右鍵可以指定別的地點">部隊來我這裡 <small>(G)</small>${left ? `<br><small>集合中，還有 ${left} 秒</small>` : ''}</button>`);
-    if (left) out.push('<button data-action="hvRelease">取消集合<br><small>讓指揮官自己判斷</small></button>');
+    out.push(`<button data-action="hvGather" title="通知副官把部隊帶到英雄這裡；在戰場上按右鍵可以指定別的地點">部隊來我這裡${key('G')}${left ? `<br><small>集合中，還有 ${left} 秒</small>` : ''}</button>`);
+    if (left) out.push('<button data-action="hvRelease">取消集合<br><small>讓副官自己判斷</small></button>');
+    out.push(...talents);
     out.push(`<span class="hv-note">${esc(this.note())}</span>`);
     return out.join('');
   }
@@ -276,7 +286,7 @@ export class HeroDrive {
   private note(): string {
     const h = this.app.obs.hero;
     if (!h) return '正在選英雄…';
-    if (h.unitId === null) return `英雄倒下了，${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒後在主堡回來。基地和部隊由電腦指揮官照常運作`;
-    return this.app.touch ? '左半邊螢幕拖曳走路；基地和部隊由電腦指揮官負責' : 'W A S D 走路、E R 技能（朝滑鼠）、右鍵指定部隊集合點；基地和部隊由電腦指揮官負責';
+    if (h.unitId === null) return `英雄倒下了，${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒後在主堡回來。基地和部隊由電腦副官照常運作`;
+    return this.app.touch ? '左半邊螢幕拖曳走路；基地和部隊由電腦副官負責' : 'W A S D 走路、E R 技能（朝滑鼠）、右鍵指定部隊集合點；基地和部隊由電腦副官負責';
   }
 }

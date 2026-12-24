@@ -404,7 +404,7 @@ function orderActions(app: App, el: HTMLElement, a: string | undefined): void {
  */
 export function onHudAction(app: App, el: HTMLElement): void {
   const a = el.dataset.action;
-  if (app.heroDrive?.action(a)) return;
+  if (app.heroDrive && !app.playback && app.heroDrive.action(el)) return;
   titleActions(app, el, a);
   toolActions(app, el, a);
   menuActions(app, el, a);

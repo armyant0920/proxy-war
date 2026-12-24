@@ -39,7 +39,7 @@ export class CommanderBot implements Controller {
     // to push; this one does not see the hero, so it pushes with one unit fewer (the player's
     // hero is expected to be around).
     this.inner = new ScriptedBot({ ...style, attackAt: Math.max(1, style.attackAt - 1) });
-    this.name = `電腦指揮官（${style.name}）`;
+    this.name = `電腦副官（${style.name}）`;
   }
 
   /** The player's mark: the army comes here until `MARK_SECONDS` after `tick`. */

@@ -1351,7 +1351,7 @@ export class HeroLab {
       : m.phase === 'bomb'
         ? `裝炸彈 ${bar(bomb?.progress ?? 0)}<br><span class="dim">${bomb?.slowed ? '<b>被攻擊，變慢了</b>' : '到炸彈點按住「裝炸彈」，被打會變慢'}</span>`
         : m.phase === 'extract'
-          ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
+          ? (m.bombIn !== null ? `<b>${Math.ceil(m.bombIn)} 秒</b>後爆炸！全員回到撤離點` : '全員回到撤離點<br><span class="dim">四個人都要站進撤離點的圈裡</span>')
           : m.phase === 'won' ? '任務成功' : '任務失敗');
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
     // Nests: how many still stand (each one broken means fewer bugs coming).
@@ -2148,17 +2148,23 @@ const SKILL_NO: Record<string, string> = {
 const KEY_NAMES: Record<string, string> = {
   damage: '傷害', radius: '範圍', angle: '角度', stun: '暈眩秒數', slow: '緩速秒數', distance: '擊退距離',
   range: '射程', cooldown: '冷卻時間', taken: '受到的傷害', hp: '生命', fuse: '引信秒數', speed: '速度', duration: '持續秒數', length: '長度', width: '寬度',
+  mag: '彈匣發數', reload: '裝填時間',
 };
+/** Numbers counted in tiles: said so (a bare "+0.7" means nothing to a player). */
+const IN_TILES = new Set(['radius', 'range', 'distance', 'length', 'width']);
 
 function talentText(obs: Observation, id: string): string {
   const t = obs.content.talents[id];
   if (!t) return '';
   const nums = t.mods.map((m) => {
-    const what = m.on === 'hero' ? '英雄' : obs.content.skills[m.on]?.name ?? m.on;
+    // The hero is the player ("你"); a weapon's cooldown is how often it fires.
+    const what = m.on === 'hero' ? '你的' : obs.content.skills[m.on]?.name ?? m.on;
+    const weapon = m.on !== 'hero' && !!obs.content.skills[m.on]?.weapon;
+    const name = m.key === 'cooldown' && weapon ? '開火間隔' : KEY_NAMES[m.key] ?? m.key;
     // A switch (a number that is 0 or 1): just says it now does it.
     if (m.key === 'pierce') return `${what}的子彈會穿過蟲，打到後面的`;
     const pct = m.mul !== undefined ? Math.round((m.mul - 1) * 100) : 0;
-    return `${what}${KEY_NAMES[m.key] ?? m.key} ${m.add !== undefined ? (m.add > 0 ? `+${m.add}` : m.add) : `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`}`;
+    return `${what}${name} ${m.add !== undefined ? `${m.add > 0 ? `+${m.add}` : m.add}${IN_TILES.has(m.key) ? ' 格' : ''}` : `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`}`;
   });
   // What its hits now also do, in plain words.
   for (const h of t.hits ?? []) {
