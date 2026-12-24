@@ -2,6 +2,7 @@ import { Gateway, type SeatKind } from '../gateway/gateway';
 import type { GameState, QueuedCommand } from '../sim/index';
 import { DetachmentBot, LeadBot } from './command';
 import { CommanderBot } from './commander';
+import { HeroSide } from './hero-pilot';
 import { DECISION_INTERVAL, type Controller } from './controller';
 import { ScriptedBot, STYLES } from './scripted';
 import { SquadBot } from './squad-orders';
@@ -10,8 +11,10 @@ import { SquadBot } from './squad-orders';
 /**
  * "commander" (hero versus, v0.60): a person drives the hero of this side from the page, and
  * the scripted commander runs its base and army through the gateway like any other agent.
+ * "duo"/"duoRush": the other side of such a game, built the same way: a commander, and a
+ * scripted pilot for its hero in place of the person.
  */
-export type LocalSide = 'human' | 'balanced' | 'rush' | 'lead' | 'squad' | 'commander' | null;
+export type LocalSide = 'human' | 'balanced' | 'rush' | 'lead' | 'squad' | 'commander' | 'duo' | 'duoRush' | null;
 
 /**
  * Local bots that speak through an in-process Gateway — the same budgets and
@@ -37,6 +40,8 @@ export class LocalAgents {
         this.pending.push({ pid, name: 'south', bot: new DetachmentBot('south') });
       } else if (side === 'commander') {
         this.agents.push({ ctrl: pid, pid, bot: new CommanderBot(), role: 'lead' });
+      } else if (side === 'duo' || side === 'duoRush') {
+        this.agents.push({ ctrl: pid, pid, bot: new HeroSide('follow', STYLES[side === 'duo' ? 'balanced' : 'rush']), role: 'lead' });
       } else if (side === 'squad') {
         // A squad mission teammate: the scripted plan (who works which mission spot), knowing which seats people play.
         const humans = sides.map((s, i) => (s === 'human' ? i : -1)).filter((i) => i >= 0);

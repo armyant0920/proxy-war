@@ -1,12 +1,12 @@
 // Hero versus, measured without a person (developer tool, v0.60):
 //   npx tsx scripts/hero-versus.ts [seeds=10] [pilot=follow|idle]
-// One side is a commander plus a stand-in pilot for its hero; the other is the plain scripted bot.
+// Both sides are a commander plus a scripted pilot for the hero; ours is the kind asked for
+// (the player's stand-in), the other always follows its army (what the game gives the opponent).
 // Both seats are tried for each seed. Prints who won, how long it took, and how the hero did.
 import { createGame, observe, step, TICK_RATE, type GameState } from '../src/sim/index';
 import { HERO_VERSUS_CONTENT } from '../src/content/hero-versus';
 import { DECISION_INTERVAL, type Controller } from '../src/bots/controller';
 import { HeroSide, type PilotKind } from '../src/bots/hero-pilot';
-import { ScriptedBot, STYLES } from '../src/bots/scripted';
 
 const seeds = Number(process.argv[2] ?? 10);
 const kind = (process.argv[3] ?? 'follow') as PilotKind;
@@ -14,7 +14,7 @@ const MAX = 20 * 60 * TICK_RATE;
 
 function play(seed: number, seat: number): { won: boolean | null; minutes: number; level: number; at2: number; deaths: number } {
   const s: GameState = createGame({ seed, content: HERO_VERSUS_CONTENT });
-  const sides: Controller[] = [0, 1].map((p) => (p === seat ? new HeroSide(kind) : new ScriptedBot(STYLES.balanced)));
+  const sides: Controller[] = [0, 1].map((p) => new HeroSide(p === seat ? kind : 'follow'));
   let at2 = 1, deaths = 0, wasUp = false;
   while (!s.over && s.tick < MAX) {
     const cmds = s.tick % DECISION_INTERVAL === 0 ? sides.flatMap((c, p) => (s.players[p]!.alive ? c.decide(observe(s, p)).map((command) => ({ player: p, command })) : [])) : [];

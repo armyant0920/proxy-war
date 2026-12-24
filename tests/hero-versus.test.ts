@@ -6,7 +6,6 @@ import { HERO_VERSUS_CONTENT, heroVersusSource } from '../src/content/hero-versu
 import { CommanderBot, MARK_SECONDS } from '../src/bots/commander';
 import { HeroSide } from '../src/bots/hero-pilot';
 import { LocalAgents } from '../src/bots/local';
-import { ScriptedBot } from '../src/bots/scripted';
 import { createUnit } from '../src/sim/entities';
 import { applyDamage } from '../src/sim/heroes';
 
@@ -80,7 +79,7 @@ describe('the commander', () => {
 
   it('in a page: the commander goes through the gateway on the player\'s seat, and the player\'s own commands drive the hero', () => {
     const s = createGame({ seed: 7, content: HERO_VERSUS_CONTENT });
-    const local = new LocalAgents(s, ['commander', 'balanced']);
+    const local = new LocalAgents(s, ['commander', 'duo']);
     expect(local.commanderOf(0)).toBeInstanceOf(CommanderBot);
     expect(local.commanderOf(1)).toBeNull();
     pick(s, 0);
@@ -95,10 +94,10 @@ describe('the commander', () => {
 });
 
 describe('a whole game', () => {
-  it('a commander with a stand-in pilot against the scripted bot ends with a winner, the same way each time', () => {
+  it('a commander with a stand-in pilot on each side ends with a winner, the same way each time', () => {
     const run = () => {
       const s = createGame({ seed: 4, content: HERO_VERSUS_CONTENT });
-      const sides = [new HeroSide('follow'), new ScriptedBot()];
+      const sides = [new HeroSide('follow'), new HeroSide('follow')];
       while (!s.over && s.tick < 15 * 60 * TICK_RATE) step(s, s.tick % 10 === 0 ? sides.flatMap((c, p) => c.decide(observe(s, p)).map((command) => ({ player: p, command }))) : []);
       return { over: s.over, winner: s.winner, tick: s.tick, level: s.players[0]!.hero!.level };
     };

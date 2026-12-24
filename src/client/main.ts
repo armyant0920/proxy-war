@@ -377,11 +377,11 @@ export class App {
   private heroVsKeep: { content?: Content; map?: GameMap } | null = null;
 
   /** What the 英雄對抗 panel last had picked. */
-  heroVsChoice: { hero: string; opponent: 'balanced' | 'rush' } = { hero: 'commander', opponent: 'balanced' };
+  heroVsChoice: { hero: string; opponent: 'duo' | 'duoRush' } = { hero: 'commander', opponent: 'duo' };
 
   startHeroVersusFromPanel(): void {
     const hero = (mmPanel.querySelector('input[name=hvHero]:checked') as HTMLInputElement | null)?.value ?? this.heroVsChoice.hero;
-    const opp = (mmPanel.querySelector('#hvOpp') as HTMLSelectElement | null)?.value === 'rush' ? 'rush' : 'balanced';
+    const opp = (mmPanel.querySelector('#hvOpp') as HTMLSelectElement | null)?.value === 'duoRush' ? 'duoRush' : 'duo';
     this.heroVsChoice = { hero, opponent: opp };
     this.startHeroVersus(hero as HeroId, opp);
   }
@@ -499,7 +499,7 @@ export class App {
         hero: this.heroVsChoice.hero,
         heroes: c.heroIds.map((id) => ({ id, name: c.units[id]!.name, skills: c.heroes[id]!.skills.map((s) => c.skills[s]!.name).join('、') })),
         opponent: this.heroVsChoice.opponent,
-        opponents: (['balanced', 'rush'] as const).map((o) => ({ value: o, name: opponentName(o) })),
+        opponents: (['duo', 'duoRush'] as const).map((o) => ({ value: o, name: opponentName(o) })),
         touch: this.touch,
       });
       return;

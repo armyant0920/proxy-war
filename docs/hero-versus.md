@@ -30,7 +30,9 @@
 
 ## 量測（沒有真人）
 
-`npm run hero:versus -- [種子數] [follow|idle]`：我方是指揮官加一個腳本「駕駛」（`src/bots/hero-pilot.ts`），對面是一般腳本 bot（穩健），每個種子兩個座位各打一次。
+對面的組成和你這邊一樣：電腦指揮官加一個腳本「駕駛」開英雄（`src/bots/hero-pilot.ts` 的 `HeroSide`，本機對手 `duo`／`duoRush`），不是把英雄當一般部隊用的腳本 bot。所以兩邊的差別只有「英雄是誰在開」。
+
+`npm run hero:versus -- [種子數] [follow|idle]`：我方的駕駛換成指定的腳本，對面固定是「跟主力」，每個種子兩個座位各打一次。
 
 - `idle`：英雄選了就站在主堡。
 - `follow`：幫忙佔自己半場沒人佔的據點，其餘時間跟著主力，血少回家，技能照腳本規則放。
