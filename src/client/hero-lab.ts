@@ -8,7 +8,8 @@ import { LAB_CONTENT } from '../content/lab';
 import { observe, REVIVE_REACH, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
 import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
 import { createMission, step, type Level, type ObsMission, type ObsObjective } from '../sim/index';
-import { SQUAD_CONTENT, SQUAD_LEVELS } from '../content/squad';
+import { ARCADE_LEVELS, SQUAD_CONTENT, SQUAD_LEVELS, squadLevel } from '../content/squad';
+import { ArcadeHud, arcadeEndHtml, arcadeHelpHtml, arcadeResult, loadBest, saveBest } from './arcade';
 import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
 import { GameMusic } from '../audio/game-music';
@@ -111,6 +112,9 @@ export class HeroLab {
   private bubbles: { id: number; text: string; until: number }[] = [];
   private spoke = new Map<string, number>();
   private endShown = false;
+  /** A one-round game (v0.60): your kills and streak, and the moment the game holds after a big hit (ms clock). */
+  private arc = new ArcadeHud();
+  private holdUntil = 0;
   private sounds = new GameSounds();
   private music = new GameMusic();
   /** What this device went through (smoothness, sticks, fingers), carried by 匯出這一局. */
@@ -346,15 +350,18 @@ export class HeroLab {
     this.bubbles = [];
     this.spoke.clear();
     this.endShown = false;
+    this.arc.reset();
+    this.holdUntil = 0;
     (this.root.querySelector('#hlEnd') as HTMLElement).hidden = true;
     if (this.scene === 'squad') {
       // Seat 0 is you; seats 1-3 are teammates on the scripted plan (through the gateway); seat 4 the creatures.
       this.state = createMission(this.level().level, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
       this.agents = new LocalAgents(this.state, ['human', 'squad', 'squad', 'squad', null]);
-      // Until the captain says otherwise, each teammate waits where it starts.
+      // Until the captain says otherwise, each teammate waits where it starts (a one-round game: they come along at once).
+      const along = !!this.level().level.arcade;
       for (const a of this.agents.agents) {
         const u = this.state.units.find((x) => x.id === this.state.players[a.pid]?.hero?.unitId);
-        if (u) (a.bot as SquadBot).order = { kind: 'hold', x: u.x, y: u.y };
+        if (u) (a.bot as SquadBot).order = along ? { kind: 'follow' } : { kind: 'hold', x: u.x, y: u.y };
       }
     } else {
       this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
@@ -380,7 +387,8 @@ export class HeroLab {
     this.queue = [{ type: 'steer', unitIds: [this.heroId()], dx: 0, dy: 0 }];
     const hu = this.state.units.find((u) => u.id === this.heroId());
     if (hu) this.heading = Math.atan2(hu.fy, hu.fx);
-    this.cam.zoom = this.touch ? 30 : 40;
+    // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
+    this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
     this.setEl(this.el);
   }
 
@@ -426,8 +434,10 @@ export class HeroLab {
     this.updateSteer();
     const s0 = performance.now();
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
-    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing);
-    if (!this.paused && !waiting) {
+    // It also waits while you choose an upgrade (you play alone: nobody else is held up), and for
+    // the blink a big hit holds everything.
+    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!this.obs.hero?.talentChoice));
+    if (!this.paused && !waiting && t >= this.holdUntil) {
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
       // making the next frame longer still.
@@ -540,6 +550,7 @@ export class HeroLab {
     this.obs = observe(this.state, 0);
     if (this.scene === 'squad') this.squadNews(now);
     const me = this.hero();
+    this.arcadeStep(now, me);
     this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
     if (this.scene === 'squad') this.music.update(this.obs, me ? { x: me.x, y: me.y } : null);
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
@@ -1253,13 +1264,38 @@ export class HeroLab {
     if ((m.phase === 'won' || m.phase === 'lost') && !this.endShown) this.showEnd(m.phase === 'won');
   }
 
+  /** A one-round game: your kills counted, and what a big hit does to the screen. */
+  private arcadeStep(now: number, me: ObsUnit | undefined): void {
+    const on = this.scene === 'squad' && !!this.level().level.arcade;
+    if (on) {
+      const fb = this.arc.update(this.obs, now);
+      if (fb.hold) this.holdUntil = now + fb.hold;
+      if (fb.shake) this.shake = Math.max(this.shake, fb.shake);
+      if (fb.say && me) this.floaters.push({ x: me.x, y: me.y - 1.2, text: fb.say, born: now, color: '#ffd166' });
+    }
+    this.arc.render(this.root, on, now);
+  }
+
+  /** Straight into the one-round game (from the main menu). */
+  openArcade(id = 'arcade'): void {
+    if (squadLevel(id)) this.levelId = id;
+    this.open('squad');
+  }
+
   private level(): { id: string; level: Level } {
-    return SQUAD_LEVELS.find((l) => l.id === this.levelId) ?? SQUAD_LEVELS[0]!;
+    return squadLevel(this.levelId) ?? SQUAD_LEVELS[0]!;
   }
 
   private showEnd(won: boolean): void {
     this.endShown = true;
     const el = this.root.querySelector('#hlEnd') as HTMLElement;
+    if (this.level().level.arcade) {
+      const r = arcadeResult(this.obs, won, this.arc.best);
+      const place = saveBest(r);
+      el.innerHTML = arcadeEndHtml(r, place, loadBest());
+      el.hidden = false;
+      return;
+    }
     const why = won ? '全員撤離，炸彈炸掉了目標。' : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
     if (won) markCleared(this.levelId);
     const i = SQUAD_LEVELS.findIndex((l) => l.id === this.levelId);
@@ -1420,6 +1456,7 @@ export class HeroLab {
     this.ground((g) => {
       this.drawMarks(g, z, pulse);
       for (const o of m.objectives) {
+        if (o.kind === 'survive') continue; // nothing to stand on
         if (o.kind === 'extract' && m.phase !== 'extract' && !o.done) {
           // The way out: shown faintly from the start.
           const c = this.cam.toScreen(o.x, o.y);
@@ -1448,7 +1485,7 @@ export class HeroLab {
     ctx.textAlign = 'center';
     const W = this.cam.viewW, H = this.cam.viewH;
     for (const o of m.objectives) {
-      if (!o.active && !(o.kind === 'extract' && !o.done)) continue;
+      if (o.kind === 'survive' || (!o.active && !(o.kind === 'extract' && !o.done))) continue;
       const p = this.toScreen(o.x, o.y);
       const label = SPOT_NAME[o.kind];
       const inside = p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30;
@@ -1862,9 +1899,11 @@ export class HeroLab {
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       const cleared = loadCleared();
       const lv = this.level();
+      if (lv.level.arcade) { el.innerHTML = arcadeHelpHtml(lv.level.name, this.touch, loadBest()[0]?.score ?? null); return; }
       const hasSwitches = lv.level.layout.some((r) => r.includes('S'));
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
       <div class="hl-levels">${SQUAD_LEVELS.map((l) => `<button data-hl="pick:${l.id}" class="${l.id === lv.id ? 'on' : ''}">${cleared.includes(l.id) ? '✓ ' : ''}${l.level.name}</button>`).join('')}</div>
+      <div class="hl-levels">${ARCADE_LEVELS.map((l) => `<button data-hl="pick:${l.id}" class="hl-arc">${l.level.name.replace(/（.*）/, '')}：爽玩一局</button>`).join('')}</div>
       ${lv.level.brief ? `<p class="hl-brief">${lv.level.brief}</p>` : ''}
       <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
       <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（打開時也可以按方向鍵）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
@@ -1946,7 +1985,7 @@ export class HeroLab {
       case 'close': this.close(); return;
       case 'restart': this.newField(); this.renderTop(); return;
       case 'pick':
-        if (!SQUAD_LEVELS.some((l) => l.id === v) || this.scene !== 'squad') return;
+        if (!squadLevel(v ?? '') || this.scene !== 'squad') return;
         this.levelId = v!;
         saveKey(LEVEL_KEY, v!);
         this.newField();
@@ -2038,6 +2077,12 @@ const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: nu
     return `把貨物搬到標記的地方 ${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・搬運中' : ''}<br><span class="dim">搬的人不能開火、走比較慢，隊友要掩護</span>`;
   },
   hunt: () => '打倒標記的目標',
+  survive: (m) => {
+    const all = m.objectives.filter((x) => x.kind === 'survive');
+    const o = all.find((x) => x.active);
+    const left = Math.ceil(o?.left ?? 0);
+    return `撐住！還有 <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>${all.length > 1 && o ? `（第 ${all.indexOf(o) + 1}／${all.length} 波）` : ''}<br><span class="dim">${m.step.text || '時間到就進下一步'}</span>`;
+  },
   collect: (m, bar) => {
     const q = m.objectives.filter((o) => o.kind === 'sample' && o.step === m.step.at);
     const w = q.find((o) => o.by && !o.done);
@@ -2120,6 +2165,7 @@ function levelCreatures(level: Level, state: GameState): string[] {
   const out = new Set<string>(Object.values(level.creatures ?? {}));
   for (const k of level.waves?.kinds ?? []) out.add(k);
   for (const k of level.crevices?.kinds ?? []) out.add(k);
+  for (const st of level.steps ?? []) for (const k of st.waves?.kinds ?? []) out.add(k);
   if (level.boss) out.add(level.boss.type);
   for (const u of state.units) if (u.owner === state.mission?.creatures) out.add(u.type);
   return [...out].sort();

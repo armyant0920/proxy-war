@@ -301,14 +301,16 @@ export class App {
   }
 
   /** 更多 → 測試中 → 英雄測試區. */
-  async openHeroLab(scene: 'lab' | 'squad' = 'lab'): Promise<void> {
+  /** `level`: straight into that squad level (the one-round game from the menu: `mmArcade`). */
+  async openHeroLab(scene: 'lab' | 'squad' = 'lab', level?: string): Promise<void> {
     if (!this.heroLab) {
       const { HeroLab } = await import('./hero-lab');
       this.heroLab = new HeroLab(() => { this.paused = this.pausedBeforeEditor; }, (msg) => this.toast(msg));
     }
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
-    this.heroLab.open(scene);
+    if (level) this.heroLab.openArcade(level);
+    else this.heroLab.open(scene);
   }
 
   openEditor(): void {

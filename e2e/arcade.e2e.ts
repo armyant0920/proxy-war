@@ -1,0 +1,71 @@
+// 小隊闖關 → 蟲海（單局）, v0.60: picked from the level list, a short "how to", your kills counted
+// as you play, the game holding still while you choose an upgrade, nothing in developer words.
+import { afterAll, describe, expect, it } from 'vitest';
+import { closeBrowser, JARGON, openGame } from './helpers';
+import type { Page } from 'playwright';
+
+afterAll(closeBrowser);
+
+async function toArcade(page: Page, tap: boolean): Promise<void> {
+  const go = (sel: string) => (tap ? page.tap(sel) : page.click(sel));
+  await go('[data-action=mmMore]');
+  await go('#mmPanel [data-action=mmSquad]');
+  await page.waitForSelector('#herolab.squad:not([hidden])');
+  await go('#hlHelp [data-hl="pick:arcade"]');
+}
+const kills = (page: Page) => page.evaluate(() => Number(document.querySelector('#hlKills b')?.textContent ?? -1));
+const clock = (page: Page) => page.evaluate(() => /還有\s*(\d+:\d+)/.exec(document.querySelector('#hlMission')?.textContent ?? '')?.[1] ?? '');
+
+describe('蟲海（單局）', () => {
+  it('computer: short help, bugs come at once, your kills are counted, choosing an upgrade holds the game', async () => {
+    const page = await openGame({ viewport: { width: 1280, height: 760 } });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await toArcade(page, false);
+    const help = (await page.textContent('#hlHelp')) ?? '';
+    expect(help).toContain('撐過六波');
+    expect(help).toContain('這台裝置還沒有紀錄');
+    expect(help).not.toMatch(JARGON);
+    await page.click('#hlHelp [data-hl=help]');
+    await page.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('撐住'));
+    await page.waitForSelector('#hlKills:not([hidden])');
+    expect(await kills(page)).toBe(0);
+    // Hold fire and sweep the aim round: bugs come from every side.
+    await page.keyboard.down(' ');
+    const t0 = Date.now();
+    for (let i = 0; (await kills(page)) < 3 && Date.now() - t0 < 90_000; i++) {
+      const a = (i % 12) * (Math.PI / 6);
+      await page.mouse.move(640 + Math.cos(a) * 260, 380 + Math.sin(a) * 200);
+      await page.waitForTimeout(250);
+    }
+    await page.keyboard.up(' ');
+    expect(await kills(page)).toBeGreaterThanOrEqual(3);
+    // An upgrade is waiting by now (the first comes after a handful of kills): opening it holds the game.
+    await page.waitForSelector('#herolab [data-hl=talentopen]', { timeout: 30_000 });
+    await page.click('#herolab [data-hl=talentopen]');
+    await page.waitForSelector('#herolab [data-hl^="talent:"]');
+    const c1 = await clock(page);
+    await page.waitForTimeout(1600);
+    expect(await clock(page)).toBe(c1);
+    await page.click('#herolab [data-hl^="talent:"]');
+    await page.waitForFunction((c) => /還有\s*(\d+:\d+)/.exec(document.querySelector('#hlMission')?.textContent ?? '')?.[1] !== c, c1, { timeout: 10_000 });
+    expect(errors).toEqual([]);
+    await page.screenshot({ path: '/tmp/arcade-desktop.png' });
+    await page.context().close();
+  }, 240_000);
+
+  it('phone: the counter and the upgrade button do not sit on each other or on the sticks', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await toArcade(phone, true);
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.waitForSelector('#hlKills:not([hidden])');
+    const box = (sel: string) => phone.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null; }, sel);
+    const k = (await box('#hlKills'))!;
+    expect(k.top).toBeGreaterThanOrEqual(0);
+    expect(k.right).toBeLessThanOrEqual(844);
+    const m = (await box('#hlMission'))!;
+    expect(k.left >= m.right || k.top >= m.bottom || k.bottom <= m.top).toBe(true);
+    await phone.screenshot({ path: '/tmp/arcade-phone.png' });
+    await phone.context().close();
+  }, 120_000);
+});

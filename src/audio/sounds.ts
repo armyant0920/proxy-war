@@ -44,6 +44,7 @@ export const SLOTS: Slot[] = [
   { id: 'countdown', name: '倒數', when: '炸彈最後 10 秒，每秒一聲', group: '任務' },
   { id: 'win', name: '任務成功', when: '全員撤離成功', group: '任務' },
   { id: 'lose', name: '任務失敗', when: '任務失敗', group: '任務' },
+  { id: 'streak', name: '連殺', when: '單局模式裡你每連續打倒 5 隻蟲響一聲（越連越高音；要短、清脆）', group: '小隊' },
 ];
 
 /**
