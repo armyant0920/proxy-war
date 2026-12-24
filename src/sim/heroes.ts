@@ -102,7 +102,7 @@ export function maxHp(state: GameState, u: Unit): number {
 export function applyDamage(state: GameState, target: Unit | Building, amount: number, attacker?: Unit): number {
   let dealt = amount;
   // Down (a squad hero waiting to be got up): nothing more can hurt it.
-  if (!('tx' in target) && target.downed) return 0;
+  if (!('tx' in target) && (target.downed || (target.guardUntil ?? 0) > state.tick)) return 0;
   if (!('tx' in target)) {
     dealt = amount * unitStats(state, target).taken * armourMult(state, target, attacker);
     target.lastCombat = state.tick;

@@ -40,6 +40,7 @@ export function hashState(state: GameState): string {
       for (const a of h.ammo ?? []) num(a ?? -1);
       for (const r of h.reloadAt ?? []) num(r ?? -1);
       if (h.special) { str(h.special.skill); num(h.special.shots); }
+      if (h.rollAt) num(h.rollAt);
     }
   }
   for (const u of state.units) {
@@ -47,6 +48,7 @@ export function hashState(state: GameState): string {
     str(u.type);
     num(u.owner);
     if (u.downed) { num(u.downed.until); num(u.downed.progress); }
+    if (u.guardUntil) num(u.guardUntil);
     num(u.x);
     num(u.y);
     num(u.hp);

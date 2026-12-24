@@ -542,8 +542,9 @@ export function separateUnits(state: GameState): void {
       const push = Math.min((r - d) / 2, 0.06);
       // Units that are busy attacking hold their ground; the other yields.
       // A hero down is not shoved about (the other one steps round it).
-      const aHold = a.downed ? 0 : a.targetId !== null && a.path === null ? 0.25 : 1;
-      const bHold = b.downed ? 0 : b.targetId !== null && b.path === null ? 0.25 : 1;
+      // A hero under direct control (steered) is hardly shoved either: the player's stick decides where it goes (v0.59).
+      const aHold = a.downed ? 0 : (a.targetId !== null && a.path === null) || a.order.type === 'steer' ? 0.25 : 1;
+      const bHold = b.downed ? 0 : (b.targetId !== null && b.path === null) || b.order.type === 'steer' ? 0.25 : 1;
       const ax = a.x - nx * push * aHold;
       const ay = a.y - ny * push * aHold;
       const bx = b.x + nx * push * bHold;

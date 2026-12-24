@@ -58,8 +58,8 @@
   "waves": {
     "first": 20,
     "every": 28,
-    "size": 5,
-    "cap": 16,
+    "size": 8,
+    "cap": 24,
     "perNest": 8,
     "kinds": [
       "swarmer",
@@ -74,8 +74,8 @@
   "crevices": {
     "first": 25,
     "every": 40,
-    "size": 2,
-    "cap": 3,
+    "size": 3,
+    "cap": 5,
     "kinds": [
       "swarmer",
       "swarmer",

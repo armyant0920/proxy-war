@@ -77,7 +77,7 @@
    "do": "carry",
    "waves": {
     "every": 20,
-    "size": 3,
+    "size": 5,
     "kinds": [
      "swarmer",
      "swarmer",
@@ -92,8 +92,8 @@
    "radius": 4,
    "waves": {
     "every": 12,
-    "size": 5,
-    "cap": 16,
+    "size": 8,
+    "cap": 24,
     "kinds": [
      "swarmer",
      "swarmer",
@@ -123,8 +123,8 @@
  "waves": {
   "first": 20,
   "every": 22,
-  "size": 6,
-  "cap": 20,
+  "size": 9,
+  "cap": 30,
   "perNest": 7,
   "kinds": [
    "swarmer",
@@ -140,8 +140,8 @@
  "crevices": {
   "first": 30,
   "every": 45,
-  "size": 2,
-  "cap": 3,
+  "size": 3,
+  "cap": 5,
   "kinds": [
    "swarmer",
    "swarmer",

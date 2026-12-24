@@ -71,8 +71,8 @@
   "units": {
     "swarmer": {
       "name": "突擊蟲",
-      "hp": 110,
-      "damage": 16,
+      "hp": 70,
+      "damage": 13,
       "range": 0.6,
       "cooldown": 0.6,
       "speed": 5.8,
@@ -85,7 +85,7 @@
         "kind": "swarm",
         "gather": 4,
         "near": 5,
-        "xp": 8
+        "xp": 5
       }
     },
     "spitter": {

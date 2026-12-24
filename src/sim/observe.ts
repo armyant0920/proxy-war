@@ -38,6 +38,8 @@ export interface ObsUnit {
   burrowed?: boolean;
   /** A squad hero down (v0.58.1): ticks until it dies unless got up, and 0..1 of a teammate getting it up. */
   downed?: { in: number; revive: number };
+  /** In a dodge roll (v0.59). */
+  rolling?: boolean;
 }
 
 /** A destructible obstacle (always visible: it is part of the map). */
@@ -98,6 +100,8 @@ export interface ObsHero {
   unitId: EntityId | null;
   /** Ticks until it comes back (while dead). */
   respawnIn: number | null;
+  /** Ticks until its next dodge roll (v0.59; 0: ready). */
+  rollIn: number;
   /** mag/ammo/reloadIn (v0.58): a skill with a magazine — its size, shots left, ticks until its reload is done (0: not reloading). */
   /** special (v0.58.2): a special weapon picked up (its slot is after the hero's own), and the shots it has left. */
   skills: { id: string; name: string; target: SkillTarget; range: number; unlocked: boolean; readyIn: number; mag?: number; ammo?: number; reloadIn?: number; special?: number }[];
@@ -255,6 +259,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (!unitVisibleTo(state, u, pid)) continue;
     const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u), fx: u.fx, fy: u.fy };
     if (u.burrowed) o.burrowed = true;
+    if ((u.rollUntil ?? 0) > state.tick) o.rolling = true;
     if (u.downed && state.mission?.downed) o.downed = { in: Math.max(0, u.downed.until - state.tick), revive: Math.min(1, u.downed.progress / Math.max(1, state.mission.downed.revive)) };
     if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
@@ -402,6 +407,7 @@ function observeHero(state: GameState, pid: PlayerId): ObsHero | null {
     talentChoice: pendingTalents(state, h),
     unitId: h.unitId,
     respawnIn: h.respawnAt !== null ? Math.max(0, h.respawnAt - state.tick) : null,
+    rollIn: Math.max(0, (h.rollAt ?? 0) - state.tick),
     skills: heroSkills(state, h).map((id, slot) => {
       const def = skillDef(state, id);
       const n = skillNumbers(state, h, id);

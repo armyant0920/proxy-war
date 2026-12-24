@@ -11,6 +11,7 @@ import type { EntityId, GameState, PlayerId, Unit } from './types';
 import { allied } from './teams';
 import { beginMission, startInteract } from './mission';
 import { chooseUpgrade } from './growth';
+import { roll } from './roll';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -43,6 +44,8 @@ export type CommandBody =
   | { type: 'chooseTalent'; option: number }
   /** Reload a hero skill with a magazine (v0.58). */
   | { type: 'reload'; slot: number }
+  /** A dodge roll the way given (zero: the way the hero faces); v0.59. */
+  | { type: 'roll'; dx: number; dy: number }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
   | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
   | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
@@ -332,6 +335,11 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     }
     case 'interact': {
       const err = startInteract(state, pid, cmd.objectiveId);
+      return err ? reject(err) : { ok: true };
+    }
+    case 'roll': {
+      if (!Number.isFinite(cmd.dx) || !Number.isFinite(cmd.dy)) return reject('BAD_ARGS');
+      const err = roll(state, pid, cmd.dx, cmd.dy);
       return err ? reject(err) : { ok: true };
     }
     case 'reload': {

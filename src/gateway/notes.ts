@@ -57,6 +57,8 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       return '開始任務';
     case 'reload':
       return `裝填技能 ${fixed(c.slot, 0)}`;
+    case 'roll':
+      return '翻滾閃避';
     case 'breakProp':
       return `打掉障礙物 #${fixed(c.propId, 0)}`;
     case 'useSkill': {

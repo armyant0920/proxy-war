@@ -300,7 +300,9 @@ function swarm(state: GameState, m: Mission, u: Unit, heroes: Unit[]): void {
   }
   const near = c.near ?? 5;
   const pack = state.units.filter((o) => o.hp > 0 && o.owner === u.owner && o.type === u.type && d2(o, u) <= near * near);
-  if (pack.length >= (c.gather ?? 4)) {
+  // Being shot: no more falling back to the pack, it goes for them (v0.59; it used to back off
+  // into a corner and stand there taking it).
+  if (pack.length >= (c.gather ?? 4) || provoked(state, u)) {
     for (const o of pack) { o.mode = 'rush'; charge(state, o, h); }
     return;
   }
@@ -338,6 +340,11 @@ function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
     if (c.line && score < bestOpen - 1e-9 && clearShot(state, u.x, u.y, x.x, x.y, undefined, true)) { bestOpen = score; open = x; }
   }
   if (c.line && open) h = open;
+  else if (c.line && h && provoked(state, u)) {
+    // Shot at from behind cover it cannot shoot past: it goes round for a line (v0.59), not stand there.
+    flank(state, u, h, c.keep ?? 7);
+    return;
+  }
   if (!h) {
     // Shot from out of sight: closes in until it can see who did it.
     const p = provoked(state, u);
@@ -352,6 +359,24 @@ function spitter(state: GameState, u: Unit, heroes: Unit[]): void {
     order(u, { type: 'move', x: u.x + (h.x - u.x) * k, y: u.y + (h.y - u.y) * k });
   } else if (u.order.type !== 'idle') order(u, { type: 'idle' });
   if (c.ability && (!c.line || open)) ability(state, u, c.ability, h);
+}
+
+/** Turns of the bearing round the hero to try, nearest first: ±45°, ±90° (cos, sin). */
+const FLANK_TURNS: [number, number][] = [[0.7071, 0.7071], [0.7071, -0.7071], [0, 1], [0, -1]];
+
+/** A spot `keep` tiles from the hero, round to one side, with a clear line to it; none: close in. */
+function flank(state: GameState, u: Unit, h: Unit, keep: number): void {
+  const l = Math.sqrt(d2(u, h)) || 1;
+  const bx = (u.x - h.x) / l, by = (u.y - h.y) / l;
+  const r = Math.min(keep, l);
+  for (const [co, si] of FLANK_TURNS) {
+    const q = { x: h.x + (bx * co - by * si) * r, y: h.y + (bx * si + by * co) * r };
+    if (!tileWalkable(state, Math.floor(q.x), Math.floor(q.y))) continue;
+    if (!clearShot(state, q.x, q.y, h.x, h.y, undefined, true)) continue;
+    if (!(u.order.type === 'move' && d2(u.order, q) < 1)) order(u, { type: 'move', x: q.x, y: q.y });
+    return;
+  }
+  if (!(u.order.type === 'attackMove' && d2(u.order, h) < 2)) order(u, { type: 'attackMove', x: h.x, y: h.y });
 }
 
 /**
@@ -481,12 +506,15 @@ function brute(state: GameState, u: Unit, heroes: Unit[]): void {
   const post = (u.post ??= { x: u.x, y: u.y });
   const R = c.guard ?? 6;
   const inArea = (p: Vec) => d2(p, post) <= (R + 2) * (R + 2);
-  // Shot from beyond its room: it does not stand there taking it, it comes out after them (a
-  // while, and only so far: twice its room).
+  // Shot from beyond its room: it does not stand there taking it, it comes out after whoever
+  // shot it for as long as the shots keep coming (v0.59: it used to stop at twice its room and
+  // stand there); a few quiet seconds and it goes back.
+  // A boss (an armoured one) keeps to its arena: twice its room at most, then back to its post.
   const p = provoked(state, u);
-  const far = (x: Vec) => !!p && d2(x, post) <= (2 * R) * (2 * R) && d2(x, p) <= 4 * 4;
+  const leash = c.armor ? 2 * R : Infinity;
+  const far = (x: Vec) => !!p && d2(x, p) <= 4 * 4 && d2(x, post) <= leash * leash;
   const h = nearest(heroes.filter((x) => (inArea(x) || far(x)) && unitVisibleTo(state, x, u.owner)), u);
-  if (!h && p && d2(p, post) <= (2 * R) * (2 * R)) {
+  if (!h && p && d2(p, post) <= leash * leash) {
     if (!(u.order.type === 'attackMove' && d2(u.order, p) < 2)) order(u, { type: 'attackMove', x: p.x, y: p.y });
     return;
   }

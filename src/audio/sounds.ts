@@ -16,6 +16,8 @@ export const SLOTS: Slot[] = [
   { id: 'pump_shotgun', name: '霰彈槍', when: '霰彈槍開一槍（近距離、有後座力、接著上膛）', group: '武器' },
   { id: 'frag', name: '丟手榴彈', when: '手榴彈丟出去（飛行中）', group: '武器' },
   { id: 'frag_boom', name: '手榴彈爆炸', when: '手榴彈落地延遲後爆炸', group: '武器' },
+  { id: 'railgun', name: '磁軌砲', when: '撿來的磁軌砲開一槍（重、穿透一整排：先一聲尖銳充能，再一聲低沉轟響）', group: '武器' },
+  { id: 'flamer', name: '火焰噴射器', when: '撿來的火焰噴射器噴火（一直按著會連續響，要短、不刺耳）', group: '武器' },
   { id: 'bug_hit', name: '打中蟲', when: '你的子彈或霰彈打中蟲（很常聽到：短、悶、有肉感）', group: '武器' },
   { id: 'concussion', name: '震盪衝擊', when: '英雄蓄力後向前推出一道衝擊波', group: '武器' },
   { id: 'acid_spit', name: '吐酸', when: '吐酸蟲把酸液吐出去', group: '蟲群' },
