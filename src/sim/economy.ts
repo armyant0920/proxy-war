@@ -3,7 +3,7 @@ import type { BuildingDef, UnitType } from '../content/types';
 import { TICK_RATE } from './config';
 import { createUnit, spawnPointFor } from './entities';
 import { dist } from './geometry';
-import { nearestWalkable } from './map';
+import { nearestFreeSpot, nearestWalkable } from './map';
 import type { Building, EntityId, GameState, PlayerId, Unit } from './types';
 
 export function updateConstruction(state: GameState): void {
@@ -65,6 +65,30 @@ function hatchOut(state: GameState, b: Building, t: UnitType): void {
   }
 }
 
+/** Steps along the building's front for units that come out together: the spot itself, then one tile either way, two... */
+const BROOD_STEPS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
+
+/**
+ * A hatched unit steps out beside the others, not on top of them: the first free tile along
+ * the building's front. (Units on one spot are pushed apart by a rule that knows nothing of
+ * sides; mirrored hives would then no longer be mirror images.) The row runs away from the
+ * map's middle line for both sides alike, so the two are mirror images.
+ */
+function broodOut(state: GameState, b: Building, t: UnitType): void {
+  const at = spawnPointFor(state, b, b.rally);
+  const sign = b.ty + b.h / 2 < state.map.height / 2 || (b.ty + b.h / 2 === state.map.height / 2 && b.tx + b.w / 2 < state.map.width / 2) ? 1 : -1;
+  let spot = at;
+  for (const k of BROOD_STEPS) {
+    const q = nearestFreeSpot(state, at.x, at.y + sign * k);
+    if (!q || state.units.some((u) => u.hp > 0 && Math.abs(u.x - q.x) < 0.5 && Math.abs(u.y - q.y) < 0.5)) continue;
+    spot = q;
+    break;
+  }
+  const u = createUnit(state, b.owner, t, spot.x, spot.y);
+  const r = b.rally ? nearestWalkable(state, b.rally.x, b.rally.y) : null;
+  if (r) u.order = { type: 'move', x: r.x, y: r.y };
+}
+
 /** Eggs hatch side by side, each on its own clock (in queue order when several finish together). */
 function updateEggs(state: GameState, b: Building): void {
   const eggs = b.eggs ?? (b.eggs = []);
@@ -72,7 +96,7 @@ function updateEggs(state: GameState, b: Building): void {
   for (let i = 0; i < b.queue.length; ) {
     eggs[i] = eggs[i]! + 1;
     if (eggs[i]! < unitDef(state, b.queue[i]!).buildTime) { i++; continue; }
-    hatchOut(state, b, b.queue[i]!);
+    broodOut(state, b, b.queue[i]!);
     b.queue.splice(i, 1);
     eggs.splice(i, 1);
   }

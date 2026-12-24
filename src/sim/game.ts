@@ -85,8 +85,9 @@ export function createGame(opts: GameOptions): GameState {
       // Spread across the HQ's front, each on a spot the body fits.
       // The second player's line is created in mirrored order, so unit k of
       // one side is the mirror image of unit k of the other.
-      // (More than three: the line folds, k and k+3 side by side, nearest free spot.)
-      const spot = nearestFreeSpot(state, p.x, p.y + (pid === 1 ? 1 - (i % 3) : (i % 3) - 1));
+      // (More than three: a second row of three in front of the first, toward the middle of the map.)
+      const row = Math.floor(i / 3) * (toward.x >= p.x ? 1 : -1);
+      const spot = nearestFreeSpot(state, p.x + row, p.y + (pid === 1 ? 1 - (i % 3) : (i % 3) - 1));
       createUnit(state, pid, t, spot?.x ?? p.x, spot?.y ?? p.y);
     });
   });

@@ -15,7 +15,10 @@ export function buildMenu(obs: Observation): BuildChoice[] {
   const f = obs.content.factions[obs.faction];
   const taken = new Set<string>();
   const key = (k: string) => (taken.has(k) ? '' : (taken.add(k), k));
-  return (f?.buildings ?? []).map((type) => {
+  // Collectors first, then what shoots, then what produces (whatever order the content lists them in).
+  const role = (t: BuildingType) => { const d = buildingDef(obs, t); return d.collector ? 0 : d.attack ? 1 : d.produces.length ? 2 : 3; };
+  const list = [...(f?.buildings ?? [])].sort((a, b) => role(a) - role(b));
+  return list.map((type) => {
     const d = buildingDef(obs, type);
     if (d.collector) {
       const extra = d.heal ? `；${d.heal.radius} 格內的己方單位每秒回 ${d.heal.perSecond} 生命` : '';
@@ -54,6 +57,16 @@ export function larvaeStat(obs: Observation): string {
   if (!l) return '';
   const tip = `生產單位要用幼體（每個單位用掉和人口一樣多的幼體），所有的卵同時孵化。現在每 ${Math.round(l.secondsEach * 10) / 10} 秒長出一隻；有收入的據點越多，長得越快、上限越高`;
   return `<span class="stat" title="${esc(tip)}">幼體 <b>${l.have}</b>/${l.max}</span>`;
+}
+
+/** The one-line "how the economy works" under the map, with this side's own building names (and larvae, if it hatches). */
+export function economyHint(obs: Observation, touch: boolean): string {
+  const menu = buildMenu(obs);
+  const name = (c: BuildChoice | undefined) => (c ? `${buildingDef(obs, c.type).name}${touch || !c.key ? '' : `（${c.key}）`}` : '');
+  const col = menu.find((c) => buildingDef(obs, c.type).collector);
+  const def = menu.find((c) => buildingDef(obs, c.type).attack);
+  const first = col ? `佔領據點後在範圍內蓋${name(col)}才有收入${def ? `，再用${name(def)}保護它` : ''}；` : '';
+  return `${first}${obs.larvae ? '生產單位要用幼體，所有的卵同時孵化，據點越多幼體長得越快；' : ''}`;
 }
 
 /** 「開始遊戲」: your faction and the opponent's (nothing with a single faction). */

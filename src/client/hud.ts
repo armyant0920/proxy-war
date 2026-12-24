@@ -1,7 +1,7 @@
 // The HUD around the battlefield: the top bar (resources, sides, controls), the info box and the
 // command buttons. Everything shown comes from the player's observation (app.obs), never raw state.
 import { buildingDef, heroDef, skillDef, TICK_RATE, unitDef, type UnitType } from '../sim/index';
-import { buildMenu, eggProgress, larvaeStat, PRODUCE_KEYS, roomFor } from './faction-ui';
+import { buildMenu, economyHint, eggProgress, larvaeStat, PRODUCE_KEYS, roomFor } from './faction-ui';
 import type { App } from './main';
 import { commands, controlsEl, debugBanner, info, moreCue, rbSlider, replayBar, sideBanner, sidesEl, statsEl } from './dom';
 import { esc } from './html';
@@ -110,9 +110,9 @@ export class Hud {
       if (b.complete === false) h += `<div class="row">建造中 ${Math.floor((b.buildProgress ?? 0) * 100)}%<span class="bar"><i data-bar style="width:${(b.buildProgress ?? 0) * 100}%"></i></span></div>`;
       if (own && b.queue) {
         if (b.queue.length) {
-          h += `<div class="row queue">排隊生產：${b.queue.map((t) => `<span>${esc(unitDef(this.app.obs, t).name)}</span>`).join('')}
+          h += `<div class="row queue">${def.hatch ? '同時孵化中' : '排隊生產'}：${b.queue.map((t) => `<span>${esc(unitDef(this.app.obs, t).name)}</span>`).join('')}
             <span class="bar"><i data-bar style="width:${(b.produceProgress ?? 0) * 100}%"></i></span></div>`;
-        } else if (b.complete) h += `<div class="row dim">目前沒有排隊生產。右鍵點地面可以設定新兵集合的地方。</div>`;
+        } else if (b.complete) h += `<div class="row dim">${def.hatch ? '目前沒有在孵化。' : '目前沒有排隊生產。'}右鍵點地面可以設定新兵集合的地方。</div>`;
       }
       return h;
     }
@@ -144,7 +144,7 @@ export class Hud {
     const how = this.app.touch
       ? '點一下選取；選了部隊後點地面移動、點敵人攻擊、點據點佔領。單指拖曳移動畫面，雙指縮放，按住再拖曳框選。'
       : '左鍵選取單位或建築。';
-    return `${detHtml}<div class="dim">${how}佔領據點後在範圍內蓋採集點${this.app.touch ? '' : '（C）'}才有收入，再用防禦塔${this.app.touch ? '' : '（T）'}保護它；己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。${this.app.touch ? '「選單」裡有完整操作說明。' : '按 H 看完整操作說明。'}</div>
+    return `${detHtml}<div class="dim">${how}${economyHint(this.app.obs, this.app.touch)}己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。${this.app.touch ? '「選單」裡有完整操作說明。' : '按 H 看完整操作說明。'}</div>
       <div class="dim" style="margin-top:6px">你是${PLAYER_NAMES[this.app.pid]}　地圖編號 ${this.app.seed}</div>`;
   }
 
