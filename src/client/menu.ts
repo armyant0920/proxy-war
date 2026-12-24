@@ -184,7 +184,7 @@ const TIERS: [string, string][] = [['quick', '快速（反應快、比較省用�
 
 /** 和 Claude 對戰／看 AI 對打: everything an everyday player needs, nothing about endpoints or keys. */
 export function aiMatchHtml(c: AiMatchChoices): string {
-  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '看 AI 對打';
+  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '大戰場（先行版）：看 AI 對打';
   if (c.claude === null)
     return `<h2>${title}</h2><p>正在確認能不能使用 Claude…</p><p class="dim">通常幾秒內就好。</p><p><button data-action="mmBack">返回</button></p>`;
   if (!c.claude)
@@ -198,7 +198,8 @@ export function aiMatchHtml(c: AiMatchChoices): string {
   const everyOpts = [10, 20, 30, 60].map((v) => `<option value="${v}"${v === c.every ? ' selected' : ''}>${v} 秒</option>`).join('');
   const watch = c.kind === 'watch';
   return `<h2>${title}</h2>
-    <p class="dim">${watch ? '你當觀眾，右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
+    ${watch ? '<p>你是總指揮：只出計畫和喊話，Claude 替你打整場。在下面「給 AI 的打法」寫下計畫，對戰中隨時可以喊話。<span class="dim">更大的地圖、多位 AI 參謀分頭帶兵還在做。</span></p>' : ''}
+    <p class="dim">${watch ? '右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
     <table class="mm-form">
       ${watch ? `<tr><td style="color:#4da3ff">藍軍</td><td><label><input type="radio" name="aiBlue" value="claude"${c.blue === 'claude' ? ' checked' : ''}> Claude</label> <label><input type="radio" name="aiBlue" value="bot"${c.blue === 'bot' ? ' checked' : ''}> 電腦</label></td></tr>
       <tr class="ai-blue"${c.blue === 'claude' ? '' : ' hidden'}><td>藍軍強度</td><td>${tier('aiTierBlue', c.tier.blue)}</td></tr>` : ''}
