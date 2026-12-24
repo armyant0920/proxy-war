@@ -305,7 +305,9 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
             ...(def.damageTakenMult !== undefined ? { damageTakenMult: def.damageTakenMult } : {}),
             ...(def.stun ? { stun: 1 } : {}),
             ...(def.root ? { root: 1 } : {}),
+            ...(def.dot ? { dot: def.dot } : {}),
           },
+          ...(def.dot ? { by: ctx.casterId } : {}),
         });
         t.buffs.sort((a, b) => (a.skill < b.skill ? -1 : a.skill > b.skill ? 1 : 0));
         if (def.stun || def.root) {

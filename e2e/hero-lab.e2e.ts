@@ -72,9 +72,13 @@ describe('英雄測試區', () => {
     await page.keyboard.up('r');
     await cooling(page, 3);
 
-    // Level up: a talent choice appears and goes away once picked.
+    // Level up: a small button says a talent is waiting (it does not pop up over the fight, v0.58.3);
+    // opened, the choice; it goes away once picked.
     await topBar(page, '[data-hl=level]');
     await page.waitForSelector('#hlTalent:not([hidden])');
+    expect(await shown(page, '#hlTalent')).toContain('可以選天賦');
+    expect(await page.$('#hlTalent [data-hl="talent:0"]')).toBeNull();
+    await page.click('#hlTalent [data-hl=talentopen]');
     const tal = await shown(page, '#hlTalent');
     expect(tal).toContain('選一個天賦');
     expect(JARGON.exec(tal)).toBeNull();

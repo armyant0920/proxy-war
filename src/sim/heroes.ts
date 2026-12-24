@@ -251,6 +251,9 @@ function withTalentHits(state: GameState, h: HeroState, skill: string, effects: 
   return walk(effects);
 }
 
+/** Ticks between the hits of a status that hurts over time (burning). */
+const DOT_EVERY = 10;
+
 /** The hero's skills by slot: its own, then a special weapon it picked up (if any). */
 export function heroSkills(state: GameState, h: HeroState): string[] {
   const own = heroDef(state, h.id).skills;
@@ -339,6 +342,8 @@ export function updateHeroes(state: GameState): void {
     u.buffs = u.buffs.filter((b) => b.until > state.tick);
     for (const b of u.buffs) {
       if (b.p.regen) u.hp = Math.min(maxHp(state, u), u.hp + b.p.regen / TICK_RATE);
+      // Burning: every half second, half a second's worth (as the one who set it alight).
+      if (b.p.dot && state.tick % DOT_EVERY === 0) applyDamage(state, u, (b.p.dot * DOT_EVERY) / TICK_RATE, b.by !== undefined ? getUnit(state, b.by) : undefined);
       if (b.p.burnDps && b.p.burnRadius)
         for (const e of state.units)
           if (e.hp > 0 && hostile(state, e.owner, u.owner) && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + unitDef(state, e.type).radius)

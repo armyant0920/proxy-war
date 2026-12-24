@@ -132,6 +132,8 @@ export class HeroLab {
   private shake = 0;
   private touch = false;
   /** The mission panel unfolded (all its details) or folded to the one line of what to do now. */
+  /** The upgrade choice opened (it waits folded as a small button until the player opens it). */
+  private talentOpen = false;
   /** A finger down on the reload button (it reloads if let go there). */
   private reloadTap: { id: number; x: number; y: number } | null = null;
   private missionOpen = (() => { try { return localStorage.getItem(MISSION_OPEN_KEY) === '1'; } catch { return false; } })();
@@ -580,6 +582,7 @@ export class HeroLab {
       if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
       if (this.scene === 'squad' && k === 'enter') { e.preventDefault(); this.held.clear(); this.talk.focus(); return; }
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
+      if (k === 't' && this.obs.hero?.talentChoice) { this.talentOpen = !this.talentOpen; this.renderHud(); return; }
       if (MANUAL(this.mode)) {
         if (k === 'r') { this.reload(); return; }
         if (k === '1' || k === '2' || k === '3' || k === '4') this.selectWeapon(Number(k) - 1);
@@ -1348,6 +1351,18 @@ export class HeroLab {
       g.fillStyle = `rgba(255,106,58,${0.45 + 0.35 * pulse})`;
       g.beginPath(); g.arc(c.x - u.fx * 1.4 * z, c.y - u.fy * 1.4 * z, 0.35 * z, 0, Math.PI * 2); g.fill();
     }
+    // Burning bugs: little flames dancing on them.
+    for (const u of this.obs.units) {
+      if (!u.buffs?.includes('status:burning') || u.hp <= 0) continue;
+      const c = this.cam.toScreen(u.x, u.y);
+      const r = (this.obs.content.units[u.type]?.radius ?? 0.35) * z;
+      for (let i = 0; i < 3; i++) {
+        const f = (performance.now() / 120 + i * 2.1 + u.id) % 6.283;
+        const fx = c.x + Math.cos(i * 2.1 + u.id) * r * 0.6, fy = c.y - r * (0.4 + 0.35 * Math.abs(Math.sin(f)));
+        g.fillStyle = `rgba(255,${120 + i * 40},40,${0.55 + 0.3 * Math.sin(f)})`;
+        g.beginPath(); g.ellipse(fx, fy, r * 0.28, r * (0.45 + 0.2 * Math.sin(f)), 0, 0, Math.PI * 2); g.fill();
+      }
+    }
     // A teammate down: a red ring to stand in (it fills as they get up) and the time left.
     for (const u of this.obs.units) {
       if (!u.downed) continue;
@@ -1770,12 +1785,16 @@ export class HeroLab {
     });
     const tal = this.root.querySelector('#hlTalent') as HTMLElement;
     const c = H.talentChoice;
-    const tk = JSON.stringify(c);
+    // An upgrade waiting does not pop up over the fight (v0.58.3): a small button says so, and the
+    // choice opens only when the player taps it (or presses T), whenever there is a quiet moment.
+    const tk = JSON.stringify([c, this.talentOpen]);
     if (tk !== this.talentKey) {
       this.talentKey = tk;
       tal.hidden = !c;
+      tal.classList.toggle('open', !!c && this.talentOpen);
       const g = this.obs.mission?.growth;
-      if (c) tal.innerHTML = `<b>${g ? `小隊升到 ${g.level} 級！選一個強化（只在這一關有效）` : '升級了！選一個天賦'}</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}`;
+      if (c && !this.talentOpen) tal.innerHTML = `<button class="hl-tpill" data-hl="talentopen">⬆ ${g ? '可以選強化' : '可以選天賦'}${this.touch ? '' : '（T）'}</button>`;
+      else if (c) tal.innerHTML = `<b>${g ? `小隊 ${g.level} 級：選一個強化（只在這一關有效）` : '升級了！選一個天賦'}</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}<button class="hl-tlater" data-hl="talentopen">稍後再選</button>`;
     }
   }
 
@@ -1943,6 +1962,11 @@ export class HeroLab {
         return;
       case 'talent':
         this.queue.push({ type: 'chooseTalent', option: Number(v) });
+        this.talentOpen = false;
+        return;
+      case 'talentopen':
+        this.talentOpen = !this.talentOpen;
+        this.renderHud();
         return;
     }
   }
@@ -2016,7 +2040,11 @@ function talentText(obs: Observation, id: string): string {
     const what = obs.content.skills[h.on]?.name ?? h.on;
     const parts = h.effects.map((e) => {
       if (e.do === 'area' && e.repeat) return '打中的地方燒起來';
-      if (e.do === 'status') return `被打中的蟲${obs.content.statuses[e.id]?.name ?? e.id}${typeof e.duration === 'number' ? ` ${e.duration} 秒` : ''}`;
+      if (e.do === 'status') {
+        const st = obs.content.statuses[e.id];
+        const how = st?.dot ? `（每秒 ${st.dot} 傷害，一直打就一直燒）` : st?.damageTakenMult ? `（受到的傷害 +${Math.round((st.damageTakenMult - 1) * 100)}%）` : '';
+        return `被打中的蟲${st?.name ?? e.id}${typeof e.duration === 'number' ? ` ${e.duration} 秒` : ''}${how}`;
+      }
       if (e.do === 'knockback') return '擊退更遠';
       if (e.do === 'damage') return '多一些傷害';
       return '';

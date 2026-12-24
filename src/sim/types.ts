@@ -197,6 +197,8 @@ export interface Buff {
   skill: string;
   until: number;
   p: SkillParams;
+  /** Who put it on (a status that hurts over time counts as their damage). */
+  by?: EntityId;
 }
 
 /** A player's hero: progress survives the body's death. */

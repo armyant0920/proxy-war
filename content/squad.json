@@ -1326,25 +1326,16 @@
     },
     "up_burn": {
       "name": "燃燒彈頭",
-      "text": "assault rifle hits set the ground alight for a moment (burns every bug standing there)",
+      "text": "assault rifle hits set the bug alight: it burns (24 damage a second) for 2 seconds, kept going while you keep hitting it",
       "mods": [],
       "hits": [
         {
           "on": "assault_rifle",
           "effects": [
             {
-              "do": "area",
-              "shape": "circle",
-              "radius": 0.8,
-              "repeat": 3,
-              "every": 0.4,
-              "structures": 0,
-              "onHit": [
-                {
-                  "do": "damage",
-                  "amount": 3
-                }
-              ]
+              "do": "status",
+              "id": "burning",
+              "duration": 2
             }
           ]
         }
@@ -1442,6 +1433,13 @@
           ]
         }
       ]
+    }
+  },
+  "statuses": {
+    "burning": {
+      "name": "著火",
+      "text": "burns: loses hp every half second while it lasts",
+      "dot": 24
     }
   }
 }
