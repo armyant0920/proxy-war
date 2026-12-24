@@ -1046,5 +1046,95 @@
         }
       }
     ]
+  },
+  "railgun": {
+    "volume": 0.8,
+    "vary": 0.03,
+    "layers": [
+      {
+        "wave": "sawtooth",
+        "start": 0,
+        "duration": 0.09,
+        "freq": 1800,
+        "freqEnd": 3600,
+        "attack": 0.003,
+        "gain": 0.35,
+        "filter": {
+          "type": "bandpass",
+          "freq": 3000,
+          "freqEnd": 4200,
+          "q": 3
+        }
+      },
+      {
+        "wave": "noise",
+        "start": 0.02,
+        "duration": 0.35,
+        "attack": 0.004,
+        "gain": 0.8,
+        "filter": {
+          "type": "lowpass",
+          "freq": 5200,
+          "freqEnd": 300,
+          "q": 1.2
+        }
+      },
+      {
+        "wave": "sine",
+        "start": 0.02,
+        "duration": 0.4,
+        "freq": 130,
+        "freqEnd": 38,
+        "attack": 0.004,
+        "gain": 0.9
+      },
+      {
+        "wave": "square",
+        "start": 0.06,
+        "duration": 0.5,
+        "freq": 620,
+        "freqEnd": 180,
+        "attack": 0.01,
+        "gain": 0.12,
+        "filter": {
+          "type": "lowpass",
+          "freq": 1400,
+          "freqEnd": 300,
+          "q": 2
+        }
+      }
+    ]
+  },
+  "flamer": {
+    "volume": 0.32,
+    "vary": 0.1,
+    "layers": [
+      {
+        "wave": "noise",
+        "start": 0,
+        "duration": 0.14,
+        "attack": 0.01,
+        "gain": 0.8,
+        "filter": {
+          "type": "lowpass",
+          "freq": 1300,
+          "freqEnd": 700,
+          "q": 0.8
+        }
+      },
+      {
+        "wave": "noise",
+        "start": 0,
+        "duration": 0.12,
+        "attack": 0.01,
+        "gain": 0.3,
+        "filter": {
+          "type": "bandpass",
+          "freq": 3200,
+          "freqEnd": 2400,
+          "q": 1.5
+        }
+      }
+    ]
   }
 }

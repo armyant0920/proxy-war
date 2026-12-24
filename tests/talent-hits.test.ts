@@ -52,6 +52,9 @@ describe('upgrades that change play', () => {
     expect(afterShot).toBeLessThan(1e5);
     expect(b.buffs.some((x) => x.skill === 'status:burning')).toBe(true);
     b.x += 3; // it runs off: the fire goes with it
+    // (Shot, it comes for the hero now, and the hero would shoot it again: hold both.)
+    b.buffs.push({ skill: 'test:held', until: s.tick + 100, p: { root: 1 } });
+    h.order = { type: 'steer', dx: 0, dy: 0, autoFire: false };
     run(s, 40);
     expect(afterShot - b.hp).toBeCloseTo(48, 0);
     expect(b.hurtBy).toBeDefined();

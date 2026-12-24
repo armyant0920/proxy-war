@@ -107,6 +107,9 @@ export interface Unit {
   phase?: number;
   /** A squad hero down, not dead (v0.58.1): it dies at `until` unless a teammate gets it up first (`progress` ticks of help). */
   downed?: { until: number; progress: number };
+  /** A dodge roll (v0.59): nothing hurts it before this tick; it is in the roll before `rollUntil`. */
+  guardUntil?: number;
+  rollUntil?: number;
   /** Sent by a step's waves (the step's index; v0.56.2). */
   stepWave?: number;
   /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
@@ -134,6 +137,8 @@ export interface PendingEffects {
   id: EntityId;
   /** What it is, for the picture: a lob in the air, an area about to go off, a skill being wound up. */
   kind: 'lob' | 'area' | 'cast' | 'then';
+  /** A blow wound up from the caster's body (a slam, a sweep): knocking the caster back or stunning it calls it off (v0.59). */
+  windup?: boolean;
   owner: PlayerId;
   casterId: EntityId;
   skill: string;
@@ -222,6 +227,8 @@ export interface HeroState {
   reloadAt?: number[];
   /** A special weapon picked up in a squad mission (v0.58.2): an extra skill slot after the hero's own, until its shots run out. */
   special?: { skill: string; shots: number };
+  /** Tick its next dodge roll is ready (v0.59). */
+  rollAt?: number;
   /** A squad mission's upgrades on offer now (pick one), and how many level-ups are still owed one (v0.55). */
   offers?: string[];
   owed?: number;

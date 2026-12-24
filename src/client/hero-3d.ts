@@ -80,6 +80,8 @@ const PROP_MODELS: Record<string, ModelDef> = {
 interface Body {
   /** 0..1: how far over it lies (down, waiting to be got up). */
   down?: number;
+  /** When its dodge roll began (ms; v0.59), while it lasts. */
+  rollT?: number;
   id: number;
   type: string;
   def: ModelDef;
@@ -381,7 +383,8 @@ export class Hero3D {
       // Facing: the aim for the player's hero, a fresh action's aim, else where it walks.
       let want = b.face;
       const aimed = !!this.aim && this.aim.id === u.id;
-      if (this.aim && this.aim.id === u.id && !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit')) want = Math.atan2(this.aim.x - x, this.aim.y - y);
+      if (u.rolling && p && step > 0.005) want = Math.atan2(u.x - p.x, u.y - p.y);
+      else if (this.aim && this.aim.id === u.id && !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit')) want = Math.atan2(this.aim.x - x, this.aim.y - y);
       else if (!(b.action && now - b.action.at < 700) && p && step > 0.005 && !u.pushed) want = Math.atan2(u.x - p.x, u.y - p.y);
       let d = want - b.face;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -394,6 +397,11 @@ export class Hero3D {
       b.down = (b.down ?? 0) + ((u.downed ? 1 : 0) - (b.down ?? 0)) * Math.min(1, dt * 6);
       b.model.rotation.z = (b.down ?? 0) * 1.45;
       b.model.position.y = (b.down ?? 0) * 0.12;
+      // A dodge roll: one quick dive over the way it rolls (about the hips, so it does not sink into the ground).
+      b.rollT = u.rolling ? b.rollT ?? now : undefined;
+      const rk = b.rollT !== undefined ? Math.min(1, (now - b.rollT) / 220) : 0;
+      b.model.rotation.x = rk > 0 && rk < 1 ? rk * Math.PI * 2 : 0;
+      if (rk > 0 && rk < 1) b.model.position.y += Math.sin(rk * Math.PI) * 0.45;
       b.seen = now;
       this.byOwner.set(u.owner, b);
     }

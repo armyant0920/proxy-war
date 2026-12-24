@@ -22,6 +22,7 @@ import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
+import { aimAssist, heavyShot, rollButton, specialButton } from './hero-feel';
 import { rosterHtml, SquadCommand } from './squad-command';
 import { makeReplay, type LoggedCommand, type TalkEntry } from '../bots/replay';
 import { saveFile } from './save-file';
@@ -124,6 +125,8 @@ export class HeroLab {
   private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, other: 0, since: 0, lastFrame: 0, hitches: 0, calls: 0, fog: 0, cur: { sim: 0, draw: 0, gl: 0, other: 0 }, worstParts: { sim: 0, draw: 0, gl: 0, other: 0 } };
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
+  /** The special weapon now in its own place ('' none). */
+  private spKey = '';
   private mouse = { x: 0, y: 0, in: false };
   /** Skill slot being aimed (key or button held), cast when let go. */
   private armed: { slot: number; touch?: { id: number; x0: number; y0: number; x: number; y: number } } | null = null;
@@ -452,6 +455,10 @@ export class HeroLab {
         const a = this.cam.toWorld(this.mouse.x, this.mouse.y);
         tx += (a.x - hx) * 0.15;
         ty += (a.y - hy) * 0.15;
+      } else if (this.mode === 'twin' && this.aiming) {
+        // A phone: the view leans the way you aim, so more of what you shoot at is on screen.
+        tx += Math.cos(this.heading) * 2.4;
+        ty += Math.sin(this.heading) * 2.4;
       }
       const cw = this.cam.viewW / this.cam.zoom / 2, ch = this.cam.viewH / (this.cam.zoom * this.cam.tilt) / 2;
       const cx = this.cam.x + cw, cy = this.cam.y + ch;
@@ -538,6 +545,7 @@ export class HeroLab {
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
     this.h3d.events(this.obs.events, this.obs, now);
     for (const e of this.obs.events) if (e.fx === 'area' && e.shape === 'circle') this.shake = Math.max(this.shake, 9);
+    for (const e of this.obs.events) if (e.fx === 'cast' && me && e.shooterId === me.id && heavyShot(this.obs, e.skill)) this.shake = Math.max(this.shake, 7);
     // Damage and healing numbers.
     const before = new Map(this.prev.units.map((u) => [u.id, u.hp]));
     for (const u of this.obs.units) {
@@ -585,6 +593,7 @@ export class HeroLab {
       if (k === 't' && this.obs.hero?.talentChoice) { this.talentOpen = !this.talentOpen; this.renderHud(); return; }
       if (MANUAL(this.mode)) {
         if (k === 'r') { this.reload(); return; }
+        if (k === 'shift') { this.roll(); return; }
         if (k === '1' || k === '2' || k === '3' || k === '4') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
         else if (k === 'x' && this.mode === 'follow') this.quickTurn();
@@ -691,6 +700,7 @@ export class HeroLab {
     });
     hud.addEventListener('pointerdown', (e) => {
       const t = e.target as HTMLElement;
+      if (t.closest('[data-roll]')) { e.preventDefault(); this.roll(); return; }
       // Reload on a tap (let go where it went down), so a thumb that rests on it and pushes only aims.
       const rl = t.closest('[data-reload]');
       if (rl) { e.preventDefault(); this.reloadTap = { id: e.pointerId, x: e.clientX, y: e.clientY }; if (this.mode !== 'twin') return; }
@@ -1093,6 +1103,8 @@ export class HeroLab {
     const range = slot !== undefined ? this.obs.hero?.skills[slot]?.range ?? 8 : 8;
     if (v) {
       ax = v.x; ay = v.y; this.aiming = true;
+      // A phone thumb is not a mouse: the aim settles onto a bug close to where it points.
+      if (this.touch && !this.throwing()) ({ x: ax, y: ay } = aimAssist(this.obs, h, ax, ay, range));
       this.aimDist = Math.max(1.5, Math.min(1, v.len / AIM_FULL) * range);
     } else if (!this.touch && this.mouse.in) {
       const w = this.cam.toWorld(this.mouse.x, this.mouse.y);
@@ -1216,7 +1228,7 @@ export class HeroLab {
       const sp = m.taken.by === 0 ? this.obs.hero?.skills.find((x) => x.special) : undefined;
       // Picked up a special weapon: it is in hand straight away.
       if (sp) this.selectWeapon(this.weapons().indexOf(this.obs.hero!.skills.indexOf(sp)));
-      if (d) this.toast(`${who}撿到${sp ? `${sp.name}（${sp.special} 發，打完就沒了）` : d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
+      if (d) this.toast(`${who}撿到${sp ? `${sp.name}（${sp.special} 發）：已經拿在手上，直接開火就是它；打完自動換回原本的槍` : d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
     }
     if (pm && pm.phase !== m.phase && m.phase === 'extract') anyone('extract');
     if (m.hunter && pm?.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) anyone('hunter');
@@ -1722,6 +1734,32 @@ export class HeroLab {
 
   private hudShape = '';
   private talentKey = '';
+  /** The special weapon's place and the roll button: filled or emptied without touching the rest. */
+  private renderExtra(hud: HTMLElement): void {
+    const H = this.obs.hero!;
+    const slot = H.skills.findIndex((s) => s.special !== undefined);
+    const key = slot >= 0 ? H.skills[slot]!.id : '';
+    if (key !== this.spKey) {
+      this.spKey = key;
+      const w = this.weapons();
+      const el = hud.querySelector('[data-h="sp"]') as HTMLElement | null;
+      if (el) el.innerHTML = slot >= 0 && MANUAL(this.mode) ? specialButton(this.obs, slot, w.indexOf(slot), this.touch ? '' : String(w.indexOf(slot) + 1)) : '';
+    }
+    const r = hud.querySelector('[data-roll] .hl-cdn') as HTMLElement | null;
+    if (r) {
+      const t = H.rollIn > 0 ? String(Math.ceil(H.rollIn / TICK_RATE)) : '';
+      if (r.textContent !== t) r.textContent = t;
+      (r.parentElement as HTMLElement).classList.toggle('cooling', H.rollIn > 0);
+    }
+  }
+
+  /** A dodge roll the way the hero is walking (standing: the way it faces). */
+  private roll(): void {
+    const H = this.obs.hero;
+    if (!H || H.rollIn > 0 || this.heroId() < 0) return;
+    this.queue.push({ type: 'roll', dx: this.steerSent.dx, dy: this.steerSent.dy });
+  }
+
   /**
    * The HUD is built once (per hero, control style and device) and then updated in place: a
    * button that is rebuilt while a finger is on it loses that finger, and the release never comes.
@@ -1732,7 +1770,10 @@ export class HeroLab {
     if (!H) return;
     const u = this.hero();
     const C = this.obs.content;
-    const shape = JSON.stringify([H.id, H.skills.map((s) => s.id), this.mode, this.touch]);
+    // A special weapon is not part of the shape: it comes and goes in its own place (v0.59), so
+    // picking one up mid-fight never rebuilds (and moves) the weapon buttons under a thumb.
+    const own = H.skills.filter((s) => s.special === undefined);
+    const shape = JSON.stringify([H.id, own.map((s) => s.id), this.mode, this.touch]);
     if (shape !== this.hudShape) {
       this.hudShape = shape;
       const follow = MANUAL(this.mode);
@@ -1746,12 +1787,14 @@ export class HeroLab {
           <div class="hl-bar"><i data-h="hp"></i><b data-h="hpt"></b></div>
           <div class="hl-xp"><i data-h="xp"></i></div>
         </div>
-        <div class="hl-skills">${H.skills.map((s, i) => `
+        <div class="hl-skills">${own.map((s, i) => `
           <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}" data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
             <span class="hl-k">${keys[i] ?? ''}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
             <span class="hl-cd"></span><span class="hl-cdn"></span>${s.mag || s.special !== undefined ? '<span class="hl-ammo"></span>' : ''}
-          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}</div>`;
+          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}<div class="hl-extra"><span data-h="sp"></span>${MANUAL(this.mode) ? rollButton(this.touch) : ''}</div></div>`;
+      this.spKey = '';
     }
+    this.renderExtra(hud);
     const q = (k: string) => hud.querySelector(`[data-h="${k}"]`) as HTMLElement;
     const set = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
     const width = (el: HTMLElement, k: number) => { const w = `${(Math.max(0, Math.min(1, k)) * 100).toFixed(1)}%`; if (el.style.width !== w) el.style.width = w; };
@@ -1815,7 +1858,7 @@ export class HeroLab {
     if (!this.helpOpen) return;
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
-        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>右鍵</b>放開丟手榴彈')
+        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準；「翻滾」閃開攻擊' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>Shift</b> 翻滾、<b>右鍵</b>放開丟手榴彈')
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
       const cleared = loadCleared();
       const lv = this.level();
@@ -1851,11 +1894,11 @@ export class HeroLab {
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
       : '<li><b>右鍵</b>點地面走過去，點敵人攻擊；<b>S</b> 停下</li><li><b>Q W E R</b>：按住看範圍，放開往滑鼠方向施放</li>';
     const follow = this.touch
-      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li>'
-      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填</li>';
+      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li><li>「翻滾」按鈕：往搖桿推的方向翻滾一段，翻滾中不會受傷、不會被擊退或暈眩；用來閃開地上的預警範圍和衝過來的大傢伙，用完要等兩秒多</li><li>撿到的特殊武器（火焰噴射器、磁軌砲）放在武器按鈕上方的發亮按鈕，撿到就已經拿在手上，直接開火就是它；打完自動換回原本的槍</li>'
+      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填</li><li><b>Shift</b> 翻滾：往走的方向翻滾一段，翻滾中不會受傷；撿到的特殊武器是最後一個數字鍵，撿到就已經拿在手上</li>';
     const twin = this.touch
-      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li>'
-      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填（打完會自己裝填），<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li>';
+      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li><li>瞄準會自動稍微對準搖桿方向附近的蟲</li><li>「翻滾」按鈕：往搖桿推的方向翻滾一段，翻滾中不會受傷、不會被擊退或暈眩；用來閃開地上的預警範圍和衝過來的大傢伙，用完要等兩秒多</li><li>撿到的特殊武器（火焰噴射器、磁軌砲）放在武器按鈕上方的發亮按鈕，撿到就已經拿在手上，直接開火就是它；打完自動換回原本的槍</li>'
+      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填（打完會自己裝填），<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li><li><b>Shift</b> 翻滾：往走的方向翻滾一段，翻滾中不會受傷；撿到的特殊武器是最後一個數字鍵，撿到就已經拿在手上</li>';
     if (this.mode === 'twin') {
       el.innerHTML = `<h3>雙搖桿（測試中）</h3>
       <p>畫面不轉、北方永遠朝上。英雄只看得到瞄準方向的扇形和身邊一小圈，岩石會擋住視線；沒在瞄準時看向走路的方向。</p>

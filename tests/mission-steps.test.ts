@@ -150,9 +150,10 @@ describe('squad growth (v0.55)', () => {
     // Two bugs fall far from every hero: the squad still gets their XP.
     for (let i = 0; i < 2; i++) { const b = createUnit(s, CREATURE_SEAT, 'swarmer', 24.5, 5.5); b.hp = 0; }
     run(s, 1);
-    expect(m.growth!.xp).toBe(16);
+    const xp = SQUAD_CONTENT.units.swarmer!.creature!.xp!;
+    expect(m.growth!.xp).toBe(2 * xp);
     for (const q of obj(s, 'sample')) { put(hero(s, 0), q); run(s, 1); }
-    expect(m.growth!.level).toBe(2); // 16 + 10 for the step
+    expect(m.growth!.level).toBe(2); // two bugs + 10 for the step
     for (const pid of [0, 1, 2, 3]) {
       const h = s.players[pid]!.hero!;
       expect(h.level).toBe(2);
@@ -172,7 +173,7 @@ describe('squad growth (v0.55)', () => {
 
   it('two levels at once: the second offer comes after the first is taken; scripted teammates pick by themselves', () => {
     const s = createMission(GROWN, SQUAD_CONTENT, 1, [0]);
-    for (let i = 0; i < 7; i++) { const b = createUnit(s, CREATURE_SEAT, 'swarmer', 24.5, 5.5); b.hp = 0; }
+    for (let i = 0; i < Math.ceil(56 / SQUAD_CONTENT.units.swarmer!.creature!.xp!); i++) { const b = createUnit(s, CREATURE_SEAT, 'swarmer', 24.5, 5.5); b.hp = 0; }
     run(s, 1);
     expect(s.mission!.growth!.level).toBe(3);
     expect(s.players[1]!.hero!.owed).toBe(2);

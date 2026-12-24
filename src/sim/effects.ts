@@ -191,6 +191,16 @@ function pushPending(state: GameState, kind: PendingEffects['kind'], ctx: Effect
   });
 }
 
+/**
+ * Knocked back or stunned while winding up a blow from its body: the blow is called off (its
+ * warning goes with it). Shots and lobs already on their way still land (v0.59).
+ */
+export function interrupt(state: GameState, u: Unit): void {
+  if (!state.pending.some((p) => p.casterId === u.id && (p.windup || p.kind === 'cast'))) return;
+  state.pending = state.pending.filter((p) => !(p.casterId === u.id && (p.windup || p.kind === 'cast')));
+  u.busyUntil = Math.min(u.busyUntil, state.tick);
+}
+
 function caster(state: GameState, ctx: EffectCtx): Unit | undefined {
   const u = state.units.find((v) => v.id === ctx.casterId);
   return u && u.hp > 0 ? u : undefined;
@@ -236,6 +246,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           // The warning shows where it will go off: an area from the caster is fixed where it
           // was cast (docs/skills.md: delay shows the warning first), not where the caster walks to.
           pushPending(state, 'area', { ...ctx, x: origin.x, y: origin.y }, state.tick + delay, [{ ...e, delay: 0, at: 'here' }], {
+            ...(e.at === 'caster' ? { windup: true } : {}),
             shape: { shape: e.shape, radius: n(e.radius), angle: e.shape === 'cone' ? n(e.angle, 60) : undefined, width: e.shape === 'line' ? n(e.width, 1) : undefined },
           });
         } else {
@@ -270,7 +281,8 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
       }
       case 'knockback': {
         const t = ctx.target;
-        if (!t || !isUnit(t) || t.hp <= 0) break;
+        if (!t || !isUnit(t) || t.hp <= 0 || (t.guardUntil ?? 0) > state.tick) break;
+        interrupt(state, t);
         // Away from where it came from; from straight on top, along the aim.
         let kx = t.x - ctx.x;
         let ky = t.y - ctx.y;
@@ -294,6 +306,8 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         const t = ctx.target ?? caster(state, ctx);
         const def = state.content.statuses[e.id];
         if (!t || !isUnit(t) || t.hp <= 0 || !def) break;
+        // Mid-roll: it is not stunned, held or set alight (help from friends still lands).
+        if ((t.guardUntil ?? 0) > state.tick && (def.stun || def.root || def.dot)) break;
         const key = `status:${e.id}`;
         t.buffs = t.buffs.filter((b) => b.skill !== key);
         t.buffs.push({
@@ -314,6 +328,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           t.path = null;
           t.pathGoal = null;
         }
+        if (def.stun) interrupt(state, t);
         break;
       }
       case 'dash': {

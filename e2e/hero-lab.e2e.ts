@@ -552,4 +552,25 @@ describe('英雄測試區', () => {
     expect(await ammo()).toContain('裝填');
     await phone.context().close();
   });
+  it('phone (v0.59): a special weapon has its own place above, the weapon buttons do not move; the roll button rolls', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await phone.tap('[data-action=mmMore]');
+    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    const rects = () => phone.evaluate(() => [...document.querySelectorAll('#hlHud .hl-skills > .hl-skill, #hlHud .hl-reload')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }));
+    const before = await rects();
+    // The place a picked-up weapon goes (filled the same way the game fills it).
+    await phone.evaluate(() => { document.querySelector('#hlHud [data-h="sp"]')!.innerHTML = '<button class="hl-skill weapon hl-special" data-slot="9" data-weapon="9"><span class="hl-n">磁軌砲</span></button>'; });
+    expect(await rects()).toEqual(before);
+    const sp = await phone.evaluate(() => { const r = document.querySelector('#hlHud .hl-special')!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
+    const w0 = await phone.evaluate(() => document.querySelector('#hlHud [data-weapon="0"]')!.getBoundingClientRect().top);
+    expect(sp.bottom).toBeLessThanOrEqual(w0);
+    expect(sp.top).toBeGreaterThan(0);
+    expect(sp.right).toBeLessThanOrEqual(844);
+    await phone.tap('#hlHud [data-roll]');
+    await phone.waitForFunction(() => /\d/.test(document.querySelector('#hlHud [data-roll] .hl-cdn')?.textContent ?? ''));
+    await phone.screenshot({ path: '/tmp/phone-extra.png' });
+    await phone.context().close();
+  });
 });
