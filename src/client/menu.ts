@@ -41,7 +41,10 @@ export function mainMenuHtml(version: string): string {
       ${LOGO_HTML}
       <nav class="mm-nav">
         <div class="mm-ask">你想當哪個角色？</div>
-        <button data-action="mmSquad" class="mm-role"><b>隊員</b>小隊闖關 <span class="mm-test">測試中</span><small>只操作你自己，帶 3 名 AI 隊友闖進蟲巢</small></button>
+        <div class="mm-pair">
+          <button data-action="mmSquad" class="mm-role"><b>隊員</b>小隊闖關 <span class="mm-test">測試中</span><small>只操作你自己，帶 3 名 AI 隊友闖關</small></button>
+          <button data-action="mmArcade" class="mm-pill" title="單局：撐過一波波蟲海再殺去撤離，輸贏都算分數">蟲海<small>爽玩一局</small></button>
+        </div>
         <button data-action="mmHeroVs" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作你的英雄，基地和部隊交給電腦指揮官</small></button>
         <button data-action="mmPlay" class="mm-role mm-primary"><b>指揮官</b>指揮作戰<small>自己蓋基地、帶部隊，對手是電腦</small></button>
         <button data-action="mmWatchAi" class="mm-role"><b>總指揮</b>大戰場 <span class="mm-test">先行版</span><small>你只出計畫和喊話，Claude 替你打整場</small></button>

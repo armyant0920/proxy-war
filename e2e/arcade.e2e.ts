@@ -9,8 +9,7 @@ afterAll(closeBrowser);
 
 async function toArcade(page: Page, tap: boolean): Promise<void> {
   const go = (sel: string) => (tap ? page.tap(sel) : page.click(sel));
-  await go('[data-action=mmMore]');
-  await go('#mmPanel [data-action=mmSquad]');
+  await go('[data-action=mmSquad]');
   await page.waitForSelector('#herolab.squad:not([hidden])');
   await go('#hlHelp [data-hl="pick:arcade"]');
 }
