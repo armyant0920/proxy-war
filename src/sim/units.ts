@@ -255,6 +255,12 @@ export function updateUnits(state: GameState): void {
     }
     // A buried lurker waits (creatures.ts decides when it comes out).
     if (u.burrowed) continue;
+    // A squad hero down: lies where it fell, whatever it was told (steering included), and does not fight.
+    if (u.downed) {
+      u.targetId = null;
+      if (u.cooldown > 0) u.cooldown--;
+      continue;
+    }
     // Stunned, or winding up a skill: stands still, cooldowns still run.
     if (stunned(u) || state.tick < u.busyUntil) {
       if (u.cooldown > 0) u.cooldown--;
@@ -535,8 +541,9 @@ export function separateUnits(state: GameState): void {
       }
       const push = Math.min((r - d) / 2, 0.06);
       // Units that are busy attacking hold their ground; the other yields.
-      const aHold = a.targetId !== null && a.path === null ? 0.25 : 1;
-      const bHold = b.targetId !== null && b.path === null ? 0.25 : 1;
+      // A hero down is not shoved about (the other one steps round it).
+      const aHold = a.downed ? 0 : a.targetId !== null && a.path === null ? 0.25 : 1;
+      const bHold = b.downed ? 0 : b.targetId !== null && b.path === null ? 0.25 : 1;
       const ax = a.x - nx * push * aHold;
       const ay = a.y - ny * push * aHold;
       const bx = b.x + nx * push * bHold;
