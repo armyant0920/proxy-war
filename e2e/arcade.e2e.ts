@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeBrowser, JARGON, openGame } from './helpers';
 import type { Page } from 'playwright';
+import { arcadeEndHtml, type ArcadeResult } from '../src/client/arcade';
 
 afterAll(closeBrowser);
 
@@ -66,6 +67,18 @@ describe('蟲海（單局）', () => {
     const m = (await box('#hlMission'))!;
     expect(k.left >= m.right || k.top >= m.bottom || k.bottom <= m.top).toBe(true);
     await phone.screenshot({ path: '/tmp/arcade-phone.png' });
+    // The end card (filled the way the game fills it): everything on it fits a phone held sideways, "again" first.
+    const r: ArcadeResult = { score: 18250, mine: 612, squad: 2532, streak: 37, seconds: 344, won: true, at: 5 };
+    const best = [r, ...[9100, 7400, 5200, 300].map((score, i) => ({ ...r, score, won: false, at: i }))];
+    await phone.evaluate((html) => { const el = document.querySelector('#hlEnd') as HTMLElement; el.innerHTML = html; el.hidden = false; }, arcadeEndHtml(r, 1, best));
+    const card = (await box('#hlEnd'))!;
+    expect(card.top).toBeGreaterThanOrEqual(0);
+    expect(card.bottom).toBeLessThanOrEqual(390);
+    const again = (await box('#hlEnd [data-hl=restart]'))!;
+    expect(again.bottom).toBeLessThanOrEqual(390);
+    await phone.screenshot({ path: '/tmp/arcade-phone-end.png' });
+    await phone.tap('#hlEnd [data-hl=restart]');
+    await phone.waitForFunction(() => (document.querySelector('#hlEnd') as HTMLElement).hidden && document.querySelector('#hlKills b')?.textContent === '0');
     await phone.context().close();
   }, 120_000);
 });

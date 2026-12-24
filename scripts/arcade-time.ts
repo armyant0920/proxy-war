@@ -1,5 +1,7 @@
 // How a one-round level (v0.60, `arcade`) goes with a stand-in for the person leading
-// (developer tool):  npx tsx scripts/arcade-time.ts [level id=arcade] [seeds=10] [--nolead]
+// (developer tool):  npx tsx scripts/arcade-time.ts [level id=arcade] [seeds=10] [--nolead] [--everyone]
+// (--nolead: four scripted teammates, nobody leading; --everyone: the level's `leaderFirst` off,
+// to see what that rule does to the leader's share of the kills)
 // Seat 0 is "the person": it only turns to the nearest bug it sees and fires its rifle, walks
 // to the way out when it is time, rolls when something is on top of it. Seats 1-3 follow, as
 // they do in the game. Prints, per seed: how it ended, the leader's share of the kills, how
@@ -20,7 +22,7 @@ if (!level) throw new Error(`no level ${id}`);
 let wins = 0, shareSum = 0, worstMs = 0;
 for (let seed = 1; seed <= seeds; seed++) {
   const s = createMission(level, SQUAD_CONTENT, seed, noLead ? [] : [0]);
-  if (process.env.NOKIT) for (const p of [1, 2, 3]) s.players[p]!.hero!.talents = [];
+  if (process.argv.includes('--everyone')) s.mission!.leaderFirst = undefined; // teammates shoot everything, as in an ordinary level
   const out: number[] = [];
   let ms = 0, peak = 0, steps = 0, dry = 0, worstDry = 0, downs = 0;
   let prevUp = 4;

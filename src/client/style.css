@@ -565,11 +565,20 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-best { text-align: left; margin: 4px auto 8px; padding-left: 26px; max-width: 300px; font-size: 13px; }
 #herolab .hl-best li.now { color: #ffd65a; }
 #herolab button.hl-again { font-size: 17px; font-weight: 800; padding: 8px 20px; background: #6f8a3a; color: #fff; border-color: #a6c46a; }
-#herolab .hl-levels button.hl-arc { background: #7a4a1e; color: #fff; border-color: #d99a4a; font-weight: 700; }
+#herolab .hl-arcade { margin: 6px 0; }
+#herolab .hl-arcade button { font-size: 13px; padding: 4px 10px; background: #7a4a1e; color: #fff; border-color: #d99a4a; font-weight: 700; }
 #herolab .hl-end h3 { margin: 8px 0; font-size: 22px; }
 @media (max-width: 900px), (max-height: 500px) {
   #herolab .hl-mission { top: 6px; left: 6px; font-size: 12px; padding: 6px 9px; max-width: 52%; }
   #herolab .hl-kills { top: 46px; left: 10px; font-size: 13px; }
+  /* The one-round end card on a phone held sideways: tighter, the three best only. */
+  #herolab .hl-end { top: 50%; max-height: 96%; overflow-y: auto; padding: 6px 16px 8px; }
+  #herolab .hl-end h3 { margin: 2px 0; font-size: 18px; }
+  #herolab .hl-end p { margin: 3px 0; font-size: 13px; }
+  #herolab .hl-score b { font-size: 24px; }
+  #herolab .hl-best { margin: 2px auto 4px; font-size: 12px; }
+  #herolab .hl-best li:nth-child(n+4) { display: none; }
+  #herolab button.hl-again { font-size: 15px; padding: 6px 16px; }
   #herolab .hl-act { bottom: auto; top: 46%; left: 50%; padding: 12px 20px; font-size: 16px; }
   #herolab .hl-talk { left: auto; right: 6px; top: 6px; bottom: auto; width: min(300px, 44%); }
   #herolab .hl-talk-row { flex-direction: row-reverse; }

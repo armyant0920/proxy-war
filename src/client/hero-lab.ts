@@ -1193,7 +1193,7 @@ export class HeroLab {
     const m = this.obs.mission, pm = this.prev?.mission;
     if (!m) return;
     if (pm && pm.step.at !== m.step.at && m.phase !== 'won' && m.phase !== 'lost') {
-      const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : '這一步完成了！';
+      const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : pm.phase === 'survive' ? '撐過一波！' : '這一步完成了！';
       this.toast(was + (m.step.text || STEP_TOAST[m.phase]?.(m) || ''));
     }
     const say = (u: ObsUnit, key: string, every = 8000) => {
@@ -1903,7 +1903,7 @@ export class HeroLab {
       const hasSwitches = lv.level.layout.some((r) => r.includes('S'));
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
       <div class="hl-levels">${SQUAD_LEVELS.map((l) => `<button data-hl="pick:${l.id}" class="${l.id === lv.id ? 'on' : ''}">${cleared.includes(l.id) ? '✓ ' : ''}${l.level.name}</button>`).join('')}</div>
-      <div class="hl-levels">${ARCADE_LEVELS.map((l) => `<button data-hl="pick:${l.id}" class="hl-arc">${l.level.name.replace(/（.*）/, '')}：爽玩一局</button>`).join('')}</div>
+      <div class="hl-arcade">${ARCADE_LEVELS.map((l) => `<button data-hl="pick:${l.id}">${l.level.name.replace(/（.*）/, '')}：爽玩一局</button>`).join('')}</div>
       ${lv.level.brief ? `<p class="hl-brief">${lv.level.brief}</p>` : ''}
       <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
       <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（打開時也可以按方向鍵）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
