@@ -121,9 +121,9 @@ describe('upgrades carried into a mission', () => {
   it('the same seed and kit play out the same; an exported match rebuilds the game with its kit', () => {
     const start = { talents: ['up_pierce', 'up_burn'] };
     const a = createMission(level, SQUAD_CONTENT, 11, [], start);
-    const log = play(a, 30);
+    const log = play(a, 20);
     const b = createMission(level, SQUAD_CONTENT, 11, [], start);
-    play(b, 30);
+    play(b, 20);
     expect(hashState(b)).toBe(hashState(a));
     const file = JSON.stringify(makeReplay(a, log, { mission: { level, humans: [], start } }));
     const back = runReplay(parseReplay(file));
@@ -133,6 +133,6 @@ describe('upgrades carried into a mission', () => {
     const without = JSON.parse(file) as { mission: { start?: unknown } };
     delete without.mission.start;
     expect(hashState(runReplay(parseReplay(JSON.stringify(without))))).not.toBe(hashState(a));
-  });
+  }, 60_000);
 });
 

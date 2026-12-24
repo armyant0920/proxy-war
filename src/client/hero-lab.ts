@@ -1189,7 +1189,9 @@ export class HeroLab {
   private squadNews(now: number): void {
     const m = this.obs.mission, pm = this.prev?.mission;
     if (!m) return;
-    this.camp.watch(this.obs);
+    // A bug this chapter brings in, seen for the first time: what it does, in a line.
+    const foe = this.camp.watch(this.obs);
+    if (foe) radio(this.root, foe, true);
     if (pm && pm.step.at !== m.step.at && m.phase !== 'won' && m.phase !== 'lost') {
       const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : '這一步完成了！';
       // What to do next: command's words stay long enough to read; without any, a short note.
@@ -1271,7 +1273,7 @@ export class HeroLab {
   private showEnd(won: boolean): void {
     this.endShown = true;
     const el = this.root.querySelector('#hlEnd') as HTMLElement;
-    const why = won ? '全員撤離，炸彈炸掉了目標。' : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
+    const why = won ? (this.obs.mission?.bombIn != null ? '全員撤離，炸彈炸掉了目標。' : '全員撤離，任務完成。') : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
     if (won) markCleared(this.levelId);
     radio(this.root, '');
     this.camp.finish(won, this.obs);
@@ -1347,7 +1349,7 @@ export class HeroLab {
     const head = `<button class="hl-mtog" data-hl="mission" aria-expanded="${open}">任務 ${open ? '▾' : '▸'}</button> `;
     const short = line.split('<br>')[0]!;
     const html = open
-      ? `${head}${line}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
+      ? `${head}${line}${m.step.text && m.phase !== 'won' && m.phase !== 'lost' ? `<br><span class="dim">${esc(m.step.text)}</span>` : ''}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
       : `${head}${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
     panel.classList.toggle('folded', !open);
     if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
@@ -1984,7 +1986,7 @@ export class HeroLab {
         this.renderMission();
         return;
       case 'close': this.close(); return;
-      case 'restart': this.newField(); this.renderTop(); return;
+      case 'restart': this.newField(); this.renderTop(); if (this.scene === 'squad') radio(this.root, this.obs.mission?.step.text ?? ''); return;
       case 'tab': case 'keep': case 'drop': case 'pick': this.campClick(k, v); return;
       case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;

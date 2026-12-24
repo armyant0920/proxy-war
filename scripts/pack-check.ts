@@ -1,12 +1,13 @@
 // Checks what came back from an outsourced work package (docs/briefs/) before it goes into the game:
 //   npm run pack:check -- <kind> <file>
-// kind: level | lines | grounds | music | sounds. The file may be the AI's whole reply: the first
+// kind: level | lines | grounds | music | sounds | story. The file may be the AI's whole reply: the first
 // JSON code block (or the first {...}) in it is taken. Problems are listed in plain words. A
-// delivery must be signed: { "by": which AI, "date", "<grounds|songs|sounds|lines|level>": ... }
+// delivery must be signed: { "by": which AI, "date", "<grounds|songs|sounds|lines|level|chapters>": ... }
 // (--own skips that, for the game's own files).
 import { readFileSync } from 'node:fs';
 import { createMission, step, type Level } from '../src/sim/index';
-import { SQUAD_CONTENT, SQUAD_SOURCE } from '../src/content/squad';
+import { SQUAD_CAMPAIGN, SQUAD_CONTENT, SQUAD_SOURCE } from '../src/content/squad';
+import { checkStory } from '../src/content/campaign';
 import { overlaySource } from '../src/content/lab';
 import { validateContent, compileContent } from '../src/content/compile';
 import { checkSong, songSteps, tokens, type Song } from '../src/audio/music';
@@ -76,7 +77,7 @@ export function checkLevel(x: unknown): string[] {
 }
 
 /** Where each kind's content sits in a signed delivery: { by, date, <key>: ... }. */
-export const PACK_KEY: Record<string, string> = { level: 'level', lines: 'lines', grounds: 'grounds', music: 'songs', sounds: 'sounds' };
+export const PACK_KEY: Record<string, string> = { level: 'level', lines: 'lines', grounds: 'grounds', music: 'songs', sounds: 'sounds', story: 'chapters' };
 
 /** A delivery's signature and content. Unsigned content (our own files) comes back as is, with no `by`. */
 export function unwrap(kind: string, x: unknown): { by?: string; date?: string; body: unknown } {
@@ -102,6 +103,7 @@ export function checkPack(kind: string, x: unknown): string[] {
   switch (kind) {
     case 'level': return checkLevel(x);
     case 'lines': return checkLines(x, SQUAD_NAMES.map((n) => n.name));
+    case 'story': return checkStory(x, SQUAD_CAMPAIGN);
     case 'grounds': {
       if (!x || typeof x !== 'object') return ['不是地表包（要是一個物件：id → 地表配方）'];
       const src = overlaySource(SQUAD_SOURCE, { grounds: x as Record<string, unknown> });
@@ -137,7 +139,7 @@ export function checkPack(kind: string, x: unknown): string[] {
       return out;
     }
   }
-  return [`不認得的種類「${kind}」（level、lines、grounds、music、sounds）`];
+  return [`不認得的種類「${kind}」（level、lines、grounds、music、sounds、story）`];
 }
 
 if (process.argv[1]?.endsWith('pack-check.ts')) {
@@ -145,7 +147,7 @@ if (process.argv[1]?.endsWith('pack-check.ts')) {
   const own = args.includes('--own');
   const [kind, file] = args.filter((a) => a !== '--own');
   if (!kind || !file) {
-    console.error('usage: npm run pack:check -- <level|lines|grounds|music|sounds> <file> [--own]   (--own: our own files, no signature needed)');
+    console.error('usage: npm run pack:check -- <level|lines|grounds|music|sounds|story> <file> [--own]   (--own: our own files, no signature needed)');
     process.exit(1);
   }
   let x: unknown;

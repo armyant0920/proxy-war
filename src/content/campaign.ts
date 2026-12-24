@@ -152,3 +152,25 @@ export function campaignErrors(c: unknown, levels: Record<string, { creatures: s
   });
   return out;
 }
+
+/**
+ * A delivery of the story work package (docs/briefs/story.md): the chapters' titles, briefings
+ * and closing lines, checked against the campaign they are for. Problems in plain words.
+ */
+export function checkStory(x: unknown, c: Campaign): string[] {
+  if (!Array.isArray(x)) return ['不是戰役文字（chapters 要是一個清單，每關一筆）'];
+  const out: string[] = [];
+  if (x.length !== c.chapters.length) out.push(`要剛好 ${c.chapters.length} 關（現在 ${x.length} 關）`);
+  c.chapters.forEach((ch, i) => {
+    const r: unknown = x[i];
+    const n = `第 ${i + 1} 關`;
+    if (!isObj(r)) return void (i < x.length && out.push(`${n}：要是一個物件`));
+    if (r.level !== ch.level) out.push(`${n}：level 要是「${ch.level}」（順序不能改），現在是「${String(r.level)}」`);
+    const len = (v: unknown) => (typeof v === 'string' ? [...v.trim()].length : 0);
+    if (len(r.title) < 2 || len(r.title) > 5) out.push(`${n}：title 要 2～5 個字`);
+    if (!Array.isArray(r.before) || r.before.length < 2 || r.before.length > 3) out.push(`${n}：before 要 2～3 句`);
+    else r.before.forEach((b: unknown, k: number) => { if (len(b) < 1 || len(b) > 45) out.push(`${n}：before 第 ${k + 1} 句要 1～45 個字（現在 ${len(b)}）`); });
+    if (len(r.after) < 1 || len(r.after) > 40) out.push(`${n}：after 要一句、1～40 個字（現在 ${len(r.after)}）`);
+  });
+  return out;
+}

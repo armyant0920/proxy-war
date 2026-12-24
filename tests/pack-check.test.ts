@@ -42,4 +42,15 @@ describe('checking what comes back from outsourced work (v0.47.3)', () => {
     short.tracks[0]!.notes = short.tracks[0]!.notes.split(' ').slice(2).join(' ');
     expect(checkPack('music', { win: short }).join('|')).toMatch(/對不齊/);
   });
+  it("the campaign's story (v0.60): nine chapters in the game's order, short enough for the briefing; signed like the rest", async () => {
+    const { SQUAD_CAMPAIGN } = await import('../src/content/squad');
+    const own = SQUAD_CAMPAIGN.chapters.map((c) => ({ level: c.level, title: c.title, before: c.before, after: c.after }));
+    expect(checkPack('story', own)).toEqual([]);
+    expect(checkDelivery('story', { by: 'Some AI 1.0', date: '2026-12-25', story: '…', chapters: own })).toEqual([]);
+    expect(checkDelivery('story', { chapters: own }).join('|')).toContain('署名');
+    const swapped = [own[1], own[0], ...own.slice(2)];
+    expect(checkPack('story', swapped).join('|')).toContain('順序不能改');
+    expect(checkPack('story', own.slice(1)).join('|')).toContain('要剛好 9 關');
+    expect(checkPack('story', [{ ...own[0], before: ['只有一句。'], after: '長'.repeat(41), title: '一' }, ...own.slice(1)]).join('|')).toMatch(/title 要 2～5 個字.*before 要 2～3 句.*after 要一句/);
+  });
 });

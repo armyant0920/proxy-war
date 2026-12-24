@@ -43,7 +43,7 @@ export class CampaignUi {
   /** `describe`: what an upgrade does, in the player's words (the squad screen's own wording of it). */
   constructor(private describe: (talent: string) => string = () => '') {}
 
-  private run: { chapter: Chapter; kit: string[]; downs: number; from: number | null; down: Set<number>; result?: RunResult; offer: string[]; kept?: boolean; pending?: string } | null = null;
+  private run: { chapter: Chapter; kit: string[]; downs: number; from: number | null; down: Set<number>; met: Set<string>; result?: RunResult; offer: string[]; kept?: boolean; pending?: string } | null = null;
 
   private chapter(levelId: string): Chapter | undefined {
     return SQUAD_CAMPAIGN.chapters.find((c) => c.level === levelId);
@@ -66,7 +66,7 @@ export class CampaignUi {
   /** A new field on `levelId`: what the mission starts with (the kit, in a campaign run). */
   begin(levelId: string): MissionStart | undefined {
     const ch = this.tab === 'campaign' && this.canPick(levelId) ? this.chapter(levelId) : undefined;
-    this.run = ch ? { chapter: ch, kit: [...this.save.kit], downs: 0, from: null, down: new Set(), offer: [] } : null;
+    this.run = ch ? { chapter: ch, kit: [...this.save.kit], downs: 0, from: null, down: new Set(), met: new Set(), offer: [] } : null;
     return this.start;
   }
 
@@ -75,16 +75,29 @@ export class CampaignUi {
     return this.run?.kit.length ? { talents: [...this.run.kit] } : undefined;
   }
 
-  /** Each step of the game: count the heroes going down, and when the mission's clock started. */
-  watch(obs: Observation): void {
+  /**
+   * Each step of the game: count the heroes going down, and when the mission's clock started.
+   * Returns command's word about a bug of this chapter's that has just been seen for the first
+   * time (its tip), if any.
+   */
+  watch(obs: Observation): string | null {
     const r = this.run, m = obs.mission;
-    if (!r || !m || r.result) return;
+    if (!r || !m || r.result) return null;
     if (r.from === null && m.begun) r.from = obs.tick;
+    let said: string | null = null;
     for (const u of obs.units) {
-      if (!obs.allies.includes(u.owner) || !obs.content.units[u.type]?.hero) continue;
+      if (!obs.allies.includes(u.owner)) {
+        if (said || r.met.has(u.type) || !r.chapter.intro?.includes(u.type)) continue;
+        r.met.add(u.type);
+        const d = obs.content.units[u.type];
+        if (d?.creature?.tip) said = `那是${d.name}：${d.creature.tip}`;
+        continue;
+      }
+      if (!obs.content.units[u.type]?.hero) continue;
       if (u.downed && !r.down.has(u.id)) { r.down.add(u.id); r.downs++; }
       else if (!u.downed) r.down.delete(u.id);
     }
+    return said;
   }
 
   /** The mission ended: the run's result is kept (a win, if it is the best so far). */
@@ -199,18 +212,36 @@ export class CampaignUi {
   }
 }
 
-/** Command's words over the field for a while (a step's `text`): long enough to read, gone on a tap. */
-export function radio(root: HTMLElement, text: string): void {
-  let el = root.querySelector('.hl-radio') as (HTMLElement & { _t?: number }) | null;
+/**
+ * Command's words over the field for a while (a step's `text`): long enough to read, gone on a
+ * tap. `after`: a remark that can wait (a bug met for the first time) is shown once the words on
+ * screen are gone, instead of taking their place. Empty text clears everything.
+ */
+export function radio(root: HTMLElement, text: string, after = false): void {
+  let el = root.querySelector('.hl-radio') as RadioEl | null;
   if (!el) {
-    el = document.createElement('div');
+    const box: RadioEl = Object.assign(document.createElement('div'), { _q: [] as string[] });
+    el = box;
     el.className = 'hl-radio';
-    el.addEventListener('pointerdown', () => { el!.hidden = true; });
+    el.hidden = true;
+    el.addEventListener('pointerdown', () => radioNext(box));
     (root.querySelector('#hlHelp')?.parentElement ?? root).appendChild(el);
   }
+  if (after && text && !el.hidden) { el._q.push(text); return; }
+  if (!after) el._q = [];
+  radioShow(el, text);
+}
+
+type RadioEl = HTMLElement & { _t?: number; _q: string[] };
+
+function radioShow(el: RadioEl, text: string): void {
   window.clearTimeout(el._t);
   el.hidden = !text;
   if (!text) return;
   el.innerHTML = `<b>指揮部</b>${esc(text)}`;
-  el._t = window.setTimeout(() => { el!.hidden = true; }, Math.min(16000, 4000 + text.length * 110));
+  el._t = window.setTimeout(() => radioNext(el), Math.min(16000, 4000 + text.length * 110));
+}
+
+function radioNext(el: RadioEl): void {
+  radioShow(el, el._q.shift() ?? '');
 }

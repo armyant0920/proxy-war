@@ -11,9 +11,13 @@ import { squadCommands } from '../src/bots/squad';
 const store = new Map<string, string>();
 beforeEach(() => {
   store.clear();
+  said.length = 0;
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
 });
 afterEach(() => { delete (globalThis as { localStorage?: unknown }).localStorage; });
+
+/** What command said about the bugs met for the first time, in the runs played so far. */
+const said: string[] = [];
 
 /** The scripted squad plays the level; the campaign watches every step like the screen does. */
 function playThrough(ui: CampaignUi, levelId: string, start: MissionStart | undefined, cap = 300): GameState {
@@ -22,7 +26,8 @@ function playThrough(ui: CampaignUi, levelId: string, start: MissionStart | unde
   for (let t = 0; t < cap * 20 && !s.over; t++) {
     const cmds = t % 10 === 0 ? s.mission!.squad.flatMap((seat) => squadCommands(observe(s, seat), seat).map((command) => ({ player: seat, command }))) : [];
     step(s, cmds);
-    ui.watch(observe(s, 0));
+    const word = ui.watch(observe(s, 0));
+    if (word) said.push(word);
   }
   return s;
 }
@@ -54,6 +59,8 @@ describe('a campaign run on the squad screen', () => {
     expect(start).toBeUndefined(); // nothing to carry yet
     const s = playThrough(ui, first!.level, start);
     expect(s.mission!.phase).toBe('won');
+    // The chapter's new bug was pointed out once, the first time it came into sight.
+    expect(said.filter((w) => w.startsWith('那是突擊蟲')).length).toBe(1);
     const obs = observe(s, 0);
     ui.finish(true, obs);
     const end = ui.endHtml(true, '')!;
