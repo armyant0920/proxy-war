@@ -20,6 +20,8 @@ export interface CreateRoomRequest {
   seed?: number;
   map?: MapSource;
   content?: ContentSource;
+  /** Each seat's faction (ids of the content's factions; default: its first for everyone). */
+  factions?: string[];
 }
 
 export interface LobbyRoom {
@@ -91,7 +93,10 @@ export class Lobby {
     if (seed !== undefined && !Number.isInteger(seed)) throw new LobbyError('seed must be an integer');
     // Not a --debug room: who may pause, speed up, restart or see the whole map is the room's
     // own rule (the player of a practice game; nobody else while someone plays). See Room.mayControl.
-    const room = new Room({ seats, seed, content, map, window: window || undefined, tickMs: this.opts.tickMs, practiceReveal: true });
+    const known = (content ?? DEFAULT_CONTENT).factions;
+    if (req.factions !== undefined && (!Array.isArray(req.factions) || req.factions.length !== seatCount || req.factions.some((f) => typeof f !== 'string' || !Object.hasOwn(known, f))))
+      throw new LobbyError(`factions must list ${seatCount} of: ${Object.keys(known).join(', ')}`);
+    const room = new Room({ seats, seed, content, map, factions: req.factions, window: window || undefined, tickMs: this.opts.tickMs, practiceReveal: true });
     const code = this.newCode();
     return this.add(room, name || `房間 ${code}`, code);
   }

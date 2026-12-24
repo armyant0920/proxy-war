@@ -96,6 +96,111 @@
       "buildTime": 0,
       "pop": 0,
       "hero": true
+    },
+    "grenadier": {
+      "name": "擲彈兵",
+      "hp": 110,
+      "damage": 15,
+      "range": 3.5,
+      "cooldown": 1.3,
+      "speed": 2.3,
+      "sight": 7,
+      "radius": 0.32,
+      "cost": 90,
+      "buildTime": 10,
+      "pop": 1,
+      "splash": {
+        "radius": 1.3,
+        "mult": 0.6
+      },
+      "text": "short range; every hit also hurts enemies packed round its target: the answer to swarms of small units"
+    },
+    "grub": {
+      "name": "幼蟲兵",
+      "hp": 55,
+      "damage": 8,
+      "range": 0.5,
+      "cooldown": 0.7,
+      "speed": 3.4,
+      "sight": 6,
+      "radius": 0.28,
+      "cost": 35,
+      "buildTime": 5,
+      "pop": 1,
+      "vsBuildings": 0.5,
+      "text": "cheap fast melee, weak alone and weak against buildings: use many, to raid and to screen"
+    },
+    "acid_spitter": {
+      "name": "酸噴蟲",
+      "hp": 90,
+      "damage": 14,
+      "range": 5,
+      "cooldown": 1,
+      "speed": 2.3,
+      "sight": 7,
+      "radius": 0.3,
+      "cost": 65,
+      "buildTime": 9,
+      "pop": 1,
+      "text": "ranged; keep it behind grubs or shellbugs"
+    },
+    "shellbug": {
+      "name": "甲殼蟲",
+      "hp": 480,
+      "damage": 30,
+      "range": 0.8,
+      "cooldown": 1,
+      "speed": 2.0,
+      "sight": 6,
+      "radius": 0.45,
+      "cost": 130,
+      "buildTime": 13,
+      "pop": 2,
+      "vsBuildings": 1.3,
+      "fromTowers": 0.5,
+      "text": "slow and hard; the only swarm unit that breaks buildings and towers well: a push without it will not finish a base"
+    },
+    "tunneler": {
+      "name": "鑽地蟲",
+      "hp": 130,
+      "damage": 18,
+      "range": 0.6,
+      "cooldown": 0.8,
+      "speed": 3.8,
+      "sight": 6,
+      "radius": 0.32,
+      "cost": 80,
+      "buildTime": 10,
+      "pop": 1,
+      "text": "the fastest unit: runs round the front to catch ranged units and retake points"
+    },
+    "broodmother": {
+      "name": "母蟲",
+      "hp": 500,
+      "damage": 14,
+      "range": 5.5,
+      "cooldown": 1,
+      "speed": 2.4,
+      "sight": 8,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true
+    },
+    "hunter_hero": {
+      "name": "獵殺者",
+      "hp": 600,
+      "damage": 32,
+      "range": 0.6,
+      "cooldown": 0.9,
+      "speed": 3.5,
+      "sight": 7,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true
     }
   },
   "buildings": {
@@ -112,7 +217,12 @@
         "assault"
       ],
       "buildable": false,
-      "main": true
+      "main": true,
+      "attack": {
+        "damage": 20,
+        "range": 6,
+        "cooldown": 0.6
+      }
     },
     "barracks": {
       "name": "兵營",
@@ -124,7 +234,8 @@
       "buildTime": 20,
       "produces": [
         "rifleman",
-        "heavy"
+        "heavy",
+        "grenadier"
       ],
       "buildable": true
     },
@@ -155,6 +266,75 @@
         "range": 6.5,
         "cooldown": 1
       }
+    },
+    "swarm_hive": {
+      "name": "主巢",
+      "hp": 2500,
+      "w": 3,
+      "h": 3,
+      "sight": 9,
+      "cost": 0,
+      "buildTime": 0,
+      "produces": [
+        "grub",
+        "acid_spitter",
+        "shellbug",
+        "tunneler"
+      ],
+      "buildable": false,
+      "main": true,
+      "income": 4,
+      "attack": {
+        "damage": 20,
+        "range": 6,
+        "cooldown": 0.6
+      },
+      "hatch": {
+        "every": 10,
+        "max": 6,
+        "perPoint": 2,
+        "start": 6
+      },
+      "text": "the swarm's only production: units cost larvae from a shared pool and hatch all at once, so a full pool is a whole wave",
+      "faction": "swarm"
+    },
+    "biomass_node": {
+      "name": "生物質節點",
+      "hp": 300,
+      "w": 2,
+      "h": 2,
+      "sight": 5,
+      "cost": 100,
+      "buildTime": 15,
+      "produces": [],
+      "buildable": true,
+      "collector": true,
+      "income": 4.5,
+      "heal": {
+        "radius": 5,
+        "perSecond": 2,
+        "calm": 0
+      },
+      "text": "point income and more larvae; mends swarm units within 5 tiles even in a fight; fragile: losing it costs income and larvae",
+      "faction": "swarm"
+    },
+    "spine_tower": {
+      "name": "刺塔",
+      "hp": 700,
+      "w": 2,
+      "h": 2,
+      "sight": 7,
+      "cost": 100,
+      "buildTime": 15,
+      "produces": [],
+      "buildable": true,
+      "attack": {
+        "damage": 12,
+        "range": 5.5,
+        "cooldown": 0.6
+      },
+      "faction": "swarm",
+      "text": "shoots enemy units near it; cheaper and weaker than a human tower: it buys time for a wave to hatch, it does not hold a point alone"
     }
   },
   "skills": {
@@ -214,6 +394,64 @@
         "radius": 0,
         "duration": 6,
         "damageTakenMult": 0.5
+      }
+    },
+    "mend_pulse": {
+      "name": "癒合脈動",
+      "text": "nearby units of ours regain health for a while",
+      "kind": "buff",
+      "target": "self",
+      "range": 0,
+      "cooldown": 30,
+      "unlock": 1,
+      "p": {
+        "radius": 6,
+        "duration": 6,
+        "regen": 10
+      }
+    },
+    "bile_burst": {
+      "name": "膽汁爆裂",
+      "text": "bile lands on a point after a delay and hurts enemy units there (not ours)",
+      "kind": "strike",
+      "target": "point",
+      "range": 9,
+      "cooldown": 35,
+      "unlock": 3,
+      "p": {
+        "delay": 1.2,
+        "radius": 2.5,
+        "damage": 90,
+        "friendlyFire": 0,
+        "buildingMult": 0.5
+      }
+    },
+    "pounce": {
+      "name": "躍擊",
+      "text": "leap at an enemy unit and hit it on contact",
+      "kind": "dash",
+      "target": "unit",
+      "range": 7,
+      "cooldown": 14,
+      "unlock": 1,
+      "p": {
+        "speedMult": 4,
+        "damage": 70
+      }
+    },
+    "blood_scent": {
+      "name": "血腥氣息",
+      "text": "nearby units of ours move faster and hit harder for a while",
+      "kind": "buff",
+      "target": "self",
+      "range": 0,
+      "cooldown": 30,
+      "unlock": 3,
+      "p": {
+        "radius": 5,
+        "duration": 6,
+        "speedMult": 1.3,
+        "damageMult": 1.2
       }
     }
   },
@@ -354,6 +592,138 @@
           "add": 0.2
         }
       ]
+    },
+    "mend_wide": {
+      "name": "擴散脈動",
+      "text": "mend pulse reaches 3 tiles further",
+      "mods": [
+        {
+          "on": "mend_pulse",
+          "key": "radius",
+          "add": 3
+        }
+      ]
+    },
+    "mend_strong": {
+      "name": "濃稠體液",
+      "text": "mend pulse heals 6 more per second",
+      "mods": [
+        {
+          "on": "mend_pulse",
+          "key": "regen",
+          "add": 6
+        }
+      ]
+    },
+    "bile_fast": {
+      "name": "腺體增生",
+      "text": "bile burst cooldown 12 s shorter",
+      "mods": [
+        {
+          "on": "bile_burst",
+          "key": "cooldown",
+          "add": -12
+        }
+      ]
+    },
+    "bile_wide": {
+      "name": "飛濺",
+      "text": "bile burst radius +1",
+      "mods": [
+        {
+          "on": "bile_burst",
+          "key": "radius",
+          "add": 1
+        }
+      ]
+    },
+    "brood_range": {
+      "name": "長吻",
+      "text": "hero range +1.5",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "range",
+          "add": 1.5
+        }
+      ]
+    },
+    "mend_shell": {
+      "name": "硬化分泌",
+      "text": "units under mend pulse take 20% less damage",
+      "mods": [
+        {
+          "on": "mend_pulse",
+          "key": "damageTakenMult",
+          "mul": 0.8
+        }
+      ]
+    },
+    "pounce_fast": {
+      "name": "蓄勢",
+      "text": "pounce cooldown 5 s shorter",
+      "mods": [
+        {
+          "on": "pounce",
+          "key": "cooldown",
+          "add": -5
+        }
+      ]
+    },
+    "pounce_hard": {
+      "name": "利爪",
+      "text": "pounce deals 40 more damage",
+      "mods": [
+        {
+          "on": "pounce",
+          "key": "damage",
+          "add": 40
+        }
+      ]
+    },
+    "scent_long": {
+      "name": "濃烈氣息",
+      "text": "blood scent lasts 3 s longer",
+      "mods": [
+        {
+          "on": "blood_scent",
+          "key": "duration",
+          "add": 3
+        }
+      ]
+    },
+    "scent_wide": {
+      "name": "順風",
+      "text": "blood scent reaches 3 tiles further",
+      "mods": [
+        {
+          "on": "blood_scent",
+          "key": "radius",
+          "add": 3
+        }
+      ]
+    },
+    "hunter_hide": {
+      "name": "厚皮",
+      "text": "max hp +25%",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "hp",
+          "mul": 1.25
+        }
+      ]
+    },
+    "hunter_leech": {
+      "name": "噬血",
+      "text": "heals 20% of the damage it deals",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "lifesteal",
+          "add": 0.2
+        }
+      ]
     }
   },
   "heroes": {
@@ -396,6 +766,48 @@
           "van_leech"
         ]
       }
+    },
+    "broodmother": {
+      "skills": [
+        "mend_pulse",
+        "bile_burst"
+      ],
+      "talents": {
+        "2": [
+          "mend_wide",
+          "mend_strong"
+        ],
+        "4": [
+          "bile_fast",
+          "bile_wide"
+        ],
+        "6": [
+          "brood_range",
+          "mend_shell"
+        ]
+      },
+      "faction": "swarm"
+    },
+    "hunter_hero": {
+      "skills": [
+        "pounce",
+        "blood_scent"
+      ],
+      "talents": {
+        "2": [
+          "pounce_fast",
+          "pounce_hard"
+        ],
+        "4": [
+          "scent_long",
+          "scent_wide"
+        ],
+        "6": [
+          "hunter_hide",
+          "hunter_leech"
+        ]
+      },
+      "faction": "swarm"
     }
   },
   "heroRules": {
@@ -416,5 +828,21 @@
     "respawnPerLevel": 5,
     "autoPickAt": 30,
     "dashMax": 2
+  },
+  "factions": {
+    "human": {
+      "name": "人類",
+      "text": "steady production lines (HQ and barracks, one unit at a time each); every unit is worth keeping; towers hold points"
+    },
+    "swarm": {
+      "name": "蟲族",
+      "startUnits": [
+        "grub",
+        "grub",
+        "grub",
+        "grub"
+      ],
+      "text": "the tide: no barracks; units hatch in whole batches from larvae; the hive pays little, so income and larvae come from biomass nodes on points"
+    }
   }
 }

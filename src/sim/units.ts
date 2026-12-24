@@ -1,4 +1,4 @@
-import { unitDef } from './defs';
+import { isMain, unitDef } from './defs';
 import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TACTICS, TICK_RATE } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
@@ -111,10 +111,23 @@ function haven(state: GameState, u: Unit): { x: number; y: number; heals: boolea
     }
     if (best) return { x: best.x, y: best.y, heals: true };
   }
-  const hq = state.buildings.find((b) => b.owner === u.owner && b.hp > 0 && b.type === state.content.hq);
+  const hq = state.buildings.find((b) => b.owner === u.owner && b.hp > 0 && isMain(state, b.type));
   if (!hq) return null;
   const c = buildingCenter(hq);
   return { x: c.x, y: c.y, heals: false };
+}
+
+/**
+ * A hit that spills over (content `splash`): every other enemy unit within `radius` of the one
+ * hit takes `damage` too (units in id order; landed with the tick's other hits).
+ */
+function splash(state: GameState, u: Unit, target: Unit, damage: number, radius: number, hits: { target: Unit | Building; damage: number; from: Unit }[]): void {
+  for (const e of state.units) {
+    if (e === target || e.hp <= 0 || e.burrowed || e.downed || allied(state, e.owner, u.owner)) continue;
+    if (dist(e.x, e.y, target.x, target.y) > radius + e.radius) continue;
+    hits.push({ target: e, damage, from: u });
+  }
+  state.events.push({ shooterId: u.id, targetId: 0, x1: target.x, y1: target.y, x2: target.x, y2: target.y, melee: false, blast: radius });
 }
 
 /** Wounded and fighting on its own (not on an explicit move or attack): fall back. */
@@ -432,6 +445,7 @@ export function updateUnits(state: GameState): void {
         }
         if (u.cooldown === 0) {
           hits.push({ target, damage: 'tx' in target ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
+          if (def.splash && !('tx' in target)) splash(state, u, target, st.damage * def.splash.mult, def.splash.radius, hits);
           u.cooldown = st.cooldown;
           u.lastCombat = state.tick;
           const aim = aimPoint(u, target);

@@ -24,6 +24,13 @@ export interface UnitDef {
   vsBuildings?: number;
   /** Multiplier on damage it takes from towers (default 1). */
   fromTowers?: number;
+  /**
+   * Its hits spill over (v0.60): every other enemy unit within `radius` tiles of the one it hits
+   * takes `mult` of the damage too. Not buildings.
+   */
+  splash?: { radius: number; mult: number };
+  /** One line for agents (English): what it is for. Shown in the rules text; changes nothing in play. */
+  text?: string;
   /** A hero body: never produced, no pop, grows with its player's hero record. */
   hero?: boolean;
   /**
@@ -54,6 +61,44 @@ export interface BuildingDef {
   attack?: { damage: number; range: number; cooldown: number };
   /** Heals own units nearby that have been out of combat for `calm` ticks. */
   heal?: { radius: number; perSecond: number; calm: number };
+  /**
+   * What it pays per second (v0.60): a main building, in place of `economy.baseIncomePerSec`;
+   * a collector, in place of `economy.pointIncomePerSec` for the point it makes pay.
+   */
+  income?: number;
+  /**
+   * Hatches its units in batches instead of one after another (v0.60, docs/content.md「幼體池」):
+   * its owner has a pool of larvae; every `every` ticks (seconds in the source) this building
+   * and each paying point add one, up to `max` + `perPoint` per paying point; the pool starts at
+   * `start`. A produce order takes larvae (the unit's pop, at least 1) and the egg hatches on
+   * its own clock, however many are hatching. Without it: the usual queue, one at a time.
+   */
+  hatch?: { every: number; max: number; perPoint?: number; start?: number };
+  /** One line for agents (English): what it is for. Shown in the rules text; changes nothing in play. */
+  text?: string;
+  /** The faction it belongs to (a key of `factions`; absent: the first). Only that faction starts with it (an HQ) or may build it. */
+  faction?: string;
+}
+
+/**
+ * A side's kit (v0.60): which HQ it starts with, what it may build, which heroes it picks from.
+ * Its units are whatever its buildings produce. In the source a faction is only a name (and
+ * start units); buildings and heroes say which faction they belong to (`faction`), so copying
+ * or deleting an entry never leaves a stale list. A content without `factions` is one faction
+ * holding everything (as before).
+ */
+export interface FactionDef {
+  name: string;
+  /** Its HQ: a building with `main: true`. Every faction's HQ has the same footprint. */
+  hq: BuildingType;
+  /** Buildings its players may place. */
+  buildings: BuildingType[];
+  /** Heroes its players pick from (the first is the default). */
+  heroes: HeroId[];
+  /** Units it starts with (absent: the content's `startUnits`). */
+  startUnits?: UnitType[];
+  /** One line for agents (English): how it plays. */
+  text?: string;
 }
 
 /**
@@ -177,6 +222,8 @@ export interface HeroDef {
   skills: string[];
   /** Talent choices offered at these levels: [option A, option B]. */
   talents: Record<number, [string, string]>;
+  /** The faction that may pick it (a key of `factions`; absent: the first). */
+  faction?: string;
 }
 
 export interface HeroRules {
@@ -235,8 +282,12 @@ export interface Content {
   grounds: Record<string, GroundDef>;
   /** Hero ids in pick order (the first is the default). */
   heroIds: HeroId[];
-  /** The building type that is a side's HQ (main: true). */
+  /** The building type that is a side's HQ (main: true); with several factions, the first one's. */
   hq: BuildingType;
+  /** Sides' kits by id (always at least one: a content without any gets one holding everything). */
+  factions: Record<string, FactionDef>;
+  /** Faction ids in order (the first is the default). */
+  factionIds: string[];
   /** Stable hash of the source; replays record it. */
   hash: string;
   /** The source it was compiled from (replays of non-default content carry it). */
@@ -266,6 +317,8 @@ export interface ContentSource {
   props?: Record<string, PropDef>;
   /** How the floor looks in different places (squad missions; a map without any uses plain sand). Picture only. */
   grounds?: Record<string, GroundDef>;
+  /** Sides (v0.60), in order (the first is the default). Absent: one faction holding every building and hero. */
+  factions?: Record<string, { name: string; startUnits?: UnitType[]; text?: string }>;
 }
 
 /** Marks scattered on a ground (count per tile = density). */

@@ -532,11 +532,11 @@ export function createMcpServer(link: GameLink): McpServer {
     server.registerTool(
       'produce',
       {
-        description: 'Queue units in a building (hq: rifleman/assault, barracks: rifleman/heavy). Each unit queued costs one order and its price.',
+        description: 'Queue units in one of your buildings ("Your buildings" in get_situation says what each produces; default human content: hq rifleman/assault, barracks rifleman/heavy/grenadier). A hatching hq (swarm) takes larvae instead of a queue: each unit needs larvae, and all eggs hatch at once. Each unit costs one order and its price.',
         inputSchema: {
           building_id: z.number().int(),
-          unit_type: z.enum(['rifleman', 'assault', 'heavy']),
-          count: z.number().int().min(1).max(5).optional().describe('How many to queue (default 1, each is one order)'),
+          unit_type: z.string().describe('Unit id the building produces, e.g. "rifleman"'),
+          count: z.number().int().min(1).max(12).optional().describe('How many to queue (default 1, each is one order)'),
           why: whySchema,
         },
       },
@@ -560,7 +560,7 @@ export function createMcpServer(link: GameLink): McpServer {
       {
         description:
           'Build a structure (no builder needed). Where: give point (a letter) to build inside the zone of a point you own (a free spot is picked for you: a collector on your side of the point, defences on the enemy side), or x,y for the top-left tile (inside an owned point\'s zone, or near your hq; collectors only in a zone). ' +
-          'type is a building id from get_rules (default content: collector = the ONLY way a point pays, one per point, fragile; tower = shoots enemies; barracks = produces units). ' +
+          'type is a building id of YOUR faction from get_rules (human: collector = the ONLY way a point pays, one per point, fragile; tower = shoots enemies; barracks = produces units. swarm: biomass_node = its collector). ' +
           'While you have any building in a point\'s zone the enemy cannot capture it; when the last one falls the point turns neutral. Costs one order.',
         inputSchema: {
           type: z.string().describe('Building id, e.g. "collector"'),
@@ -580,7 +580,7 @@ export function createMcpServer(link: GameLink): McpServer {
           const p = obs.points.find((q) => q.id === id)!;
           const myStart = obs.map.starts[obs.playerId] ?? p;
           const enemyStart = obs.map.starts.find((_, i) => i !== obs.playerId) ?? p;
-          const aim = a.type === 'collector' ? toward(p, myStart, 3) : toward(p, enemyStart, 2);
+          const aim = obs.content.buildings[a.type]?.collector ? toward(p, myStart, 3) : toward(p, enemyStart, 2);
           const spot = findSpot(obs, a.type, p, obs.content.zoneRadius - 0.5, aim);
           if (!spot) return `no free explored spot for a ${a.type} in ${a.point.toUpperCase()}'s zone`;
           tx = spot.tx;

@@ -45,6 +45,28 @@ describe('seat fairness', () => {
     }
   });
 
+  it('a swarm mirror match stays mirrored through the opening too (start units, larvae, hatching, nodes)', () => {
+    for (const seed of [1, 2, 3]) {
+      const s = createGame({ seed, factions: ['swarm', 'swarm'] });
+      const local = new LocalAgents(s, ['balanced', 'balanced']);
+      const W = s.map.width;
+      const H = s.map.height;
+      const key = (x: number, y: number) => Math.round(x * 1e3) * 1e6 + Math.round(y * 1e3);
+      while (s.tick < 20 * 15) {
+        step(s, local.commands());
+        const a = s.units.filter((u) => u.owner === 0).sort((p, q) => key(p.x, p.y) - key(q.x, q.y));
+        const b = s.units.filter((u) => u.owner === 1).sort((p, q) => key(W - p.x, H - p.y) - key(W - q.x, H - q.y));
+        expect(b.length, `seed ${seed} tick ${s.tick}`).toBe(a.length);
+        a.forEach((u, i) => {
+          const v = b[i]!;
+          expect(Math.abs(u.x - (W - v.x)) + Math.abs(u.y - (H - v.y)), `seed ${seed} tick ${s.tick} unit ${u.id}/${v.id}`).toBeLessThan(1e-6);
+        });
+        expect(s.players[0]!.resources).toBe(s.players[1]!.resources);
+        expect(s.players[0]!.larvae).toBe(s.players[1]!.larvae);
+      }
+    }
+  });
+
   it('an even duel is a trade: both shots land in the same tick, whoever has the lower id', () => {
     const s = testGame();
     const a = addUnit(s, 0, 'rifleman', 10, 10);

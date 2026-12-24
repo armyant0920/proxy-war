@@ -76,14 +76,17 @@ export interface SkirmishChoices {
   content: string;
   sideNames: string[];
   sideColors: string[];
+  /** Table rows for picking factions ('' when the content has only one). */
+  factionRows?: string;
 }
 
 /** "開始遊戲": who you play, against what, on which map with which content. */
 export function skirmishHtml(c: SkirmishChoices): string {
   const opt = (list: { value: string; name: string }[], cur: string) => list.map((o) => `<option value="${esc(o.value)}" ${o.value === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
-  return `<h2>開始遊戲</h2>
+  return `<h2>指揮作戰</h2>
     <table class="mm-form">
       <tr><td>你是</td><td>${c.sideNames.map((n, i) => `<label class="mm-side"><input type="radio" name="skSide" value="${i}" ${i === c.side ? 'checked' : ''}><span style="color:${c.sideColors[i]}">●</span> ${esc(n)}</label>`).join(' ')}</td></tr>
+      ${c.factionRows ?? ''}
       <tr><td>對手</td><td><select id="skOpp">${opt(c.opponents, c.opponent)}</select></td></tr>
       <tr><td>地圖</td><td><select id="skMap">${opt(c.maps, c.map)}</select>
         <span id="skSeedRow"${c.map === 'random' ? '' : ' hidden'}> 地圖編號 <input id="skSeed" size="10" value="${esc(c.seed)}" placeholder="空白＝每次不同"></span></td></tr>

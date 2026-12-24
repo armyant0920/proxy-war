@@ -18,6 +18,7 @@ import {
 } from '../sim/index';
 import type { ObsPending } from '../sim/observe';
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
+import { enemyNotes, factionLines, factionRules, unitTraits } from './faction-text';
 
 export const pointLabel = (i: number): string => String.fromCharCode(65 + i);
 const r1 = (v: number): number => Math.round(v * 10) / 10;
@@ -140,6 +141,7 @@ export function briefing(
   lines.push(
     `time ${fmtTime(obs.tick)} (tick ${obs.tick}) | you are player ${me} | resources ${Math.floor(obs.resources)} (+${obs.incomePerSec}/s) | pop ${obs.pop.used}${obs.pop.queued ? `+${obs.pop.queued} queued` : ''}/${obs.pop.cap}`,
   );
+  lines.push(...factionLines(obs));
   if (you?.role === 'sub')
     lines.push(
       myDet
@@ -161,7 +163,8 @@ export function briefing(
   for (const p of obs.pending ?? []) lines.push(`INCOMING: ${pendingText(p, me)}`);
   for (const m of obs.missiles ?? []) lines.push(`IN FLIGHT: ${m.owner === me ? 'our' : 'ENEMY'} ${m.skill} shot at ${xy(m.x, m.y)} heading (${r1(m.dx)},${r1(m.dy)})`);
 
-  lines.push('', `Capture points (+${obs.content.economy.pointIncomePerSec}/s each, only with a finished collector in its zone; zone radius ${obs.content.zoneRadius}):`);
+  const myCollector = (obs.content.factions[obs.faction]?.buildings ?? []).find((t) => obs.content.buildings[t]?.collector) ?? 'collector';
+  lines.push('', `Capture points (+${obs.content.buildings[myCollector]?.income ?? obs.content.economy.pointIncomePerSec}/s each, only with a finished ${myCollector} in its zone; zone radius ${obs.content.zoneRadius}):`);
   obs.points.forEach((p, i) => {
     const owner = p.owner === null ? 'neutral' : p.owner === me ? 'OURS' : 'ENEMY';
     const prog = p.progress > 0 && p.progress < 1 && p.progressOwner !== null ? ` (${p.progressOwner === me ? 'we are' : 'enemy is'} at ${Math.floor(p.progress * 100)}%)` : '';
@@ -174,8 +177,8 @@ export function briefing(
     if (p.fortified) {
       fort = ` | ${list || 'buildings unseen'} | ${p.paying ? 'paying' : 'NOT paying'}`;
       if (p.owner !== me) fort += ' — destroy every building in the zone before you can capture';
-      else if (!p.paying && !known.some((b) => b.type === 'collector')) fort += ': build a collector';
-    } else if (p.owner === me && p.progress >= 1) fort = ' | EMPTY ZONE: pays nothing until you build a collector';
+      else if (!p.paying && !known.some((b) => obs.content.buildings[b.type]?.collector)) fort += `: build a ${myCollector}`;
+    } else if (p.owner === me && p.progress >= 1) fort = ` | EMPTY ZONE: pays nothing until you build a ${myCollector}`;
     lines.push(`  ${pointLabel(i)} ${xy(p.x, p.y)} ${owner}${prog}${fort}`);
   });
 
@@ -214,6 +217,7 @@ export function briefing(
     lines.push(`  E${i + 1} at ${xy(g.x, g.y)}: ${counts(g.units)} | ids ${g.units.map((u) => `${u.id}(${[`${Math.ceil(u.hp)}hp`, ...effectsOn(u)].join(' ')})`).join(',')}`);
   });
   if (!enemies.length) lines.push('  (none in sight)');
+  lines.push(...enemyNotes(obs));
   const eb = obs.buildings.filter((x) => x.owner !== me);
   lines.push('Known enemy buildings:');
   for (const bl of eb) lines.push(`  ${buildingLine(bl, false, obs.content)}`);
@@ -339,7 +343,7 @@ export function asciiMap(obs: Observation): string {
     grid.push(row);
   }
   for (const b of obs.buildings) {
-    const ch = b.type === obs.content.hq ? 'H' : (MAP_GLYPH[b.type] ?? b.type.slice(0, 1).toUpperCase());
+    const ch = obs.content.buildings[b.type]?.main ? 'H' : (MAP_GLYPH[b.type] ?? b.type.slice(0, 1).toUpperCase());
     for (let y = b.ty; y < b.ty + b.h; y++) for (let x = b.tx; x < b.tx + b.w; x++) grid[y]![x] = b.owner === me ? ch : ch.toLowerCase();
   }
   for (const p of obs.props ?? []) for (let y = p.ty; y < p.ty + p.h; y++) for (let x = p.tx; x < p.tx + p.w; x++) if (grid[y]?.[x] !== undefined) grid[y]![x] = '%';
@@ -380,7 +384,7 @@ export function rulesText(C: Content = DEFAULT_CONTENT): string {
     .filter(([, d]) => !d.hero)
     .map(
       ([k, d]) =>
-        `  ${k}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s, pop ${d.pop}${d.vsBuildings ? `, x${d.vsBuildings} damage to buildings` : ''}${d.fromTowers ? `, takes x${d.fromTowers} damage from towers` : ''}`,
+        `  ${k}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s, pop ${d.pop}${d.vsBuildings ? `, x${d.vsBuildings} damage to buildings` : ''}${d.fromTowers ? `, takes x${d.fromTowers} damage from towers` : ''}${d.splash ? `, every hit also deals x${d.splash.mult} to other enemy units within ${d.splash.radius} of its target` : ''} [${unitTraits(C, k)}]${d.text ? ` — ${d.text}` : ''}`,
     )
     .join('\n');
   const bl = Object.entries(BUILDINGS)
@@ -389,9 +393,11 @@ export function rulesText(C: Content = DEFAULT_CONTENT): string {
       if (d.produces.length) s += `, produces ${d.produces.join('/')}`;
       if (d.attack) s += `, shoots enemy units: damage ${d.attack.damage} every ${d.attack.cooldown / TICK_RATE}s, range ${d.attack.range}, sight ${d.sight}`;
       if (d.heal) s += `, heals own units within ${d.heal.radius} by ${d.heal.perSecond} hp/s once they have been out of combat ${d.heal.calm / TICK_RATE}s, sight ${d.sight}`;
-      if (d.collector) s += `, +${ECONOMY.pointIncomePerSec}/s for its point (one per point, only in an owned zone)`;
+      if (d.collector) s += `, +${d.income ?? ECONOMY.pointIncomePerSec}/s for its point (one per point, only in an owned zone)`;
       if (d.buildable) s += `, cost ${d.cost}, build ${d.buildTime / TICK_RATE}s`;
       else s += ' (start building)';
+      if (d.faction) s += ` [${d.faction} only]`;
+      if (d.text) s += ` — ${d.text}`;
       return s;
     })
     .join('\n');
@@ -409,7 +415,7 @@ UNITS:
 ${u}
 BUILDINGS:
 ${bl}
-HEROES: each side has one hero (pick_hero within the first ${HERO_RULES.autoPickAt / TICK_RATE}s, else the first is given). Heroes cost no pop and gain XP when enemies die within ${HERO_RULES.xpRadius} of them (${HERO_RULES.xpPerCost} x cost; an enemy hero is worth ${HERO_RULES.heroBase} + ${HERO_RULES.heroPerLevel} x level). Levels 1-${HERO_RULES.levels.length} (xp ${HERO_RULES.levels.join('/')}), +${HERO_RULES.growth * 100}% hp and damage per level. At some levels you choose one of two talents (choose_talent). Skills (use_skill) have cooldowns and cost one order each. A dead hero comes back at the hq after ${HERO_RULES.respawnBase / TICK_RATE}s + ${HERO_RULES.respawnPerLevel / TICK_RATE}s x level, keeping level and talents.
+${factionRules(C)}HEROES: each side has one hero (pick_hero within the first ${HERO_RULES.autoPickAt / TICK_RATE}s, else the first is given). Heroes cost no pop and gain XP when enemies die within ${HERO_RULES.xpRadius} of them (${HERO_RULES.xpPerCost} x cost; an enemy hero is worth ${HERO_RULES.heroBase} + ${HERO_RULES.heroPerLevel} x level). Levels 1-${HERO_RULES.levels.length} (xp ${HERO_RULES.levels.join('/')}), +${HERO_RULES.growth * 100}% hp and damage per level. At some levels you choose one of two talents (choose_talent). Skills (use_skill) have cooldowns and cost one order each. A dead hero comes back at the hq after ${HERO_RULES.respawnBase / TICK_RATE}s + ${HERO_RULES.respawnPerLevel / TICK_RATE}s x level, keeping level and talents.
 ${heroRules(C)}
 STANCES (how units act on their own between orders): defensive (default: engage enemies close by), aggressive (engage anything in sight and chase), hold (never leave the spot; only shoot what is in range), skirmish (ranged units back off from enemies that get too close).
 DETACHMENTS: the lead can hand units to named detachments, each with a mission and a share (%) of the side's order budget; a sub-agent joins a detachment and can only command its units. Shares never add up to more than 100%, so more agents do not mean more orders in total.

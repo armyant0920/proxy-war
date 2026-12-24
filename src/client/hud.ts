@@ -1,6 +1,7 @@
 // The HUD around the battlefield: the top bar (resources, sides, controls), the info box and the
 // command buttons. Everything shown comes from the player's observation (app.obs), never raw state.
 import { buildingDef, heroDef, skillDef, TICK_RATE, unitDef, type UnitType } from '../sim/index';
+import { buildMenu, economyHint, eggProgress, larvaeStat, PRODUCE_KEYS, roomFor } from './faction-ui';
 import type { App } from './main';
 import { commands, controlsEl, debugBanner, info, moreCue, rbSlider, replayBar, sideBanner, sidesEl, statsEl } from './dom';
 import { esc } from './html';
@@ -46,6 +47,7 @@ export class Hud {
       <span class="stat" style="color:${playerColor(this.app.pid)}">● ${PLAYER_NAMES[this.app.pid]}</span>
       <span class="stat">資源 <b>${Math.floor(o.resources)}</b> <span class="dim">(+${o.incomePerSec}/秒)</span></span>
       <span class="stat">人口 <b>${o.pop.used}</b>${o.pop.queued ? `<span class="dim">+${o.pop.queued}</span>` : ''}/${o.pop.cap}</span>
+      ${larvaeStat(o)}
       <span class="stat">時間 <b>${fmtTime(o.tick)}</b></span>
       ${o.hero ? `<span class="stat hero-stat" title="F 選取英雄">英雄 <b>${esc(unitDef(this.app.obs, o.hero.id).name)} ${o.hero.level} 級</b> <span class="dim">${o.hero.nextXp === null ? '滿級' : `${Math.floor(o.hero.xp)}/${o.hero.nextXp}`}${o.hero.unitId === null ? `・復活 ${Math.ceil((o.hero.respawnIn ?? 0) / TICK_RATE)} 秒` : ''}${o.hero.talentChoice ? '・<b>可選天賦</b>' : ''}</span></span>` : ''}
       <span class="stat" title="有收入的據點（已蓋好採集點）／總數">據點 <b>${o.points.filter((p) => p.owner === this.app.pid && p.paying).length}</b>/${o.points.length}${((n) => (n ? ` <span class="dim">（另有 ${n} 個還沒蓋採集點）</span>` : ''))(o.points.filter((p) => p.owner === this.app.pid && !p.paying).length)}</span>`;
@@ -108,9 +110,9 @@ export class Hud {
       if (b.complete === false) h += `<div class="row">建造中 ${Math.floor((b.buildProgress ?? 0) * 100)}%<span class="bar"><i data-bar style="width:${(b.buildProgress ?? 0) * 100}%"></i></span></div>`;
       if (own && b.queue) {
         if (b.queue.length) {
-          h += `<div class="row queue">排隊生產：${b.queue.map((t) => `<span>${esc(unitDef(this.app.obs, t).name)}</span>`).join('')}
+          h += `<div class="row queue">${def.hatch ? '同時孵化中' : '排隊生產'}：${b.queue.map((t) => `<span>${esc(unitDef(this.app.obs, t).name)}</span>`).join('')}
             <span class="bar"><i data-bar style="width:${(b.produceProgress ?? 0) * 100}%"></i></span></div>`;
-        } else if (b.complete) h += `<div class="row dim">目前沒有排隊生產。右鍵點地面可以設定新兵集合的地方。</div>`;
+        } else if (b.complete) h += `<div class="row dim">${def.hatch ? '目前沒有在孵化。' : '目前沒有排隊生產。'}右鍵點地面可以設定新兵集合的地方。</div>`;
       }
       return h;
     }
@@ -142,7 +144,7 @@ export class Hud {
     const how = this.app.touch
       ? '點一下選取；選了部隊後點地面移動、點敵人攻擊、點據點佔領。單指拖曳移動畫面，雙指縮放，按住再拖曳框選。'
       : '左鍵選取單位或建築。';
-    return `${detHtml}<div class="dim">${how}佔領據點後在範圍內蓋採集點${this.app.touch ? '' : '（C）'}才有收入，再用防禦塔${this.app.touch ? '' : '（T）'}保護它；己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。${this.app.touch ? '「選單」裡有完整操作說明。' : '按 H 看完整操作說明。'}</div>
+    return `${detHtml}<div class="dim">${how}${economyHint(this.app.obs, this.app.touch)}己方據點範圍內，離開戰鬥的單位會慢慢回血；摧毀敵方主堡獲勝。${this.app.touch ? '「選單」裡有完整操作說明。' : '按 H 看完整操作說明。'}</div>
       <div class="dim" style="margin-top:6px">你是${PLAYER_NAMES[this.app.pid]}　地圖編號 ${this.app.seed}</div>`;
   }
 
@@ -186,13 +188,15 @@ export class Hud {
     if (b && b.owner === this.app.pid && b.complete) {
       buildingDef(this.app.obs, b.type).produces.forEach((t, i) => {
         const def = unitDef(this.app.obs, t);
-        const can = o.resources >= def.cost && o.pop.used + o.pop.queued + def.pop <= o.pop.cap && (b.queue?.length ?? 0) < o.content.economy.maxQueue;
-        const key = ['Q', 'W'][i];
+        const hatches = !!buildingDef(this.app.obs, b.type).hatch;
+        const can = roomFor(o, b, t) > 0;
+        const key = PRODUCE_KEYS[i];
         const queued = (b.queue ?? []).filter((q) => q === t).length;
-        const making = b.queue?.[0] === t;
-        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${esc(t)}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="Shift＋點擊（或 Shift＋${key ?? ''}）一次排滿">
+        const egg = hatches ? eggProgress(b, t) : null;
+        const making = hatches ? egg !== null : b.queue?.[0] === t;
+        parts.push(`<button data-action="produce" data-b="${b.id}" data-t="${esc(t)}" class="produce${queued ? ' queued' : ''}" ${can ? '' : 'disabled'} title="${hatches ? `用 ${Math.max(1, def.pop)} 隻幼體，所有的卵同時孵化。` : ''}Shift＋點擊（或 Shift＋${key ?? ''}）一次${hatches ? '孵到幼體用完' : '排滿'}">
           ${queued ? `<span class="qn">×${queued}</span>` : ''}${esc(def.name)}${key ? ` <small>(${key})</small>` : ''}<br><small>${def.cost} 資源・${def.buildTime / TICK_RATE} 秒・${def.pop} 人口</small>
-          ${making ? `<span class="qbar"><i style="width:${Math.round((b.produceProgress ?? 0) * 100)}%"></i></span>` : ''}</button>`);
+          ${making ? `<span class="qbar"><i style="width:${Math.round((egg ?? b.produceProgress ?? 0) * 100)}%"></i></span>` : ''}</button>`);
       });
       if (b.queue?.length) parts.push(`<button data-action="cancel" data-b="${b.id}">取消最後一個<br><small>退還資源</small></button>`);
     }
@@ -218,16 +222,11 @@ export class Hud {
         parts.push(`<button data-action="stance" data-v="${k}" title="${esc(v.tip)}" class="${cur.size === 1 && cur.has(k as never) ? 'on' : ''}">姿態：${esc(v.name)}</button>`);
     }
     const ownsPoint = o.points.some((p) => p.owner === this.app.pid);
-    for (const [t, key, tip] of [
-      ['collector', 'C', '據點唯一的收入來源，每個據點一座，只能蓋在己方據點範圍內'],
-      ['tower', 'T', '自動攻擊射程內的敵人；重裝兵受到的傷害只有 40%'],
-      ['barracks', 'B', '生產步槍兵、重裝兵'],
-    ] as const) {
-      if (!Object.hasOwn(o.content.buildings, t)) continue;
+    for (const { type: t, key, tip } of buildMenu(o)) {
       const d = buildingDef(this.app.obs, t);
-      const able = o.resources >= d.cost && (t !== 'collector' || ownsPoint);
-      parts.push(`<button data-action="build" data-t="${t}" title="${tip}" class="${this.app.mode.kind === 'build' && this.app.mode.type === t ? 'on' : ''}" ${able ? '' : 'disabled'}>
-        ${esc(d.name)} <small>(${key})</small><br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
+      const able = o.resources >= d.cost && (!d.collector || ownsPoint);
+      parts.push(`<button data-action="build" data-t="${esc(t)}" title="${esc(tip)}" class="${this.app.mode.kind === 'build' && this.app.mode.type === t ? 'on' : ''}" ${able ? '' : 'disabled'}>
+        ${esc(d.name)}${key ? ` <small>(${key})</small>` : ''}<br><small>${d.cost} 資源・${d.buildTime / TICK_RATE} 秒</small></button>`);
     }
     return parts.join('');
   }

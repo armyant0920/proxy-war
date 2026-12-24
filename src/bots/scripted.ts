@@ -36,6 +36,8 @@ export interface BotStyle {
   /** Hero it picks, and which talent option it always takes (0 or 1). */
   hero: HeroId;
   talent: number;
+  /** A hatching HQ (larvae): hold the larvae until the pool is full, then hatch the whole wave (else: hatch as they come). */
+  wave?: boolean;
 }
 
 export const STYLES: Record<string, BotStyle> = {
@@ -61,7 +63,58 @@ export const STYLES: Record<string, BotStyle> = {
     hero: 'vanguard',
     talent: 1,
   },
+  // The swarm's two (v0.60): the same rules with the swarm's ids. A side whose faction cannot
+  // make a style's units plays its faction's style in the same place of the list instead
+  // (穩健 ↔ 細水, 速攻 ↔ 憋一波): see fitStyle.
+  stream: {
+    name: '細水',
+    attackAt: 9,
+    capturers: 2,
+    captureTargets: 2,
+    mix: ['grub', 'acid_spitter', 'grub', 'tunneler', 'shellbug'],
+    barracksAt: Infinity,
+    defense: 'tower',
+    hero: 'broodmother',
+    talent: 0,
+  },
+  flood: {
+    name: '憋一波',
+    attackAt: 11,
+    capturers: 2,
+    captureTargets: 2,
+    mix: ['grub', 'grub', 'acid_spitter', 'shellbug', 'acid_spitter'],
+    barracksAt: Infinity,
+    defense: 'tower',
+    hero: 'hunter_hero',
+    talent: 1,
+    wave: true,
+  },
 };
+
+/** Units a faction can make (its HQ's and its buildings'), in content order. */
+export function factionUnits(content: Observation['content'], faction: string): UnitType[] {
+  const f = content.factions[faction];
+  if (!f) return [];
+  const made = new Set<UnitType>();
+  for (const b of [f.hq, ...f.buildings]) for (const t of content.buildings[b]?.produces ?? []) made.add(t);
+  return Object.keys(content.units).filter((t) => made.has(t));
+}
+
+/**
+ * The style this side can actually play: its own if its faction makes those units, otherwise
+ * the style in the same place among those its faction can play (so 穩健 on a swarm seat plays
+ * 細水). With content that fits no style, the style as given (it then makes whatever it can).
+ */
+export function fitStyle(style: BotStyle, obs: Observation): BotStyle {
+  const fits = (s: BotStyle, faction: string): boolean => { const u = factionUnits(obs.content, faction); return s.mix.every((t) => u.includes(t)); };
+  if (fits(style, obs.faction)) return style;
+  const all = Object.values(STYLES);
+  const home = obs.content.factionIds.find((f) => fits(style, f));
+  const peers = home ? all.filter((s) => fits(s, home)) : [style];
+  const mine = all.filter((s) => fits(s, obs.faction));
+  const i = Math.max(0, peers.findIndex((s) => s.name === style.name));
+  return mine.length ? { ...mine[i % mine.length]!, name: mine[i % mine.length]!.name } : style;
+}
 
 const MAX_BARRACKS = 3;
 
@@ -73,14 +126,21 @@ const MAX_BARRACKS = 3;
  */
 function planIds(obs: Observation, style: BotStyle): { collector: BuildingType | null; defense: BuildingType | null; barracks: BuildingType | null; hero: HeroId | null } {
   const B = obs.content.buildings;
-  const has = (k: string) => Object.hasOwn(B, k);
-  const first = (ok: (d: (typeof B)[string]) => boolean) => (Object.keys(B).sort().find((k) => ok(B[k]!)) ?? null) as BuildingType | null;
+  // Only what this side's faction may build and pick (a faction without towers builds none).
+  const F = obs.content.factions[obs.faction] ?? { buildings: Object.keys(B), heroes: Object.keys(obs.content.heroes) };
+  const has = (k: string) => F.buildings.includes(k) && Object.hasOwn(B, k);
+  const first = (ok: (d: (typeof B)[string]) => boolean) => ([...F.buildings].sort().find((k) => B[k] && ok(B[k]!)) ?? null) as BuildingType | null;
   return {
     collector: has('collector') && B.collector!.collector ? ('collector' as BuildingType) : first((d) => !!d.collector && d.buildable),
     defense: has(style.defense) && B[style.defense]!.buildable ? style.defense : first((d) => !!d.attack && d.buildable && !d.collector),
     barracks: has('barracks') && B.barracks!.buildable ? ('barracks' as BuildingType) : first((d) => d.buildable && !d.main && d.produces.length > 0),
-    hero: Object.hasOwn(obs.content.heroes, style.hero) ? style.hero : ((Object.keys(obs.content.heroes).sort()[0] ?? null) as HeroId | null),
+    hero: F.heroes.includes(style.hero) ? style.hero : (([...F.heroes].sort()[0] ?? null) as HeroId | null),
   };
+}
+/** The enemy fields swarms of cheap units (one of its factions makes a unit this cheap): hits that spill over pay off. */
+const CHEAP_UNIT = 50;
+function facingSwarm(obs: Observation): boolean {
+  return obs.factions.some((f, pid) => pid !== obs.playerId && factionUnits(obs.content, f).some((t) => obs.content.units[t]!.cost < CHEAP_UNIT));
 }
 const FLOAT_LIMIT = 500;
 /** Idle units this close to a point we do not own will take it, on top of planned captures. */
@@ -116,7 +176,8 @@ export class ScriptedBot implements Controller {
     const army = mine.filter((u) => u.order?.type !== 'capture').length;
     const points = obs.points.filter((p) => p.owner === me && p.paying).length;
     const seen = obs.units.filter((u) => u.owner !== me).length;
-    const plan = army >= this.style.attackAt ? '兵力足夠，進攻中' : `集結中（${army}/${this.style.attackAt}）`;
+    const style = fitStyle(this.style, obs);
+    const plan = army >= style.attackAt ? '兵力足夠，進攻中' : `集結中（${army}/${style.attackAt}）`;
     return `（腳本，固定規則）兵力 ${mine.length}、有收入的據點 ${points}/${obs.points.length}、資源 ${Math.floor(obs.resources)}、視野內敵軍 ${seen}。${plan}。`;
   }
 
@@ -125,22 +186,23 @@ export class ScriptedBot implements Controller {
   }
 
   decide(obs: Observation): Command[] {
+    const style = fitStyle(this.style, obs);
     const me = obs.playerId;
     const cmds: Command[] = [];
     const mine = obs.units.filter((u) => u.owner === me);
     const enemies = obs.units.filter((u) => u.owner !== me);
     const myBuildings = obs.buildings.filter((b) => b.owner === me && b.visible);
-    const hq = myBuildings.find((b) => b.type === obs.content.hq);
+    const hq = myBuildings.find((b) => obs.content.buildings[b.type]?.main);
     if (!hq || obs.over) return cmds;
     const home = center(hq);
     const mapMid = { x: obs.map.width / 2, y: obs.map.height / 2 };
     const used = new Set<number>();
 
     // H. Hero: pick, take talents, use skills by simple rules.
-    cmds.push(...this.heroOrders(obs, mine, enemies, home, used));
+    cmds.push(...this.heroOrders(obs, style, mine, enemies, home, used));
 
     // 0. Points first: a collector makes a point pay; then one defence beside it.
-    const ids = planIds(obs, this.style);
+    const ids = planIds(obs, style);
     let resources = obs.resources;
     let saveForOutpost = 0;
     const enemyHome = obs.map.starts.find((_, i) => i !== me) ?? mapMid;
@@ -174,12 +236,20 @@ export class ScriptedBot implements Controller {
     const wantBarracks =
       ids.barracks !== null &&
       barracks < MAX_BARRACKS &&
-      ((barracks === 0 && obs.tick >= this.style.barracksAt * TICK_RATE) ||
+      ((barracks === 0 && obs.tick >= style.barracksAt * TICK_RATE) ||
         (obs.resources >= FLOAT_LIMIT && obs.pop.used + obs.pop.queued < obs.pop.cap - 4));
     const saveForBarracks = (wantBarracks ? buildingDef(obs, ids.barracks!).cost : 0) + saveForOutpost;
     for (const b of myBuildings) {
-      if (!b.complete || !buildingDef(obs, b.type).produces.length || (b.queue?.length ?? 0) >= 2) continue;
-      const t = this.nextUnit(obs, b);
+      if (!b.complete || !buildingDef(obs, b.type).produces.length) continue;
+      if (buildingDef(obs, b.type).hatch) {
+        const spent = this.hatch(obs, style, b, resources - saveForBarracks, pop);
+        cmds.push(...spent.cmds);
+        resources -= spent.cost;
+        pop += spent.pop;
+        continue;
+      }
+      if ((b.queue?.length ?? 0) >= 2) continue;
+      const t = this.nextUnit(obs, style, b);
       const def = unitDef(obs, t);
       if (resources - saveForBarracks < def.cost || pop + def.pop > obs.pop.cap) continue;
       cmds.push({ type: 'produce', buildingId: b.id, unitType: t, note: `規則：生產佇列少於 2，依配比補 ${unitDef(obs, t).name}` });
@@ -193,7 +263,7 @@ export class ScriptedBot implements Controller {
       if (spot)
         cmds.push({
           type: 'build', buildingType: ids.barracks!, tx: spot.x, ty: spot.y,
-          note: barracks === 0 ? `規則：開局 ${this.style.barracksAt} 秒後蓋第一座兵營` : `規則：資源囤積超過 ${FLOAT_LIMIT}，加蓋兵營`,
+          note: barracks === 0 ? `規則：開局 ${style.barracksAt} 秒後蓋第一座兵營` : `規則：資源囤積超過 ${FLOAT_LIMIT}，加蓋兵營`,
         });
       this.nextBuildTry = obs.tick + 5 * TICK_RATE;
     }
@@ -219,7 +289,7 @@ export class ScriptedBot implements Controller {
       const near = mine
         .filter((u) => isIdle(u) && !used.has(u.id) && d(u, p) <= OPPORTUNISTIC_RANGE)
         .sort((a, b) => d(a, p) - d(b, p) || a.id - b.id)
-        .slice(0, Math.max(2, this.style.capturers));
+        .slice(0, Math.max(2, style.capturers));
       if (!near.length) continue;
       near.forEach((u) => used.add(u.id));
       cmds.push({ type: 'capture', unitIds: near.map((u) => u.id), pointId: p.id, note: '規則：閒置單位就在未擁有的據點旁，順手佔領' });
@@ -231,9 +301,9 @@ export class ScriptedBot implements Controller {
       .sort((a, b) => d(a, home) - d(b, home) || a.id - b.id);
     let active = 0;
     for (const p of targets) {
-      if (active >= this.style.captureTargets) break;
+      if (active >= style.captureTargets) break;
       const assigned = mine.filter((u) => u.order?.type === 'capture' && u.order.pointId === p.id);
-      if (assigned.length >= this.style.capturers) {
+      if (assigned.length >= style.capturers) {
         active++;
         continue;
       }
@@ -241,10 +311,10 @@ export class ScriptedBot implements Controller {
       const free = mine
         .filter((u) => isIdle(u) && !used.has(u.id))
         .sort((a, b) => d(a, p) - d(b, p) || a.id - b.id)
-        .slice(0, this.style.capturers - assigned.length);
+        .slice(0, style.capturers - assigned.length);
       if (!free.length) continue;
       free.forEach((u) => used.add(u.id));
-      cmds.push({ type: 'capture', unitIds: free.map((u) => u.id), pointId: p.id, note: `規則：佔領離主堡最近、附近沒有敵人的據點（同時最多 ${this.style.captureTargets} 個）` });
+      cmds.push({ type: 'capture', unitIds: free.map((u) => u.id), pointId: p.id, note: `規則：佔領離主堡最近、附近沒有敵人的據點（同時最多 ${style.captureTargets} 個）` });
       active++;
     }
 
@@ -275,24 +345,63 @@ export class ScriptedBot implements Controller {
     const idle = mine.filter((u) => isIdle(u) && !used.has(u.id));
     if (!idle.length) return cmds;
     const armySize = mine.filter((u) => u.order?.type !== 'capture' && !resting.has(u.id)).length;
-    if (armySize >= this.style.attackAt) {
+    if (armySize >= style.attackAt) {
       const target = this.attackTarget(obs, idle);
-      cmds.push({ type: 'attackMove', unitIds: idle.map((u) => u.id), x: target.x, y: target.y, note: `規則：兵力 ${armySize} ≥ ${this.style.attackAt}，進攻最近的敵方據點，沒有就打主堡` });
+      cmds.push({ type: 'attackMove', unitIds: idle.map((u) => u.id), x: target.x, y: target.y, note: `規則：兵力 ${armySize} ≥ ${style.attackAt}，進攻最近的敵方據點，沒有就打主堡` });
     } else {
       const stage = { x: home.x + (mapMid.x - home.x) * 0.25, y: home.y + (mapMid.y - home.y) * 0.25 };
       const far = idle.filter((u) => d(u, stage) > 4).map((u) => u.id);
-      if (far.length) cmds.push({ type: 'move', unitIds: far, x: stage.x, y: stage.y, note: `規則：兵力 ${armySize} < ${this.style.attackAt}，回集結點等待` });
+      if (far.length) cmds.push({ type: 'move', unitIds: far, x: stage.x, y: stage.y, note: `規則：兵力 ${armySize} < ${style.attackAt}，回集結點等待` });
     }
     return cmds;
   }
 
-  private nextUnit(obs: Observation, b: ObsBuilding): UnitType {
+  private nextUnit(obs: Observation, style: BotStyle, b: ObsBuilding): UnitType {
     const produces = buildingDef(obs, b.type).produces;
-    if (b.type === planIds(obs, this.style).barracks) return produces.includes('heavy') ? 'heavy' : produces[0]!;
-    const mix = this.style.mix.filter((t) => produces.includes(t));
     const i = this.mixIndex.get(b.id) ?? 0;
     this.mixIndex.set(b.id, i + 1);
+    if (b.type === planIds(obs, style).barracks) {
+      // The heaviest it makes; against swarms of cheap units, two in three are a unit whose hits spill over.
+      const big = [...produces].sort((x, y) => unitDef(obs, y).pop - unitDef(obs, x).pop || unitDef(obs, y).cost - unitDef(obs, x).cost || (x < y ? -1 : 1))[0]!;
+      const spill = produces.find((t) => unitDef(obs, t).splash);
+      return spill && facingSwarm(obs) && i % 3 !== 2 ? spill : big;
+    }
+    const mix = style.mix.filter((t) => produces.includes(t));
     return mix[i % mix.length] ?? produces[0]!;
+  }
+
+  private waveUntil = -1;
+  /**
+   * A hatching HQ: eggs cost larvae and hatch side by side. 細水 hatches whatever it can pay
+   * for; 憋一波 holds its larvae until the pool is full (or the base is under attack), then
+   * hatches the whole wave over the next few seconds.
+   */
+  private hatch(obs: Observation, style: BotStyle, b: ObsBuilding, money: number, pop: number): { cmds: Command[]; cost: number; pop: number } {
+    const out = { cmds: [] as Command[], cost: 0, pop: 0 };
+    const pool = obs.larvae;
+    if (!pool) return out;
+    if (style.wave) {
+      const home = center(b);
+      const pressed = obs.units.some((u) => u.owner !== obs.playerId && d(u, home) < 12);
+      if (pool.have >= pool.max || pressed) this.waveUntil = obs.tick + 8 * TICK_RATE;
+      if (obs.tick > this.waveUntil) return out;
+    }
+    const produces = buildingDef(obs, b.type).produces;
+    const mix = style.mix.filter((t) => produces.includes(t));
+    let larvae = pool.have;
+    for (let n = 0; n < 12 && larvae > 0; n++) {
+      const i = this.mixIndex.get(b.id) ?? 0;
+      const t = mix[i % Math.max(1, mix.length)] ?? produces[0]!;
+      const def = unitDef(obs, t);
+      const need = Math.max(1, def.pop);
+      if (need > larvae || money - out.cost < def.cost || pop + out.pop + def.pop > obs.pop.cap) break;
+      this.mixIndex.set(b.id, i + 1);
+      out.cmds.push({ type: 'produce', buildingId: b.id, unitType: t, note: style.wave ? `規則：幼體池滿了，一次孵出整波（${def.name}）` : `規則：有幼體、有資源就孵 ${def.name}` });
+      larvae -= need;
+      out.cost += def.cost;
+      out.pop += def.pop;
+    }
+    return out;
   }
 
   /** Enemy-held point nearest the army, else the enemy HQ (seen, remembered, or its public start). */
@@ -307,25 +416,25 @@ export class ScriptedBot implements Controller {
       .filter((p) => !obs.units.some((u) => u.owner === me && d(u, p) <= OPPORTUNISTIC_RANGE))
       .sort((a, b) => d(a, c) - d(b, c) || a.id - b.id);
     if (enemyPoints.length) return enemyPoints[0]!;
-    const hq = obs.buildings.find((b) => b.owner !== me && b.type === obs.content.hq);
+    const hq = obs.buildings.find((b) => b.owner !== me && obs.content.buildings[b.type]?.main);
     if (hq) return center(hq);
     const start = obs.map.starts.find((_, i) => i !== me)!;
     return { x: start.x + buildingDef(obs, obs.content.hq).w / 2, y: start.y + buildingDef(obs, obs.content.hq).h / 2 };
   }
 
   /** First legal barracks spot near the HQ, leaning toward the map center, with a gap around the HQ. */
-  private heroOrders(obs: Observation, mine: ObsUnit[], enemies: ObsUnit[], home: Vec, used: Set<number>): Command[] {
+  private heroOrders(obs: Observation, style: BotStyle, mine: ObsUnit[], enemies: ObsUnit[], home: Vec, used: Set<number>): Command[] {
     const out: Command[] = [];
     if (obs.heroPick) {
-      const hero = planIds(obs, this.style).hero;
-      if (hero) out.push({ type: 'pickHero', hero, note: `規則：${this.style.name}風格固定選${unitDef(obs, hero).name}` });
+      const hero = planIds(obs, style).hero;
+      if (hero) out.push({ type: 'pickHero', hero, note: `規則：${style.name}風格固定選${unitDef(obs, hero).name}` });
       return out;
     }
     const h = obs.hero;
     if (!h) return out;
     if (h.talentChoice) {
-      const t = h.talentChoice[this.style.talent]!;
-      out.push({ type: 'chooseTalent', option: this.style.talent, note: `規則：天賦固定選第 ${this.style.talent + 1} 個（${obs.content.talents[t]?.name ?? t}）` });
+      const t = h.talentChoice[style.talent]!;
+      out.push({ type: 'chooseTalent', option: style.talent, note: `規則：天賦固定選第 ${style.talent + 1} 個（${obs.content.talents[t]?.name ?? t}）` });
     }
     const me = mine.find((u) => u.id === h.unitId);
     if (!me) return out;

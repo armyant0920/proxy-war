@@ -1,9 +1,9 @@
-import { unitDef, buildingDef, heroDef, hasDef } from './defs';
+import { unitDef, buildingDef, heroDef, hasDef, factionOf, isMain } from './defs';
 import { DETACHMENT, MODES, STANCES, TACTICS, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
-import { zoneBuildings } from './economy';
+import { larvaCost, zoneBuildings } from './economy';
 import { chooseTalent, pendingTalents, pickHero, reloadSkill, useSkill } from './heroes';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
@@ -69,6 +69,7 @@ export type RejectReason =
   | 'BUILDING_NOT_READY'
   | 'CANNOT_PRODUCE'
   | 'QUEUE_FULL'
+  | 'NO_LARVAE'
   | 'NOT_ENOUGH_RESOURCES'
   | 'POP_CAP'
   | 'QUEUE_EMPTY'
@@ -278,11 +279,19 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
       if (!b.complete) return reject('BUILDING_NOT_READY');
       if (!(hasDef(state.content.units, cmd.unitType)) || !buildingDef(state, b.type).produces.includes(cmd.unitType)) return reject('CANNOT_PRODUCE');
-      if (b.queue.length >= state.content.economy.maxQueue) return reject('QUEUE_FULL');
+      // A hatching building takes larvae instead of a place in a queue (as many eggs as there are larvae).
+      const hatches = !!buildingDef(state, b.type).hatch;
+      if (!hatches && b.queue.length >= state.content.economy.maxQueue) return reject('QUEUE_FULL');
       const def = unitDef(state, cmd.unitType);
       if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
       const pop = populationOf(state, pid);
       if (pop.used + pop.queued + def.pop > state.content.economy.popCap) return reject('POP_CAP');
+      if (hatches) {
+        const need = larvaCost(state, cmd.unitType);
+        if ((player.larvae ?? 0) < need) return reject('NO_LARVAE');
+        player.larvae = (player.larvae ?? 0) - need;
+        (b.eggs ??= []).push(0);
+      }
       player.resources -= def.cost;
       b.queue.push(cmd.unitType);
       return { ok: true };
@@ -293,13 +302,17 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const t = b.queue.pop();
       if (!t) return reject('QUEUE_EMPTY');
       player.resources += unitDef(state, t).cost;
+      if (buildingDef(state, b.type).hatch) {
+        b.eggs?.pop();
+        player.larvae = (player.larvae ?? 0) + larvaCost(state, t);
+      }
       if (b.queue.length === 0) b.produceProgress = 0;
       return { ok: true };
     }
     case 'build': {
       if (!hasDef(state.content.buildings, cmd.buildingType)) return reject('NOT_BUILDABLE');
       const def = buildingDef(state, cmd.buildingType);
-      if (!def.buildable) return reject('NOT_BUILDABLE');
+      if (!def.buildable || !factionOf(state, pid).buildings.includes(cmd.buildingType)) return reject('NOT_BUILDABLE');
       if (!Number.isInteger(cmd.tx) || !Number.isInteger(cmd.ty)) return reject('BAD_ARGS');
       if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
       const r = canPlaceBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty);
@@ -312,6 +325,8 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     case 'pickHero': {
       if (player.hero) return reject('ALREADY_PICKED');
       if (!hasDef(state.content.heroes, cmd.hero)) return reject('BAD_HERO');
+      // (A mission or the test area hands out its own heroes: no faction there.)
+      if (!state.mission && !state.sandbox && !factionOf(state, pid).heroes.includes(cmd.hero)) return reject('BAD_HERO');
       return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
     }
     case 'startMission': {
@@ -452,6 +467,6 @@ export function canPlaceBuilding(
     return { ok: true, zone: zone.id };
   }
   if (zone) return { ok: true, zone: zone.id };
-  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && b.type === state.content.hq && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= state.content.buildRadius);
+  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && isMain(state, b.type) && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= state.content.buildRadius);
   return nearHq ? { ok: true } : reject('OUT_OF_RANGE');
 }

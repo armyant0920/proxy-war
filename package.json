@@ -18,6 +18,7 @@
     "build:mcp": "tsx scripts/build-mcp.ts",
     "mcp": "tsx src/mcp/main.ts",
     "balance": "tsx scripts/balance.ts",
+    "balance:factions": "tsx scripts/faction-balance.ts",
     "squad:time": "tsx scripts/squad-time.ts",
     "squad:curve": "tsx scripts/squad-curve.ts",
     "arcade:time": "tsx scripts/arcade-time.ts",

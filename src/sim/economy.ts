@@ -1,8 +1,9 @@
-import { unitDef, buildingDef } from './defs';
+import { unitDef, buildingDef, factionOf } from './defs';
+import type { BuildingDef, UnitType } from '../content/types';
 import { TICK_RATE } from './config';
 import { createUnit, spawnPointFor } from './entities';
 import { dist } from './geometry';
-import { nearestWalkable } from './map';
+import { nearestFreeSpot, nearestWalkable } from './map';
 import type { Building, EntityId, GameState, PlayerId, Unit } from './types';
 
 export function updateConstruction(state: GameState): void {
@@ -15,19 +16,101 @@ export function updateConstruction(state: GameState): void {
   }
 }
 
+/** A hatching building of the player's that is up (the first by id): its numbers run the pool. */
+function hatchOf(state: GameState, pid: PlayerId): NonNullable<BuildingDef['hatch']> | null {
+  for (const b of state.buildings) {
+    if (b.owner !== pid || b.hp <= 0 || !b.complete) continue;
+    const h = buildingDef(state, b.type).hatch;
+    if (h) return h;
+  }
+  return null;
+}
+
+/**
+ * The larva pool (v0.60): how many a player has, the most it can hold now, and ticks per larva
+ * at the rate it fills now (the hatching building and each paying point add one per `every`).
+ * Null: this player does not hatch (the usual queues).
+ */
+export function larvaPool(state: GameState, pid: PlayerId): { have: number; max: number; ticksEach: number } | null {
+  const p = state.players[pid];
+  const h = p?.larvae !== undefined ? hatchOf(state, pid) : null;
+  if (!p || !h) return null;
+  const paying = payingPoints(state, pid);
+  return { have: p.larvae!, max: h.max + (h.perPoint ?? 0) * paying, ticksEach: h.every / (1 + paying) };
+}
+
+/** Larvae a unit takes from the pool: its pop, at least one. */
+export const larvaCost = (state: GameState, t: UnitType): number => Math.max(1, unitDef(state, t).pop);
+
+export function updateLarvae(state: GameState): void {
+  for (const p of state.players) {
+    if (!p.alive || p.larvae === undefined) continue;
+    const h = hatchOf(state, p.id);
+    if (!h) continue;
+    const paying = payingPoints(state, p.id);
+    const max = h.max + (h.perPoint ?? 0) * paying;
+    if (p.larvae >= max) { p.larvaProgress = 0; continue; }
+    p.larvaProgress = (p.larvaProgress ?? 0) + 1 + paying;
+    if (p.larvaProgress >= h.every) { p.larvaProgress -= h.every; p.larvae++; }
+  }
+}
+
+/** A finished unit steps out of its building (toward the rally point, if one is set). */
+function hatchOut(state: GameState, b: Building, t: UnitType): void {
+  const spawn = spawnPointFor(state, b, b.rally);
+  const u = createUnit(state, b.owner, t, spawn.x, spawn.y);
+  if (b.rally) {
+    const p = nearestWalkable(state, b.rally.x, b.rally.y);
+    if (p) u.order = { type: 'move', x: p.x, y: p.y };
+  }
+}
+
+/** Steps along the building's front for units that come out together: the spot itself, then one tile either way, two... */
+const BROOD_STEPS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
+
+/**
+ * A hatched unit steps out beside the others, not on top of them: the first free tile along
+ * the building's front. (Units on one spot are pushed apart by a rule that knows nothing of
+ * sides; mirrored hives would then no longer be mirror images.) The row runs away from the
+ * map's middle line for both sides alike, so the two are mirror images.
+ */
+function broodOut(state: GameState, b: Building, t: UnitType): void {
+  const at = spawnPointFor(state, b, b.rally);
+  const sign = b.ty + b.h / 2 < state.map.height / 2 || (b.ty + b.h / 2 === state.map.height / 2 && b.tx + b.w / 2 < state.map.width / 2) ? 1 : -1;
+  let spot = at;
+  for (const k of BROOD_STEPS) {
+    const q = nearestFreeSpot(state, at.x, at.y + sign * k);
+    if (!q || state.units.some((u) => u.hp > 0 && Math.abs(u.x - q.x) < 0.5 && Math.abs(u.y - q.y) < 0.5)) continue;
+    spot = q;
+    break;
+  }
+  const u = createUnit(state, b.owner, t, spot.x, spot.y);
+  const r = b.rally ? nearestWalkable(state, b.rally.x, b.rally.y) : null;
+  if (r) u.order = { type: 'move', x: r.x, y: r.y };
+}
+
+/** Eggs hatch side by side, each on its own clock (in queue order when several finish together). */
+function updateEggs(state: GameState, b: Building): void {
+  const eggs = b.eggs ?? (b.eggs = []);
+  while (eggs.length < b.queue.length) eggs.push(0);
+  for (let i = 0; i < b.queue.length; ) {
+    eggs[i] = eggs[i]! + 1;
+    if (eggs[i]! < unitDef(state, b.queue[i]!).buildTime) { i++; continue; }
+    broodOut(state, b, b.queue[i]!);
+    b.queue.splice(i, 1);
+    eggs.splice(i, 1);
+  }
+}
+
 export function updateProduction(state: GameState): void {
   for (const b of state.buildings) {
     if (b.hp <= 0 || !b.complete) continue;
+    if (buildingDef(state, b.type).hatch) { updateEggs(state, b); continue; }
     const next = b.queue[0];
     if (!next) continue;
     b.produceProgress++;
     if (b.produceProgress < unitDef(state, next).buildTime) continue;
-    const spawn = spawnPointFor(state, b, b.rally);
-    const u = createUnit(state, b.owner, next, spawn.x, spawn.y);
-    if (b.rally) {
-      const p = nearestWalkable(state, b.rally.x, b.rally.y);
-      if (p) u.order = { type: 'move', x: p.x, y: p.y };
-    }
+    hatchOut(state, b, next);
     b.queue.shift();
     b.produceProgress = 0;
   }
@@ -48,8 +131,16 @@ export function payingPoints(state: GameState, pid: PlayerId): number {
   return n;
 }
 
+/** What a side earns per second: its HQ's income plus each paying point's collector (the economy's numbers unless the building has its own). */
 export function incomePerSecond(state: GameState, pid: PlayerId): number {
-  return state.content.economy.baseIncomePerSec + payingPoints(state, pid) * state.content.economy.pointIncomePerSec;
+  const eco = state.content.economy;
+  let sum = buildingDef(state, factionOf(state, pid).hq).income ?? eco.baseIncomePerSec;
+  for (const p of state.points) {
+    if (p.owner !== pid) continue;
+    const c = zoneBuildings(state, p.id, pid).find((b) => b.complete && buildingDef(state, b.type).collector);
+    if (c) sum += buildingDef(state, c.type).income ?? eco.pointIncomePerSec;
+  }
+  return sum;
 }
 
 export function updateIncome(state: GameState): void {

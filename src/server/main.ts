@@ -46,6 +46,8 @@ export interface ServerOptions {
   windowTimeoutMs?: number;
   content?: Content;
   map?: GameMap;
+  /** Each seat's faction in the command-line room (--factions human,swarm). */
+  factions?: string[];
   /** Listen address (default all interfaces). */
   host?: string;
   maxRooms?: number;
@@ -98,6 +100,7 @@ export function serve(opts: ServerOptions): Promise<Server> {
       windowTimeoutMs: opts.windowTimeoutMs,
       content: opts.content,
       map: opts.map,
+      factions: opts.factions,
     });
     lobby.add(main, '主房間', MAIN_ROOM, true);
   }
@@ -312,6 +315,7 @@ if (process.argv[1] && /main\.ts$/.test(process.argv[1])) {
     window: arg('window') ? Number(arg('window')) : undefined,
     windowTimeoutMs: arg('window-timeout') ? Number(arg('window-timeout')) * 1000 : undefined,
     content: arg('content') ? loadContentFile(arg('content')!) : undefined,
+    factions: arg('factions')?.split(',').map((s) => s.trim()).filter(Boolean),
     allowOrigins: arg('allow-origin')?.split(',').map((s) => s.trim()).filter(Boolean),
   };
   if (arg('map')) opts.map = loadMapFile(arg('map')!, opts.content ?? DEFAULT_CONTENT);

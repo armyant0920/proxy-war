@@ -20,6 +20,8 @@ export interface RoomOptions {
   content?: Content;
   /** A map from a map file; default: generated from the seed. */
   map?: GameMap;
+  /** Each seat's faction (keys of the content's factions; default: the first for everyone). */
+  factions?: string[];
   /** Wall milliseconds per tick at 1× speed; 0 = run as fast as possible. */
   tickMs?: number;
   /** Allow the "reveal all" debug view. */
@@ -71,6 +73,7 @@ export class Room {
   gateway!: Gateway;
   readonly seats: SeatConfig[];
   readonly content: Content | undefined;
+  readonly factions: string[] | undefined;
   readonly map: GameMap | undefined;
   private clients = new Map<Conn, Client>();
   private bots: (Controller | null)[] = [];
@@ -98,6 +101,7 @@ export class Room {
   constructor(opts: RoomOptions) {
     this.seats = opts.seats;
     this.content = opts.content ?? opts.resume?.state.content;
+    this.factions = opts.factions;
     this.map = opts.map;
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
@@ -110,7 +114,7 @@ export class Room {
   }
 
   private newGame(seed: number, resume?: RoomOptions['resume']): void {
-    this.state = resume ? resume.state : createGame({ seed, content: this.content, map: this.map });
+    this.state = resume ? resume.state : createGame({ seed, content: this.content, map: this.map, factions: this.factions });
     this.gateway = new Gateway(this.state, this.seats.map(gatewayKind));
     this.bots = this.seats.map((s) => (s.kind === 'bot' ? new ScriptedBot(STYLES[s.style] ?? STYLES.balanced) : null));
     this.log = resume ? [...resume.log] : [];

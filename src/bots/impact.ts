@@ -25,15 +25,17 @@ export interface GameRow {
   made: Record<string, number>[];
   /** Set when the game could not be played (e.g. a bot needs an id the content removed). */
   error?: string;
+  /** Each seat's faction, when the match named them (v0.60). */
+  factions?: string[];
 }
 
 /** Play one bot match to the end or the time limit. Never throws. */
-export function playGame(a: LocalSide, b: LocalSide, seed: number, content?: Content, map?: GameMap, limit = LIMIT_TICKS): GameRow {
+export function playGame(a: LocalSide, b: LocalSide, seed: number, content?: Content, map?: GameMap, limit = LIMIT_TICKS, factions?: string[]): GameRow {
   const spend = [{ units: 0, buildings: 0 }, { units: 0, buildings: 0 }];
   const made: Record<string, number>[] = [{}, {}];
   let s;
   try {
-    s = createGame({ seed, content, map });
+    s = createGame({ seed, content, map, factions });
     const local = new LocalAgents(s, [a, b]);
     const seen = new Set<number>([...s.units.map((u) => u.id), ...s.buildings.map((x) => x.id)]);
     while (!s.over && s.tick < limit) {
@@ -51,7 +53,7 @@ export function playGame(a: LocalSide, b: LocalSide, seed: number, content?: Con
           made[x.owner]![x.type] = (made[x.owner]![x.type] ?? 0) + 1;
         }
     }
-    return { a, b, seed, ticks: s.tick, winner: s.over ? s.winner : null, spend, made };
+    return { a, b, seed, ticks: s.tick, winner: s.over ? s.winner : null, spend, made, ...(factions ? { factions } : {}) };
   } catch (e) {
     return { a, b, seed, ticks: s?.tick ?? 0, winner: null, spend, made, error: (e as Error).message };
   }

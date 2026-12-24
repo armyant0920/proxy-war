@@ -105,6 +105,11 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.pop`, u.pop, 0, 100);
     num(`${p}.vsBuildings`, u.vsBuildings, 0, 100, true);
     num(`${p}.fromTowers`, u.fromTowers, 0, 100, true);
+    str(`${p}.text`, u.text, true);
+    if (u.splash !== undefined) {
+      if (!isObj(u.splash)) err(`${p}.splash`, 'must be { radius, mult }');
+      else { num(`${p}.splash.radius`, u.splash.radius, 0.1, 10); num(`${p}.splash.mult`, u.splash.mult, 0, 10); }
+    }
     if (u.creature !== undefined) {
       const c = u.creature as Record<string, unknown>;
       if (!isObj(c)) err(`${p}.creature`, 'must be an object');
@@ -177,6 +182,17 @@ export function validateContent(src: unknown): ContentError[] {
         else if ((units[t] as Record<string, unknown>).hero) err(`${p}.produces[${i}]`, 'heroes are not produced');
       });
     if (b.main) mains++;
+    num(`${p}.income`, b.income, 0, 1000, true);
+    str(`${p}.text`, b.text, true);
+    if (b.hatch !== undefined) {
+      if (!isObj(b.hatch)) err(`${p}.hatch`, 'must be { every, max, perPoint?, start? }');
+      else {
+        num(`${p}.hatch.every`, b.hatch.every, 0.05, 600);
+        num(`${p}.hatch.max`, b.hatch.max, 1, 200);
+        num(`${p}.hatch.perPoint`, b.hatch.perPoint, 0, 200, true);
+        num(`${p}.hatch.start`, b.hatch.start, 0, 200, true);
+      }
+    }
     if (b.attack !== undefined) {
       if (!isObj(b.attack)) err(`${p}.attack`, 'must be an object');
       else {
@@ -194,7 +210,8 @@ export function validateContent(src: unknown): ContentError[] {
       }
     }
   }
-  if (mains !== 1) err('buildings', `exactly one building must have "main": true (the HQ); found ${mains}`);
+  if (s.factions === undefined && mains !== 1) err('buildings', `exactly one building must have "main": true (the HQ); found ${mains}`);
+  factionsOk(s.factions, buildings, units, heroes, err);
 
   if (!Array.isArray(s.startUnits)) err('startUnits', 'must be a list of unit ids');
   else s.startUnits.forEach((t, i) => typeof t === 'string' && isObj(units[t]) ? undefined : err(`startUnits[${i}]`, `unknown unit "${String(t)}"`));
@@ -441,6 +458,63 @@ export function validateContent(src: unknown): ContentError[] {
   return errors;
 }
 
+/** `factions` and the `faction` tags on buildings and heroes: known ids, one HQ per faction, all the same size. */
+function factionsOk(
+  f: unknown, buildings: Record<string, unknown>, units: Record<string, unknown>, heroes: Record<string, unknown>,
+  err: (path: string, message: string) => void,
+): void {
+  const tagged = (t: Record<string, unknown>) => Object.entries(t).filter(([, v]) => isObj(v) && v.faction !== undefined) as [string, Record<string, unknown>][];
+  if (f === undefined) {
+    for (const [k] of tagged(buildings)) err(`buildings.${k}.faction`, 'needs a "factions" table naming it');
+    for (const [k] of tagged(heroes)) err(`heroes.${k}.faction`, 'needs a "factions" table naming it');
+    return;
+  }
+  if (!isObj(f) || !Object.keys(f).length) return err('factions', 'must be an object with at least one faction');
+  const ids = Object.keys(f);
+  for (const [k, fc] of Object.entries(f)) {
+    const p = `factions.${k}`;
+    if (!/^[a-z][a-z0-9_]*$/.test(k)) err(p, 'ids are lowercase letters, digits and _ (starting with a letter)');
+    if (!isObj(fc)) { err(p, 'must be an object'); continue; }
+    if (typeof fc.name !== 'string' || !fc.name.trim()) err(`${p}.name`, 'must be a non-empty string');
+    if (fc.text !== undefined && typeof fc.text !== 'string') err(`${p}.text`, 'must be a string');
+    if (fc.startUnits !== undefined) {
+      if (!Array.isArray(fc.startUnits)) err(`${p}.startUnits`, 'must be a list of unit ids');
+      else fc.startUnits.forEach((t, i) => (typeof t === 'string' && isObj(units[t]) ? undefined : err(`${p}.startUnits[${i}]`, `unknown unit "${String(t)}"`)));
+    }
+  }
+  for (const [k, v] of [...tagged(buildings).map(([k, v]) => [`buildings.${k}`, v] as const), ...tagged(heroes).map(([k, v]) => [`heroes.${k}`, v] as const)])
+    if (typeof v.faction !== 'string' || !ids.includes(v.faction)) err(`${k}.faction`, `must be one of the factions (${ids.join(', ')})`);
+  const of = (v: Record<string, unknown>) => (typeof v.faction === 'string' ? v.faction : ids[0]);
+  let size: string | null = null;
+  for (const id of ids) {
+    const hqs = Object.entries(buildings).filter(([, b]) => isObj(b) && b.main && of(b) === id) as [string, Record<string, unknown>][];
+    if (hqs.length !== 1) { err(`factions.${id}`, `needs exactly one building with "main": true${id === ids[0] ? '' : ` and "faction": "${id}"`} (its HQ); found ${hqs.length}`); continue; }
+    const sz = `${String(hqs[0]![1].w)}x${String(hqs[0]![1].h)}`;
+    if (size !== null && sz !== size) err(`buildings.${hqs[0]![0]}`, `every faction's HQ must have the same footprint (${size})`);
+    size = sz;
+  }
+}
+
+/** The factions of a source: its own (buildings and heroes sorted by their `faction`), or one holding everything. */
+function compileFactions(src: ContentSource): Content['factions'] {
+  const B = src.buildings;
+  const ids = src.factions ? Object.keys(src.factions) : ['default'];
+  const out: Content['factions'] = {};
+  for (const id of ids) {
+    const mine = (v: { faction?: string }) => (v.faction ?? ids[0]) === id;
+    const f = src.factions?.[id];
+    out[id] = {
+      name: f?.name ?? src.name,
+      hq: Object.keys(B).find((k) => B[k]!.main && mine(B[k]!))!,
+      buildings: Object.keys(B).filter((k) => B[k]!.buildable && mine(B[k]!)),
+      heroes: Object.keys(src.heroes).filter((k) => mine(src.heroes[k]!)),
+      ...(f?.startUnits ? { startUnits: [...f.startUnits] } : {}),
+      ...(f?.text ? { text: f.text } : {}),
+    };
+  }
+  return out;
+}
+
 /** Stable short hash of a source (FNV-1a over canonical JSON). */
 /** FNV-1a over canonical JSON (sorted keys, $schema ignored): same data → same hash, whatever the formatting. */
 export function hashSource(src: ContentSource | object): string {
@@ -469,6 +543,7 @@ export function compileContent(src: ContentSource): Content {
       buildTime: ticks(b.buildTime),
       ...(b.attack ? { attack: { ...b.attack, cooldown: ticks(b.attack.cooldown) } } : {}),
       ...(b.heal ? { heal: { ...b.heal, calm: ticks(b.heal.calm) } } : {}),
+      ...(b.hatch ? { hatch: { ...b.hatch, every: ticks(b.hatch.every) } } : {}),
     };
   }
   const skills: Record<string, SkillDef> = {};
@@ -492,6 +567,7 @@ export function compileContent(src: ContentSource): Content {
       ),
     };
   const r = src.heroRules;
+  const factions = compileFactions(src);
   return {
     id: src.id,
     name: src.name,
@@ -519,7 +595,9 @@ export function compileContent(src: ContentSource): Content {
     props: JSON.parse(JSON.stringify(src.props ?? {})),
     grounds: JSON.parse(JSON.stringify(src.grounds ?? {})),
     heroIds: Object.keys(src.heroes),
-    hq: Object.keys(src.buildings).find((k) => src.buildings[k]!.main)!,
+    factions,
+    factionIds: Object.keys(factions),
+    hq: factions[Object.keys(factions)[0]!]!.hq,
     hash: hashSource(src),
     source: src,
   };
