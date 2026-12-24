@@ -19,6 +19,7 @@
     "mcp": "tsx src/mcp/main.ts",
     "balance": "tsx scripts/balance.ts",
     "squad:time": "tsx scripts/squad-time.ts",
+    "squad:curve": "tsx scripts/squad-curve.ts",
     "content:validate": "tsx scripts/content-validate.ts",
     "map:new": "tsx scripts/map-new.ts",
     "map:validate": "tsx scripts/map-validate.ts",

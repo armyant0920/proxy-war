@@ -350,6 +350,10 @@ describe('英雄測試區', () => {
     await phone.click('[data-action=mmMore]');
     await phone.click('#mmPanel [data-action=mmSquad]');
     await phone.waitForSelector('#herolab.squad:not([hidden])');
+    // The level with the two switches, from 自由挑戰 (the campaign opens on its first chapter).
+    await phone.tap('#hlHelp [data-hl="tab:free"]');
+    await phone.tap('#hlHelp [data-hl="pick:hive"]');
+    await phone.waitForFunction(() => document.querySelector('#hlHelp .hl-levels .on')?.textContent?.includes('蟲巢基地'));
     const help = await shown(phone, '#hlHelp');
     expect(help).toContain('同時');
     expect(help).toContain('獵鷹');
@@ -440,7 +444,8 @@ describe('英雄測試區', () => {
     await page.click('[data-action=mmMore]');
     await page.click('#mmPanel [data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
-    expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(8);
+    await page.click('#hlHelp [data-hl="tab:free"]');
+    expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(9);
     await page.click('#hlHelp [data-hl="pick:depot"]');
     await page.waitForFunction(() => document.querySelector('#hlHelp .hl-levels .on')?.textContent?.includes('燃料倉庫'));
     expect(await page.locator('#hlHelp .hl-brief').innerText()).toContain('爆囊蟲');
@@ -473,6 +478,9 @@ describe('英雄測試區', () => {
     await page.click('[data-action=mmMore]');
     await page.click('#mmPanel [data-action=mmSquad]');
     await page.waitForSelector('#herolab.squad:not([hidden])');
+    await page.click('#hlHelp [data-hl="tab:free"]');
+    await page.click('#hlHelp [data-hl="pick:hive"]');
+    await page.waitForFunction(() => document.querySelector('#hlHelp .hl-levels .on')?.textContent?.includes('蟲巢基地'));
     await page.click('#hlHelp [data-hl=help]');
     await page.click('#hlMission [data-hl=mission]'); // unfold: who is doing what
     const roster = () => page.textContent('#hlMission');
@@ -573,4 +581,93 @@ describe('英雄測試區', () => {
     await phone.screenshot({ path: '/tmp/phone-extra.png' });
     await phone.context().close();
   });
+  it('the campaign (v0.60): chapters in order with a briefing; only the first is open; free play has every level; a broken save starts over', async () => {
+    const page = await openGame({ viewport: { width: 1280, height: 760 }, claude: { delay: 50 } });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const open = async () => {
+      await page.click('[data-action=mmMore]');
+      await page.click('#mmPanel [data-action=mmSquad]');
+      await page.waitForSelector('#herolab.squad:not([hidden])');
+    };
+    await open();
+    // 戰役 is the tab it opens on: nine chapters, the first one picked, the rest locked.
+    expect(await page.locator('#hlHelp .hl-tabs .on').innerText()).toBe('戰役');
+    expect(await page.locator('#hlHelp .hl-chapters button').count()).toBe(9);
+    expect(await page.locator('#hlHelp .hl-chapters button:disabled').count()).toBe(8);
+    const brief = await shown(page, '#hlHelp');
+    expect(brief).toContain('第 1 關');
+    expect(brief).toContain('第一次遇到：突擊蟲');
+    expect(brief).toContain('三顆星');
+    expect(JARGON.exec(brief)).toBeNull();
+    // A locked chapter does nothing when clicked.
+    await page.locator('#hlHelp .hl-chapters button:disabled').first().click({ force: true });
+    expect(await page.locator('#hlHelp .hl-chapters .on').innerText()).toContain('降落');
+    // 出發: command says what to do first; the teammates come along without being told.
+    await page.click('#hlHelp [data-hl=help]');
+    await page.waitForSelector('.hl-radio:not([hidden])');
+    const said = await page.locator('.hl-radio').innerText();
+    expect(said).toContain('指揮部');
+    expect(said).toContain('信標');
+    expect(JARGON.exec(said)).toBeNull();
+    await page.click('#hlMission [data-hl=mission]');
+    expect(await page.textContent('#hlMission')).toContain('獵鷹：跟著隊長');
+    await page.screenshot({ path: '/tmp/a1-campaign-field.png' });
+    // 自由挑戰: every level, none locked.
+    await topBar(page, '[data-hl=help]');
+    await page.click('#hlHelp [data-hl="tab:free"]');
+    expect(await page.locator('#hlHelp .hl-levels button').count()).toBe(9);
+    expect(await page.locator('#hlHelp .hl-levels button:disabled').count()).toBe(0);
+    await page.click('#hlHelp [data-hl="pick:outpost"]');
+    await page.waitForFunction(() => document.querySelector('#hlHelp .hl-levels .on')?.textContent?.includes('前哨站'));
+    // What this browser kept is rubbish (or was cleared): the campaign starts over, nothing breaks.
+    await page.evaluate(() => { localStorage.setItem('proxy-war:campaign', '{{{ not a save'); localStorage.setItem('proxy-war:squad-tab', 'campaign'); });
+    await page.reload();
+    await page.waitForSelector('#mainmenu:not([hidden])');
+    await open();
+    expect(await page.locator('#hlHelp .hl-chapters button:disabled').count()).toBe(8);
+    await page.click('#hlHelp [data-hl=help]');
+    await page.waitForSelector('#hlHelp', { state: 'hidden' });
+    expect(errors).toEqual([]);
+  }, 120_000);
+
+  it('the campaign on a phone (v0.60): chapters won show their stars, the next one is open, and the kit carried along starts the mission and is in the exported match', async () => {
+    const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true, claude: { delay: 50 } });
+    const errors: string[] = [];
+    phone.on('pageerror', (e) => errors.push(e.message));
+    await phone.evaluate(() => localStorage.setItem('proxy-war:campaign', JSON.stringify({ v: 1, done: { landing: { stars: 3, seconds: 95, downs: 0 }, hive: { stars: 2, seconds: 400, downs: 1 } }, kit: ['up_armor', 'up_pierce'] })));
+    await phone.reload();
+    await phone.waitForSelector('#mainmenu:not([hidden])');
+    await phone.tap('[data-action=mmMore]');
+    await phone.tap('#mmPanel [data-action=mmSquad]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    // It opens on the next chapter to play (the third), with the fourth and later still locked.
+    expect(await phone.locator('#hlHelp .hl-chapters .on').innerText()).toContain('燃料倉庫');
+    expect(await phone.locator('#hlHelp .hl-chapters button:disabled').count()).toBe(6);
+    expect(await phone.locator('#hlHelp .hl-chapters button').first().innerText()).toContain('★★★');
+    const brief = await shown(phone, '#hlHelp');
+    expect(brief).toContain('第一次遇到：爆囊蟲');
+    expect(brief).toContain('隨身裝備');
+    expect(brief).toContain('強化護甲');
+    expect(JARGON.exec(brief)).toBeNull();
+    // The briefing fits the phone: the 出發 button can be reached.
+    await phone.screenshot({ path: '/tmp/a1-campaign-phone.png' });
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.waitForSelector('#hlHelp', { state: 'hidden' });
+    await phone.waitForSelector('.hl-radio:not([hidden])');
+    await phone.screenshot({ path: '/tmp/a1-campaign-phone-field.png' });
+    // Command's words go away on a tap, and do not cover the buttons.
+    const r = (await phone.locator('.hl-radio').boundingBox())!;
+    const w = (await phone.locator('#hlHud [data-weapon="0"]').boundingBox())!;
+    expect(r.y + r.height).toBeLessThan(w.y);
+    await phone.tap('.hl-radio');
+    await phone.waitForSelector('.hl-radio', { state: 'hidden' });
+    await topBar(phone, '[data-hl=export]');
+    await phone.waitForFunction(() => ((window as unknown as { __saved: unknown[] }).__saved ?? []).length > 0);
+    const file = await phone.evaluate(() => (window as unknown as { __saved: { data: string }[] }).__saved.at(-1)!);
+    const rec = JSON.parse(file.data) as { mission: { level: { name: string }; start?: { talents: string[] } } };
+    expect(rec.mission.level.name).toContain('燃料倉庫');
+    expect(rec.mission.start?.talents).toEqual(['up_armor', 'up_pierce']);
+    expect(errors).toEqual([]);
+  }, 120_000);
 });
