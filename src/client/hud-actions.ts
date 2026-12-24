@@ -54,6 +54,12 @@ function titleActions(app: App, el: HTMLElement, a: string | undefined): void {
     case 'mmReplay':
       app.showReplay();
       return;
+    case 'mmHeroVs':
+      app.showMenuPanel('heroVs');
+      return;
+    case 'hvStart':
+      app.startHeroVersusFromPanel();
+      return;
   }
 }
 
@@ -153,8 +159,10 @@ function matchActions(app: App, el: HTMLElement, a: string | undefined): void {
       if (app.gameMenuOpen) app.renderGameMenu();
       break;
     case 'opponent': {
-      const i = OPPONENTS.indexOf(app.opponent);
-      app.opponent = OPPONENTS[(i + 1) % OPPONENTS.length]!;
+      // Hero versus: the other side stays a hero with a commander; only how it plays changes.
+      const list = app.heroDrive ? (['duo', 'duoRush'] as typeof OPPONENTS) : OPPONENTS;
+      const i = list.indexOf(app.opponent);
+      app.opponent = list[(i + 1) % list.length]!;
       app.rebuildBots();
       app.toast(`對手：${opponentName(app.opponent)}`);
       if (app.gameMenuOpen) app.renderGameMenu();
@@ -396,6 +404,7 @@ function orderActions(app: App, el: HTMLElement, a: string | undefined): void {
  */
 export function onHudAction(app: App, el: HTMLElement): void {
   const a = el.dataset.action;
+  if (app.heroDrive?.action(a)) return;
   titleActions(app, el, a);
   toolActions(app, el, a);
   menuActions(app, el, a);
