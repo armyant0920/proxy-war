@@ -118,6 +118,8 @@ export interface StatusDef {
   speedMult?: number;
   damageMult?: number;
   damageTakenMult?: number;
+  /** Damage per second to the one it is on while it lasts (burning; v0.58.3), dealt every half second and counted as the applier's. */
+  dot?: number;
 }
 export interface SkillParams {
   radius?: number;

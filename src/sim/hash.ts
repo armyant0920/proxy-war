@@ -60,6 +60,7 @@ export function hashState(state: GameState): string {
     for (const b of u.buffs) {
       str(b.skill);
       num(b.until);
+      num(b.by ?? -1);
     }
     if (u.dash) {
       num(u.dash.targetId);

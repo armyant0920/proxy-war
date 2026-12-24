@@ -449,7 +449,11 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-skill .hl-ammo.low { color: #ff8a6a; }
 #herolab .hl-reload { pointer-events: auto; min-width: 54px; min-height: 44px; border-radius: 10px; border: 1px solid #8a8460; background: rgba(40,40,30,0.85); color: #f1ead2; font: inherit; font-weight: 700; }
 #herolab .hl-skill .hl-cdn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; color: #fff; text-shadow: 0 1px 3px #000; }
-#herolab .hl-talent { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); background: rgba(20,24,16,0.95); border: 1px solid #c9a43c; border-radius: 10px; padding: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: stretch; color: #f1ead2; max-width: 94vw; z-index: 5; }
+#herolab .hl-talent { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: stretch; color: #f1ead2; max-width: 94vw; z-index: 5; }
+#herolab .hl-talent.open { background: rgba(20,24,16,0.95); border: 1px solid #c9a43c; border-radius: 10px; padding: 10px; }
+#herolab .hl-talent .hl-tpill { pointer-events: auto; font: inherit; font-size: 13px; font-weight: 700; color: #1d1a0c; background: #ffd65a; border: 0; border-radius: 999px; padding: 4px 12px; min-height: 30px; box-shadow: 0 2px 6px rgba(0,0,0,0.4); animation: hl-tpulse 1.6s ease-in-out infinite; }
+#herolab .hl-talent .hl-tlater { flex-basis: 100%; max-width: none; text-align: center; font-size: 13px; background: transparent; border: 1px solid #6b6a40; color: #d8d2b8; }
+@keyframes hl-tpulse { 0%, 100% { box-shadow: 0 2px 6px rgba(0,0,0,0.4); } 50% { box-shadow: 0 0 0 4px rgba(255,214,90,0.35), 0 2px 6px rgba(0,0,0,0.4); } }
 #herolab .hl-talent > b { width: 100%; text-align: center; }
 #herolab .hl-talent[hidden] { display: none; }
 #herolab .hl-talent button { display: flex; flex-direction: column; text-align: left; max-width: 200px; }

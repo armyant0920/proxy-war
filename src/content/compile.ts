@@ -205,6 +205,7 @@ export function validateContent(src: unknown): ContentError[] {
     str(`${p}.name`, st.name);
     str(`${p}.text`, st.text);
     for (const key of ['speedMult', 'damageMult', 'damageTakenMult']) num(`${p}.${key}`, st[key], 0, 10, true);
+    num(`${p}.dot`, st.dot, 0, 10000, true);
     for (const key of ['stun', 'root']) if (st[key] !== undefined && typeof st[key] !== 'boolean') err(`${p}.${key}`, 'must be true or false');
   }
   const props = (isObj(s.props) ? s.props : {}) as unknown as Record<string, Record<string, unknown>>;

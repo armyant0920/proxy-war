@@ -42,14 +42,21 @@ describe('upgrades that change play', () => {
     expect(b.hp).toBeLessThan(1e5);
   });
 
-  it('incendiary rounds: the ground where it hit burns the bugs standing there for a moment', () => {
+  it('incendiary rounds: the bug hit burns for 2 seconds wherever it goes (24 a second), credited to the shooter', () => {
     const { s, h } = yard();
     s.players[0]!.hero!.talents.push('up_burn');
     const b = bugAt(s, h, 4);
-    const c = bugAt(s, h, 4.6);
     useSkill(s, 0, 0, { x: b.x, y: b.y });
-    run(s, 30);
-    expect(c.hp).toBeLessThan(1e5); // never in the bullet's way: the fire got it
+    run(s, 4);
+    const afterShot = b.hp;
+    expect(afterShot).toBeLessThan(1e5);
+    expect(b.buffs.some((x) => x.skill === 'status:burning')).toBe(true);
+    b.x += 3; // it runs off: the fire goes with it
+    run(s, 40);
+    expect(afterShot - b.hp).toBeCloseTo(48, 0);
+    expect(b.hurtBy).toBeDefined();
+    run(s, 20);
+    expect(b.buffs.some((x) => x.skill === 'status:burning')).toBe(false);
   });
 
   it('stun grenades stun what they hit', () => {
