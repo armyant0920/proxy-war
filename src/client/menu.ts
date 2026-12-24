@@ -40,16 +40,21 @@ export function mainMenuHtml(version: string): string {
     <div class="mm-left">
       ${LOGO_HTML}
       <nav class="mm-nav">
-        <button data-action="mmPlay" class="mm-primary">開始遊戲<small>你對電腦，選地圖</small></button>
-        <button data-action="mmVsAi">和 Claude 對戰<small>你對 Claude，用你的 Claude 訂閱</small></button>
-        <button data-action="mmWatchAi">看 AI 對打<small>Claude 對 Claude，或 Claude 對電腦</small></button>
-        <button data-action="mmDesktop">在 Claude 對話裡指揮<small>用 Claude 桌面版，邊聊邊打</small></button>
-        <button data-action="mmReplay">觀看重播<small>貼上對局，從頭看或接手</small></button>
+        <div class="mm-ask">你想當哪個角色？</div>
+        <button data-action="mmSquad" class="mm-role"><b>隊員</b>小隊闖關 <span class="mm-test">測試中</span><small>只操作你自己，帶 3 名 AI 隊友闖進蟲巢</small></button>
+        <button data-action="mmHeroVs" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作你的英雄，基地和部隊交給電腦指揮官</small></button>
+        <button data-action="mmPlay" class="mm-role mm-primary"><b>指揮官</b>指揮作戰<small>自己蓋基地、帶部隊，對手是電腦</small></button>
+        <button data-action="mmWatchAi" class="mm-role"><b>總指揮</b>大戰場 <span class="mm-test">先行版</span><small>你只出計畫和喊話，Claude 替你打整場</small></button>
         <div class="mm-sep"></div>
-        <button data-action="mmSettings">設定</button>
-        <button data-action="mmHelp">操作說明</button>
-        <button data-action="mmReport">回報問題</button>
-        <button data-action="mmMore">更多<small>地圖與內容編輯器、進階功能</small></button>
+        <button data-action="mmVsAi">和 Claude 對戰<small>你指揮，對手是 Claude（用你的 Claude 訂閱）</small></button>
+        <button data-action="mmDesktop">在 Claude 對話裡指揮<small>用 Claude 桌面版，邊聊邊打</small></button>
+        <div class="mm-sep"></div>
+        <div class="mm-row">
+          <button data-action="mmSettings">設定</button>
+          <button data-action="mmHelp">操作說明</button>
+          <button data-action="mmReport">回報問題</button>
+          <button data-action="mmMore" title="觀看重播、地圖與內容編輯器、進階功能">更多</button>
+        </div>
       </nav>
       <div class="mm-foot"><button data-action="fullscreen" class="mm-small">全螢幕</button> <claude-share></claude-share> v${esc(version)}・開發中</div>
     </div>
@@ -83,6 +88,31 @@ export function skirmishHtml(c: SkirmishChoices): string {
     </table>
     <p class="dim">對局中按 F10（或沒有選取東西時按 Esc）打開選單：暫停、重新開始、換對手、匯出重播、回主選單。</p>
     <p><button data-action="skStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
+}
+
+export interface HeroVsChoices {
+  hero: string;
+  heroes: { id: string; name: string; skills: string }[];
+  opponent: string;
+  opponents: { value: string; name: string }[];
+  touch: boolean;
+}
+
+/** "英雄對抗": which hero you drive, and how the other side's computer plays. */
+export function heroVsHtml(c: HeroVsChoices): string {
+  return `<h2>英雄對抗 <span class="mm-test">測試中</span></h2>
+    <p>你只操作一位英雄。蓋基地、出兵、帶部隊都由我方的<b>電腦指揮官</b>負責；對面也是一位英雄加一位電腦指揮官。打掉對方主堡就贏。</p>
+    <table class="mm-form">
+      <tr><td>英雄</td><td>${c.heroes.map((h) => `<label class="mm-side"><input type="radio" name="hvHero" value="${esc(h.id)}" ${h.id === c.hero ? 'checked' : ''}> <b>${esc(h.name)}</b> <span class="dim">${esc(h.skills)}</span></label>`).join('<br>')}</td></tr>
+      <tr><td>對手</td><td><select id="hvOpp">${c.opponents.map((o) => `<option value="${esc(o.value)}" ${o.value === c.opponent ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></td></tr>
+    </table>
+    <ul class="mm-tips">
+      ${c.touch ? '<li>左半邊螢幕拖曳：走路。技能、翻滾、佔領在畫面下方的按鈕</li>' : '<li><b>W A S D</b> 走路、<b>空白鍵</b>翻滾（翻滾中不會受傷）、<b>E R</b> 放技能（朝滑鼠的方向）</li>'}
+      <li>英雄會自己攻擊射程內的敵人。全隊共享經驗：部隊在別處打贏，你也會升級</li>
+      <li>走進還不是我方的據點圈，按「佔領據點」；佔下後指揮官會來蓋採集點</li>
+      <li>「部隊來我這裡」：叫指揮官把部隊帶過來一分鐘${c.touch ? '' : '（在戰場上按右鍵可以指定別的地點）'}</li>
+    </ul>
+    <p><button data-action="hvStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
 }
 
 /** Settings: camera scrolling now; the LLM endpoint lives in its own dialog. */
@@ -188,12 +218,12 @@ export function aiMatchHtml(c: AiMatchChoices): string {
 export function moreHtml(): string {
   return `<h2>更多</h2>
     <div class="gm">
+      <button data-action="mmReplay">觀看重播<small>貼上對局，從頭看或接手</small></button>
       <button data-action="mmMapEditor">地圖編輯器<small>畫自己的地圖</small></button>
       <button data-action="mmContentEditor">內容編輯器<small>調整單位、建築與數值</small></button>
     </div>
     <h4>測試中 <span class="mm-test">還在做，可能有問題</span></h4>
     <div class="gm">
-      <button data-action="mmSquad">小隊闖關<small>帶 3 名 AI 隊友闖進蟲巢：開門、裝炸彈、撤離</small></button>
       <button data-action="mmHeroLab">英雄測試區<small>操作一個英雄：技能、障礙物、暈眩緩速</small></button>
       <button data-action="mmArtTest">美術測試區<small>用模型做的單位與建築，可以換風格和視角</small></button>
       <button data-action="mmCharEditor">角色編輯器<small>改模型外觀，或請 Claude 做</small></button>
