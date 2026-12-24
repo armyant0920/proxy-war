@@ -210,6 +210,12 @@ export interface HeroState {
   respawnAt: number | null;
   /** Per skill slot: tick it is ready again. */
   readyAt: number[];
+  /**
+   * Skills with a magazine (`p.mag`; v0.58): shots left per slot (absent: full), and the tick each
+   * slot's reload is done (while reloading, its shots left are 0).
+   */
+  ammo?: number[];
+  reloadAt?: number[];
   /** A squad mission's upgrades on offer now (pick one), and how many level-ups are still owed one (v0.55). */
   offers?: string[];
   owed?: number;

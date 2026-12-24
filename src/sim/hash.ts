@@ -37,6 +37,8 @@ export function hashState(state: GameState): string {
       num(h.unitId ?? -1);
       num(h.respawnAt ?? -1);
       for (const r of h.readyAt) num(r);
+      for (const a of h.ammo ?? []) num(a ?? -1);
+      for (const r of h.reloadAt ?? []) num(r ?? -1);
     }
   }
   for (const u of state.units) {

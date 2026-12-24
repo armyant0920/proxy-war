@@ -1211,6 +1211,33 @@
           "mul": 1.12
         }
       ]
+    },
+    "up_mag": {
+      "name": "擴充彈匣",
+      "text": "assault rifle magazine holds 15 more rounds",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "mag",
+          "add": 15
+        }
+      ]
+    },
+    "up_reload": {
+      "name": "快速裝填",
+      "text": "rifle and shotgun reload faster",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "reload",
+          "mul": 0.65
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "reload",
+          "mul": 0.65
+        }
+      ]
     }
   }
 }
