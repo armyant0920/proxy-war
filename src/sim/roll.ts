@@ -5,7 +5,7 @@ import type { GameState, PlayerId, Unit } from './types';
 import { getUnit } from './entities';
 import { TICK_RATE } from './config';
 import { interrupt, rooted } from './effects';
-import type { SkillError } from './heroes';
+import { heroPerk, refillMagazines, type SkillError } from './heroes';
 
 /** Tiles a roll covers, how fast (tiles/s), seconds before the next, and ticks of grace after it lands. */
 export const ROLL = { distance: 3.2, speed: 16, cooldown: 2.2, grace: 2 };
@@ -39,5 +39,7 @@ export function roll(state: GameState, pid: PlayerId, dx: number, dy: number): S
   u.pathGoal = null;
   u.busyUntil = Math.min(u.busyUntil, state.tick);
   h.rollAt = state.tick + Math.round(ROLL.cooldown * TICK_RATE);
+  // A talent's switch (v0.60): rolling slaps fresh magazines in (empty, roll, fire again).
+  if (heroPerk(state, h, 'rollReload') > 0) refillMagazines(h);
   return null;
 }

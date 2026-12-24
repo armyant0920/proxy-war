@@ -1136,5 +1136,29 @@
         }
       }
     ]
+  },
+  "streak": {
+    "volume": 0.34,
+    "vary": 0,
+    "layers": [
+      {
+        "wave": "triangle",
+        "start": 0,
+        "duration": 0.09,
+        "freq": 660,
+        "freqEnd": 660,
+        "attack": 0.004,
+        "gain": 0.6
+      },
+      {
+        "wave": "sine",
+        "start": 0.05,
+        "duration": 0.14,
+        "freq": 990,
+        "freqEnd": 990,
+        "attack": 0.004,
+        "gain": 0.45
+      }
+    ]
   }
 }

@@ -9,6 +9,7 @@ import corridors from '../../levels/corridors.json';
 import corners from '../../levels/corners.json';
 import gasfield from '../../levels/gasfield.json';
 import outpost from '../../levels/outpost.json';
+import arcade from '../../levels/arcade.json';
 import type { Level } from '../sim/types';
 import type { Campaign } from './campaign';
 import { compileContent } from './compile';
@@ -40,3 +41,10 @@ export const SQUAD_LEVELS: { id: string; level: Level }[] = [
 
 /** The campaign (content/campaign.json): those levels as chapters, each with its briefing (v0.60). */
 export const SQUAD_CAMPAIGN = campaign as unknown as Campaign;
+/** One-round levels (v0.60; `arcade: true`): not part of the order above, picked on their own. */
+export const ARCADE_LEVELS: { id: string; level: Level }[] = [{ id: 'arcade', level: arcade as unknown as Level }];
+
+/** Any squad level by id (the ordered ones, then the one-round ones). */
+export function squadLevel(id: string): { id: string; level: Level } | undefined {
+  return SQUAD_LEVELS.find((l) => l.id === id) ?? ARCADE_LEVELS.find((l) => l.id === id);
+}

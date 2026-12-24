@@ -220,6 +220,8 @@ export interface ObsObjective {
   active: boolean;
   /** The worker was just hit: the work goes at half speed for a moment (v0.48). */
   slowed?: boolean;
+  /** hold, survive: seconds still to go (v0.60). */
+  left?: number;
 }
 
 export interface ObsMission {
@@ -245,6 +247,8 @@ export interface ObsMission {
   taken?: { by: PlayerId; kind: string; tick: number };
   /** Squad growth in this mission (v0.55): level, XP, XP the level started at, XP the next level needs (null: the top). */
   growth?: { level: number; xp: number; from: number; next: number | null };
+  /** Creatures each squad seat brought down, in `squad` order (v0.60). */
+  kills: number[];
 }
 
 /**
@@ -377,6 +381,7 @@ function observeMission(state: GameState): ObsMission {
       progress: o.hold > 0 ? Math.min(1, o.progress / o.hold) : o.done ? 1 : 0,
       by: o.by, done: o.done, active: objectiveActive(m, o),
       ...(o.by && state.tick < o.slowUntil ? { slowed: true } : {}),
+      ...((o.kind === 'hold' || o.kind === 'survive') && !o.done ? { left: Math.max(0, (o.hold - o.progress) / TICK_RATE) } : {}),
     })),
     bombIn: m.bombAt !== null ? Math.max(0, (m.bombAt - state.tick) / TICK_RATE) : null,
     squad: [...m.squad],
@@ -390,6 +395,7 @@ function observeMission(state: GameState): ObsMission {
     ...(m.pickups?.length ? { pickups: m.pickups.map((k) => ({ ...k })) } : {}),
     ...(m.taken ? { taken: { ...m.taken } } : {}),
     ...(m.growth ? { growth: { level: m.growth.level, xp: m.growth.xp, from: m.growth.levels[m.growth.level - 1] ?? 0, next: m.growth.levels[m.growth.level] ?? null } } : {}),
+    kills: [...m.tally.kills],
     ...(m.builtNests ? { nests: { left: state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest).length, total: m.builtNests } } : {}),
   };
 }

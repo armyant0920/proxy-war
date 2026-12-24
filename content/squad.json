@@ -89,6 +89,25 @@
         "xp": 5
       }
     },
+    "swarmling": {
+      "name": "突擊幼蟲",
+      "hp": 40,
+      "damage": 10,
+      "range": 0.6,
+      "cooldown": 0.6,
+      "speed": 5.0,
+      "sight": 9,
+      "radius": 0.28,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "swarm",
+        "gather": 1,
+        "near": 5,
+        "xp": 5
+      }
+    },
     "spitter": {
       "name": "吐酸蟲",
       "hp": 180,
@@ -734,7 +753,7 @@
       "unlock": 1,
       "weapon": true,
       "p": {
-        "damage": 9,
+        "damage": 20,
         "radius": 4,
         "angle": 40
       },
@@ -1441,6 +1460,77 @@
               ]
             }
           ]
+        }
+      ]
+    },
+    "kit_arcade": {
+      "name": "蟲海裝備",
+      "text": "the horde loadout: faster on your feet, guns that kill small bugs in two shots, bigger magazines, quicker reloads, skills ready sooner; a dodge roll slaps fresh magazines in",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.1
+        },
+        {
+          "on": "hero",
+          "key": "rollReload",
+          "add": 1
+        },
+        {
+          "on": "assault_rifle",
+          "key": "damage",
+          "add": 4
+        },
+        {
+          "on": "assault_rifle",
+          "key": "mag",
+          "add": 15
+        },
+        {
+          "on": "assault_rifle",
+          "key": "reload",
+          "mul": 0.85
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "damage",
+          "add": 15
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "cooldown",
+          "mul": 0.85
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "reload",
+          "mul": 0.83
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "knock",
+          "add": 0.6
+        },
+        {
+          "on": "frag",
+          "key": "fuse",
+          "mul": 0.85
+        },
+        {
+          "on": "frag",
+          "key": "cooldown",
+          "mul": 0.83
+        },
+        {
+          "on": "frag",
+          "key": "radius",
+          "add": 0.5
+        },
+        {
+          "on": "concussion",
+          "key": "cooldown",
+          "mul": 0.875
         }
       ]
     }
