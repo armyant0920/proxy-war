@@ -28,6 +28,8 @@ export function hashState(state: GameState): string {
     num(p.resources);
     num(p.alive ? 1 : 0);
     if (p.team !== p.id) num(1000 + p.team); // (only squads: head-to-head hashes stay as they were)
+    if (p.faction !== state.content.factionIds[0]) str(p.faction);
+    if (p.larvae !== undefined) { num(p.larvae); num(p.larvaProgress ?? 0); }
     const h = p.hero;
     if (h) {
       str(h.id);
@@ -109,6 +111,7 @@ export function hashState(state: GameState): string {
     num(b.built);
     num(b.produceProgress);
     str(b.queue.join(','));
+    for (const e of b.eggs ?? []) num(e);
     num(b.pointId ?? -1);
     num(b.cooldown);
     num(b.targetId ?? -1);

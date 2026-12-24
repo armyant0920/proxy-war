@@ -1,8 +1,8 @@
 import type { Content } from '../content/types';
-import { unitDef, buildingDef, skillDef, heroDef } from './defs';
+import { unitDef, buildingDef, skillDef, heroDef, factionOf } from './defs';
 import { type BuildingType, type HeroId, type SkillTarget, type Stance, type UnitType } from './config';
 import { heroOf, heroSkills, magazine, maxHp, pendingTalents, shotsLeft, skillNumbers } from './heroes';
-import { incomePerSecond, zoneBuildings } from './economy';
+import { incomePerSecond, larvaPool, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
 import type { EntityId, GameState, MissionObjective, MissionPhase, Order, PlayerId, ShotEvent, Vec } from './types';
@@ -142,6 +142,8 @@ export interface ObsBuilding {
   /** Own buildings only. */
   queue?: UnitType[];
   produceProgress?: number; // 0..1 for queue[0]
+  /** A hatching building: 0..1 for each egg of `queue` (they all hatch at once). */
+  eggs?: number[];
   rally?: Vec | null;
   /** The point whose zone it stands in. */
   pointId?: EntityId | null;
@@ -170,6 +172,11 @@ export interface Observation {
   resources: number;
   incomePerSec: number;
   pop: { used: number; queued: number; cap: number };
+  /** Your faction, and every player's by seat (public, like the map). Keys of content.factions. */
+  faction: string;
+  factions: string[];
+  /** Your larva pool, if your faction hatches (v0.60): how many, the most it holds now, seconds per new one now. */
+  larvae?: { have: number; max: number; secondsEach: number };
   /** Static, public map info. Start positions are public, as in most 1v1 RTS maps. */
   map: { width: number; height: number; terrain: Uint8Array; starts: Vec[]; ground?: { names: string[]; tiles: Uint8Array } };
   /** Per tile: 0 unexplored, 1 explored, 2 visible. */
@@ -292,6 +299,10 @@ export function observe(state: GameState, pid: PlayerId): Observation {
       o.queue = [...b.queue];
       const head = b.queue[0];
       o.produceProgress = head ? b.produceProgress / unitDef(state, head).buildTime : 0;
+      if (def.hatch) {
+        o.eggs = b.queue.map((t, i) => Math.min(1, (b.eggs?.[i] ?? 0) / Math.max(1, unitDef(state, t).buildTime)));
+        o.produceProgress = o.eggs.length ? Math.max(...o.eggs) : 0;
+      }
       o.rally = b.rally ? { ...b.rally } : null;
     }
     buildings.push(o);
@@ -304,6 +315,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
   buildings.sort((a, b) => a.id - b.id);
 
   const pop = populationOf(state, pid);
+  const pool = larvaPool(state, pid);
   return {
     content: state.content,
     tick: state.tick,
@@ -313,6 +325,9 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     resources: player.resources,
     incomePerSec: incomePerSecond(state, pid),
     pop: { used: pop.used, queued: pop.queued, cap: state.content.economy.popCap },
+    faction: player.faction,
+    factions: state.players.map((p) => p.faction),
+    ...(pool ? { larvae: { have: pool.have, max: pool.max, secondsEach: pool.ticksEach / TICK_RATE } } : {}),
     map: {
       width: state.map.width,
       height: state.map.height,
@@ -344,7 +359,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     ),
     heroesOn: state.heroes,
     hero: observeHero(state, pid),
-    heroPick: state.heroes && !player.hero ? { options: [...state.content.heroIds], until: state.content.heroRules.autoPickAt } : null,
+    heroPick: state.heroes && !player.hero ? { options: [...factionOf(state, pid).heroes], until: state.content.heroRules.autoPickAt } : null,
     strikes: state.strikes
       .filter((s) => s.owner === pid || pointVisibleTo(state, s.x, s.y, pid))
       .map((s) => ({ x: s.x, y: s.y, radius: s.radius, landsIn: s.at - state.tick, owner: s.owner, friendlyFire: s.friendlyFire })),

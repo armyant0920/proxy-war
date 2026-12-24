@@ -9,6 +9,7 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   BUILDING_NOT_READY: '建築尚未完成',
   CANNOT_PRODUCE: '這棟建築不能生產該單位',
   QUEUE_FULL: '排隊生產的已經滿了',
+  NO_LARVAE: '幼體不夠：等一下就會長出來，多佔有收入的據點長得更快',
   NOT_ENOUGH_RESOURCES: '資源不足',
   POP_CAP: '人口已達上限',
   QUEUE_EMPTY: '沒有排隊中的生產',

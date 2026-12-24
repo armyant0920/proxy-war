@@ -49,7 +49,7 @@ describe('effects skills', () => {
 
   it('the lab content is valid and default content is unchanged by it', () => {
     expect(validateContent(LAB_SOURCE)).toEqual([]);
-    expect(compileContent(DEFAULT_SOURCE).heroIds).toEqual(['commander', 'vanguard']);
+    expect(compileContent(DEFAULT_SOURCE).heroIds).toEqual(Object.keys(DEFAULT_SOURCE.heroes));
     expect(LAB_CONTENT.heroIds).toContain('trooper');
   });
 

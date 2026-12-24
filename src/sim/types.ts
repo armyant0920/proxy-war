@@ -272,6 +272,8 @@ export interface Building {
   complete: boolean;
   queue: UnitType[];
   produceProgress: number;
+  /** A hatching building (def.hatch): ticks each egg of `queue` has been hatching (same order). */
+  eggs?: number[];
   rally: Vec | null;
   /** The capture point whose zone it was built in (null: built by the HQ). */
   pointId: EntityId | null;
@@ -297,6 +299,11 @@ export interface Player {
   hero: HeroState | null;
   /** The side this player is on (head-to-head: its own id; a squad shares one). */
   team: number;
+  /** Its faction (a key of content.factions; v0.60). */
+  faction: string;
+  /** Larvae in its pool and ticks gathered toward the next (factions whose HQ hatches; v0.60). */
+  larvae?: number;
+  larvaProgress?: number;
 }
 
 /** What a player last saw of an enemy building (shown under fog). */

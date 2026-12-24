@@ -3,7 +3,8 @@ import type { Content } from '../content/types';
 import { DEFAULT_MODE, MODES } from './config';
 import { applyCommand, type Command, type CommandResult } from './commands';
 import { createBuilding, createUnit, removeBuildingFootprint, spawnPointFor } from './entities';
-import { updateCapture, updateConstruction, updateIncome, updateProduction, zoneBuildings } from './economy';
+import { updateCapture, updateConstruction, updateIncome, updateLarvae, updateProduction, zoneBuildings } from './economy';
+import { factionOf, isMain } from './defs';
 import { updateFog } from './fog';
 import { generateMap, nearestFreeSpot } from './map';
 import type { GameMap, GameState, PlayerId } from './types';
@@ -32,11 +33,15 @@ export interface GameOptions {
   content?: Content;
   /** Team per player (default: everyone on their own). Allies never hurt each other and share vision. */
   teams?: number[];
+  /** Faction per player (keys of content.factions; default: the first, for everyone). */
+  factions?: string[];
 }
 
 export function createGame(opts: GameOptions): GameState {
   const content = opts.content ?? DEFAULT_CONTENT;
   const hqDef = content.buildings[content.hq]!;
+  for (const f of opts.factions ?? []) if (!Object.hasOwn(content.factions, f)) throw new Error(`unknown faction ${f}`);
+  const factionId = (pid: number): string => opts.factions?.[pid] ?? content.factionIds[0]!;
   const map = opts.map ?? generateMap(opts.seed, undefined, undefined, hqDef);
   const n = map.width * map.height;
   const mode = opts.mode ?? DEFAULT_MODE;
@@ -50,7 +55,7 @@ export function createGame(opts: GameOptions): GameState {
     nextId: 1,
     map,
     occupancy: new Int32Array(n),
-    players: map.starts.map((_, id) => ({ id, resources: content.economy.startResources, alive: true, hero: null, team: opts.teams?.[id] ?? id })),
+    players: map.starts.map((_, id) => ({ id, resources: content.economy.startResources, alive: true, hero: null, team: opts.teams?.[id] ?? id, faction: factionId(id) })),
     units: [],
     buildings: [],
     points: [],
@@ -70,14 +75,18 @@ export function createGame(opts: GameOptions): GameState {
     state.points.push({ id: state.nextId++, x: p.x, y: p.y, owner: null, progressOwner: null, progress: 0 });
   }
   map.starts.forEach((s, pid) => {
-    const hq = createBuilding(state, pid, content.hq, s.x, s.y, true);
+    const fac = factionOf(state, pid);
+    const hq = createBuilding(state, pid, fac.hq, s.x, s.y, true);
+    const hatch = content.buildings[fac.hq]!.hatch;
+    if (hatch) { state.players[pid]!.larvae = hatch.start ?? 0; state.players[pid]!.larvaProgress = 0; }
     const toward = { x: map.width / 2, y: map.height / 2 };
     const p = spawnPointFor(state, hq, toward);
-    state.content.startUnits.forEach((t, i) => {
+    (fac.startUnits ?? state.content.startUnits).forEach((t, i) => {
       // Spread across the HQ's front, each on a spot the body fits.
       // The second player's line is created in mirrored order, so unit k of
       // one side is the mirror image of unit k of the other.
-      const spot = nearestFreeSpot(state, p.x, p.y + (pid === 1 ? 1 - i : i - 1));
+      // (More than three: the line folds, k and k+3 side by side, nearest free spot.)
+      const spot = nearestFreeSpot(state, p.x, p.y + (pid === 1 ? 1 - (i % 3) : (i % 3) - 1));
       createUnit(state, pid, t, spot?.x ?? p.x, spot?.y ?? p.y);
     });
   });
@@ -103,6 +112,7 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
 
   updateIncome(state);
   updateConstruction(state);
+  updateLarvae(state);
   updateProduction(state);
   updateHeroes(state);
   updateEffects(state);
@@ -149,7 +159,7 @@ function cleanup(state: GameState): void {
   if (state.sandbox || state.mission) return; // (missions are won and lost in mission.ts)
   for (const p of state.players) {
     if (!p.alive) continue;
-    const hasHq = state.buildings.some((b) => b.owner === p.id && b.type === state.content.hq);
+    const hasHq = state.buildings.some((b) => b.owner === p.id && isMain(state, b.type));
     if (!hasHq) p.alive = false;
   }
   const alive = state.players.filter((p) => p.alive);

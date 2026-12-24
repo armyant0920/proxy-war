@@ -1,4 +1,4 @@
-import { unitDef, buildingDef, skillDef, heroDef, hasDef } from './defs';
+import { unitDef, buildingDef, skillDef, heroDef, hasDef, factionOf, isMain } from './defs';
 import { armourMult } from './boss';
 import { TICK_RATE, type HeroId, type SkillParams } from './config';
 import { createUnit, getUnit, spawnPointFor } from './entities';
@@ -127,7 +127,7 @@ export function pickHero(state: GameState, pid: PlayerId, id: HeroId): boolean {
 
 function spawnHero(state: GameState, pid: PlayerId): boolean {
   const h = state.players[pid]!.hero!;
-  const hq = state.buildings.find((b) => b.owner === pid && b.type === state.content.hq && b.hp > 0);
+  const hq = state.buildings.find((b) => b.owner === pid && isMain(state, b.type) && b.hp > 0);
   let p: { x: number; y: number } | null;
   if (hq) p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
   else if (state.mission) p = missionSpawn(state, pid);
@@ -315,7 +315,7 @@ export function reloadSkill(state: GameState, pid: PlayerId, slot: number): Skil
 /** Auto-pick, respawns, strikes landing, buff upkeep (expiry, regen, burn). */
 export function updateHeroes(state: GameState): void {
   if (state.heroes && state.tick === state.content.heroRules.autoPickAt)
-    for (const p of state.players) if (p.alive && !p.hero) pickHero(state, p.id, state.content.heroIds[0]!);
+    for (const p of state.players) if (p.alive && !p.hero) pickHero(state, p.id, factionOf(state, p.id).heroes[0] ?? state.content.heroIds[0]!);
   for (const p of state.players) {
     const h = p.hero;
     if (h && h.respawnAt !== null && state.tick >= h.respawnAt) spawnHero(state, p.id);
