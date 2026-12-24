@@ -18,7 +18,7 @@
 API：
 
 - `GET /api/info` → `{ server, build, rooms: [房間摘要…], maxRooms, mainRoom, styles, addresses }`。`addresses` 是主機在區網的 `位址:埠`，邀請朋友用。有命令列房間時另外帶 `seats, started, waitingFor, debug`（舊版客戶端讀這些）。
-- `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content? }` → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
+- `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content?, factions? }`（v0.60：`factions` 是每個座位的陣營 id，數量同 `seats`，沒給就都是內容包的第一個陣營；命令列房間用 `--factions human,swarm`） → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
 - `GET /api/rooms/<房號>` → 房間摘要，或 404。
 - 房間摘要：`{ code, name, seats: [{ kind, style?, taken }], started, over, winner, tick, seed, map, content, window, spectators, debug }`。`/api/info` 另有 `kind`：`extension`（Claude 桌面版擴充套件開的）、`host`（主機程式）、`cli`（命令列）。
 - 沒有人連著的房間 10 分鐘後移除（已結束的 2 分鐘）。
@@ -99,6 +99,7 @@ API：
 | `BUILDING_NOT_READY` | 建築還沒蓋好 |
 | `CANNOT_PRODUCE` | 這棟建築不能生產這種單位 |
 | `QUEUE_FULL` | 生產佇列滿了 |
+| `NO_LARVAE` | v0.60：這座建築用幼體孵化（內容的 `hatch`），池裡的幼體不夠 |
 | `NOT_ENOUGH_RESOURCES` | 資源不夠 |
 | `POP_CAP` | 人口到上限 |
 | `QUEUE_EMPTY` | 取消生產時佇列是空的 |
@@ -159,6 +160,7 @@ API：
 - 不含靜態地圖與內容包（都在 `welcome.map`；內容包格式見 `docs/content.md`）。單位、建築的 `type` 和英雄 id 是內容包裡的 id，不再是固定清單。
 - 據點（`points[]`）多兩個公開欄位：`fortified`（擁有者在範圍內有建築，不能被佔）、`paying`（範圍內的採集點已完工）。建築本身跟其他建築一樣受戰爭迷霧限制；蓋在據點範圍內的建築帶 `pointId`。
 - agent 收到的觀察多一個 `budget`：目前可用的指令數與觀察數。
+- 陣營（v0.60）：`faction` 是自己的陣營，`factions` 是每個座位的陣營（公開，像地圖一樣；都是內容包 `factions` 的 id）。陣營用幼體孵化時多一個 `larvae: { have, max, secondsEach }`（現在有幾隻、上限、現在幾秒長一隻）；自己那座孵化建築的 `eggs` 是每顆卵的進度（0～1，和 `queue` 同順序，同時孵化）。`heroPick.options` 只列自己陣營的英雄。`produce` 對孵化建築不看佇列上限，改扣幼體（不夠回 `NO_LARVAE`）；`build` 只能蓋自己陣營的建築（`NOT_BUILDABLE`），`pickHero` 只能選自己陣營的（`BAD_HERO`）。
 
 敵方單位只在可見格上出現，且不含指令、目標；敵方建築在迷霧中只保留最後看到的外形；敵方資源、佇列永遠不給。
 

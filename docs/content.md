@@ -21,7 +21,7 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `pointHeal` | 可選：己方據點範圍內，離開戰鬥 `calm` 秒的單位每秒回 `perSecond` 點血 |
 | `startUnits` | 開局送的單位 |
 | `units` | 單位：血量、傷害、射程、攻擊間隔、速度、視野、碰撞半徑、價格、生產時間、人口；可選 `vsBuildings`（對建築倍率）、`fromTowers`（受塔傷害倍率）、`hero`（英雄的身體） |
-| `buildings` | 建築：尺寸（整數格）、血量、視野、價格、建造時間、`produces`、`buildable`；恰好一棟 `main: true`（主堡）；可選 `attack`（防禦塔）、`heal`（治療型建築，`calm`＝多久沒受傷才開始治療；預設內容沒有） |
+| `buildings` | 建築：尺寸（整數格）、血量、視野、價格、建造時間、`produces`、`buildable`；恰好一棟 `main: true`（主堡；有陣營時每個陣營一棟）；可選 `attack`（防禦塔）、`heal`（治療型建築，`calm`＝多久沒受傷才開始治療；預設內容沒有） |
 | `skills` | 技能：`kind`、`target`、施放距離、冷卻、幾級解鎖、數值 `p`；`kind: "effects"` 的技能用效果積木組成（`effects`、選填 `windup`；`p` 裡的時間保持秒數，其他種類的 `duration`、`delay` 載入時換成 tick），見 `docs/skills.md`；`content.schema.json` 依積木種類 `do` 列出各自的欄位 |
 | `units.*.cone` | 選填（v0.33）：`{ angle, range, near }`，只看得到面向的扇形（角度、距離）和身邊 `near` 格，岩石擋視線；沒有就是半徑 `sight` 的圓 |
 | `skills.*.weapon` | 選填（v0.33）：`true` 表示是武器（跟隨視角按住開火、和其他武器切換）；模擬裡和一般技能一樣 |
@@ -32,6 +32,40 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
 | `heroes` | 英雄：技能（依欄位順序）、各等級的二選一天賦；key 必須是一個 `hero: true` 的單位 |
 | `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |
+| `factions` | 選填（v0.60）：陣營。見下方「陣營」 |
+| `units.*.splash` | 選填（v0.60）：`{ radius, mult }`，濺射：打中目標時，目標周圍 `radius` 格內的其他敵方單位也受 `mult` 倍傷害（建築不受影響） |
+| `buildings.*.income` | 選填（v0.60）：每秒收入。主堡寫了就取代 `economy.baseIncomePerSec`；採集點寫了就取代 `economy.pointIncomePerSec` |
+| `buildings.*.hatch` | 選填（v0.60）：`{ every, max, perPoint?, start? }`，幼體池。見下方「幼體池」 |
+| `units.*.text`、`buildings.*.text`、`factions.*.text` | 選填（v0.60）：給 AI 看的一句英文說明，印在規則文字裡；不影響遊戲 |
+
+### 陣營（`factions`，v0.60）
+
+```jsonc
+"factions": {
+  "human": { "name": "人類", "text": "…" },
+  "swarm": { "name": "蟲族", "startUnits": ["grub", "grub", "grub", "grub"], "text": "…" }
+},
+"buildings": { "swarm_hive": { "main": true, "faction": "swarm", … }, "biomass_node": { "collector": true, "faction": "swarm", … } },
+"heroes": { "broodmother": { "faction": "swarm", … } }
+```
+
+- `factions` 只列陣營本身：名稱、開局單位（沒寫就用最外層的 `startUnits`）、給 AI 的一句說明。第一個是預設陣營。
+- **建築和英雄自己標明屬於哪個陣營**（`faction`，沒寫就是第一個陣營）。這樣複製、改名、刪除一筆內容時不會留下過期的清單。陣營的兵種不用列：就是它的建築 `produces` 的那些。
+- 每個陣營要剛好有一座自己的主堡（`main: true`），所有主堡的寬高要一樣（地圖的起點是照主堡大小留的）。
+- 玩家只能蓋自己陣營的建築（別的回 `NOT_BUILDABLE`）、選自己陣營的英雄（別的回 `BAD_HERO`）；沒選英雄時給的是自己陣營的第一位。
+- 沒有 `factions` 的內容包：自動當成一個陣營，包含全部建築和英雄，和以前完全一樣。
+- 一局裡每個座位的陣營在開局決定（`createGame({ factions: ["human", "swarm"] })`，沒給就全部是第一個陣營）；重播檔、房間、協定都帶著（`docs/protocol.md`）。
+- 預設內容的兩個陣營、數值與平衡量測見 `docs/factions.md`。
+
+### 幼體池（`buildings.*.hatch`，v0.60）
+
+有 `hatch` 的建築（預設內容：蟲族的主巢）不排隊生產，而是花幼體成批孵化：
+
+- 玩家有一個幼體池，開局 `start` 隻。這座建築和每個有收入的據點，每 `every` 秒各補 1 隻；上限是 `max` ＋ 每個有收入的據點 `perPoint`。
+- 下令生產時扣幼體（單位的人口數，至少 1），不夠回 `NO_LARVAE`；不受生產佇列上限限制。
+- 每顆卵各算各的時間、同時孵化：池裡有 6 隻幼體就能 6 隻一起出來。取消會退還資源和幼體。
+- 沒有 `hatch` 的建築就是原本的排隊生產。
+
 
 ### 隊員台詞（`content/lines.json`，v0.47.3）
 

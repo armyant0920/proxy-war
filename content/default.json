@@ -315,7 +315,7 @@
         "perSecond": 2,
         "calm": 0
       },
-      "text": "point income and more larvae; mends swarm units within 5 tiles even in a fight; cheap and fragile: losing it costs income and larvae",
+      "text": "point income and more larvae; mends swarm units within 5 tiles even in a fight; fragile: losing it costs income and larvae",
       "faction": "swarm"
     },
     "spine_tower": {

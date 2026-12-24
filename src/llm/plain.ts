@@ -1,7 +1,7 @@
 // What an AI commander did, in words an everyday player reads at a glance.
 // The panel shows these; the exact tool call stays in the entry's `raw` for the problem report.
 
-import { DEFAULT_CONTENT } from '../content';
+import { DEFAULT_CONTENT } from '../sim/index';
 
 /** Names from the default content (an id it does not know is shown as it is). */
 const unitName = (id: string): string => DEFAULT_CONTENT.units[id]?.name ?? id;
