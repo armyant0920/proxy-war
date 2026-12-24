@@ -68,7 +68,7 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
   let bestD = Infinity;
   const inPost = (p: Vec) => (!post || dist(p.x, p.y, post.x, post.y) <= post.r) && (!ahead || ahead(p));
   for (const e of state.units) {
-    if (e.hp <= 0 || e.burrowed || allied(state, e.owner, u.owner)) continue; // (buried: bullets cannot reach it)
+    if (e.hp <= 0 || e.burrowed || e.downed || allied(state, e.owner, u.owner)) continue; // (buried: bullets cannot reach it; down: left alone)
     const d = edgeDistance(u, e);
     if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
     const group = d <= range && TACTICS.focusFire ? 0 : 1;

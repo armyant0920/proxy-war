@@ -52,6 +52,26 @@ function around(o: { x: number; y: number }, i: number, r: number): { x: number;
 }
 
 /**
+ * Who goes to get each downed teammate up (v0.58.1): for each one (the one with least time
+ * first), the nearest teammate who is up, not a person and not carrying cargo. Seat → where.
+ */
+export function reviveTargets(obs: Observation, humans: number[]): Map<number, { x: number; y: number }> {
+  const out = new Map<number, { x: number; y: number }>();
+  const hs = heroes(obs);
+  const carrying = new Set((obs.mission?.objectives ?? []).filter((o) => o.kind === 'cargo' && o.carrier).map((o) => o.carrier!));
+  const down = [...hs.values()].filter((u) => u.downed).sort((a, b) => a.downed!.in - b.downed!.in);
+  for (const u of down) {
+    let best = -1;
+    for (const [p, h] of hs) {
+      if (h.downed || humans.includes(p) || out.has(p) || carrying.has(h.id)) continue;
+      if (best < 0 || d2(h, u) < d2(hs.get(best)!, u) - 1e-9) best = p;
+    }
+    if (best >= 0) out.set(best, { x: u.x, y: u.y });
+  }
+  return out;
+}
+
+/**
  * A squad level reached (or supplies taken): a teammate takes an upgrade on its own, whatever
  * it was told (the one it has fewest of; ties: the first offered). People choose their own.
  */
@@ -71,8 +91,10 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
   const m = obs.mission;
   if (!m) return plan;
   const hs = heroes(obs);
-  const free = [...hs.keys()].filter((p) => !humans.includes(p));
   const active = m.objectives.filter((o) => o.active);
+  // A teammate down: the nearest of the rest goes to get it up, before anything else (v0.58.1).
+  for (const [p, at] of reviveTargets(obs, humans)) plan.set(p, { go: at });
+  const free = [...hs.keys()].filter((p) => !humans.includes(p) && !hs.get(p)!.downed && !plan.has(p));
   if (m.phase === 'extract') {
     const exit = active.find((o) => o.kind === 'extract') ?? m.objectives.find((o) => o.kind === 'extract')!;
     for (const p of free) plan.set(p, { go: { x: exit.x, y: exit.y } });

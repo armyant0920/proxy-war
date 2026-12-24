@@ -52,7 +52,7 @@ function turn(state: GameState, u: Unit, seconds: number): void {
   if (!t) {
     let best = Infinity;
     for (const x of state.units) {
-      if (x.hp <= 0 || !state.mission!.squad.includes(x.owner) || !unitVisibleTo(state, x, u.owner)) continue;
+      if (x.hp <= 0 || x.downed || !state.mission!.squad.includes(x.owner) || !unitVisibleTo(state, x, u.owner)) continue;
       const d = (x.x - u.x) * (x.x - u.x) + (x.y - u.y) * (x.y - u.y);
       if (d < best - 1e-9) { best = d; t = x; }
     }

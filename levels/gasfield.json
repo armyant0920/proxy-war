@@ -12,6 +12,10 @@
   },
   "waitForOrders": true,
   "respawn": 12,
+  "downed": {
+    "bleed": 20,
+    "revive": 3
+  },
   "switchHold": 8,
   "bombHold": 18,
   "bombTimer": 45,

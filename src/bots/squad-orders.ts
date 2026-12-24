@@ -5,7 +5,7 @@
 // The game's instincts still shoot back and cover teammates whatever the order.
 import type { Command, Observation, ObsUnit } from '../sim/index';
 import type { Controller } from './controller';
-import { squadCommands, upgradeCommand } from './squad';
+import { reviveTargets, squadCommands, upgradeCommand } from './squad';
 
 export type SquadOrder =
   /** Stay with the captain (instincts keep a spot near them). */
@@ -39,6 +39,13 @@ export function orderCommands(obs: Observation, seat: number, order: SquadOrder,
   // Upgrades are taken whatever the order (v0.56.1: under an order they never were).
   const up = upgradeCommand(obs, seat, humans);
   if (up) return [up];
+  // A teammate down: getting it up comes before any order (v0.58.1).
+  const help = reviveTargets(obs, humans).get(seat);
+  const me0 = obs.units.find((u) => u.id === obs.hero?.unitId);
+  if (help && me0 && !me0.downed) {
+    if ((me0.x - help.x) * (me0.x - help.x) + (me0.y - help.y) * (me0.y - help.y) <= 1) return [];
+    return me0.order?.type === 'move' && Math.abs(me0.order.x - help.x) < 0.5 && Math.abs(me0.order.y - help.y) < 0.5 ? [] : [{ type: 'move', unitIds: [me0.id], x: help.x, y: help.y }];
+  }
   // Stepping out of a blast (its instincts): the order waits until it is back.
   if (heroOf(obs, seat)?.order?.type === 'dodge') return [];
   if (order.kind === 'free') {

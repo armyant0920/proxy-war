@@ -100,6 +100,8 @@ export function maxHp(state: GameState, u: Unit): number {
  */
 export function applyDamage(state: GameState, target: Unit | Building, amount: number, attacker?: Unit): number {
   let dealt = amount;
+  // Down (a squad hero waiting to be got up): nothing more can hurt it.
+  if (!('tx' in target) && target.downed) return 0;
   if (!('tx' in target)) {
     dealt = amount * unitStats(state, target).taken * armourMult(state, target, attacker);
     target.lastCombat = state.tick;
@@ -178,6 +180,7 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
   if (state.tick < h.readyAt[slot]!) return 'ON_COOLDOWN';
   if (stunned(u)) return 'STUNNED';
   if (state.tick < u.busyUntil || u.push) return 'BUSY';
+  if (u.downed) return 'HERO_DEAD';
   // Both hands on the cargo (a squad mission): no weapons, no skills until it is put down.
   if (u.carrying) return 'CARRYING';
   const n = skillNumbers(state, h, skill);

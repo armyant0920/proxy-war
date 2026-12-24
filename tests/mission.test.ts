@@ -87,7 +87,9 @@ describe('squad mission', () => {
   });
 
   it('a fallen hero comes back next to a teammate; all down at once loses', () => {
+    // (No going down first: tests/downed.test.ts has that.)
     const s = quiet();
+    s.mission!.downed = undefined;
     const h0 = hero(s, 0);
     h0.hp = 0;
     run(s, 2);

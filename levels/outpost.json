@@ -21,6 +21,10 @@
   "grow": 0.35
  },
  "respawn": 15,
+ "downed": {
+  "bleed": 20,
+  "revive": 3
+ },
  "switchHold": 6,
  "bombHold": 10,
  "bombTimer": 60,

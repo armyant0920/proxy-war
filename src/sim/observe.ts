@@ -36,6 +36,8 @@ export interface ObsUnit {
   casting?: number;
   /** A lurker still buried (seen because someone is close). */
   burrowed?: boolean;
+  /** A squad hero down (v0.58.1): ticks until it dies unless got up, and 0..1 of a teammate getting it up. */
+  downed?: { in: number; revive: number };
 }
 
 /** A destructible obstacle (always visible: it is part of the map). */
@@ -252,6 +254,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (!unitVisibleTo(state, u, pid)) continue;
     const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u), fx: u.fx, fy: u.fy };
     if (u.burrowed) o.burrowed = true;
+    if (u.downed && state.mission?.downed) o.downed = { in: Math.max(0, u.downed.until - state.tick), revive: Math.min(1, u.downed.progress / Math.max(1, state.mission.downed.revive)) };
     if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.push) o.pushed = true;
