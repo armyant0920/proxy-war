@@ -125,6 +125,8 @@ export function hashState(state: GameState): string {
     str(d.mission);
     num(d.share);
   }
+  // A squad mission's tally (v0.60); head-to-head hashes stay as they were.
+  if (state.mission) for (const k of state.mission.tally.kills) num(k);
   num(state.winner ?? -1);
   return (h >>> 0).toString(16).padStart(8, '0');
 }

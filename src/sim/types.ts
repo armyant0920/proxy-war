@@ -86,7 +86,7 @@ export interface Unit {
   /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
   lastCombat: number;
   /** Where the one that last hurt it stood, and when (instincts turn to look). */
-  hurtBy?: { x: number; y: number; tick: number };
+  hurtBy?: { x: number; y: number; tick: number; by?: PlayerId };
   /** Who last threw a blast it had to step out of, from where, and when (it shoots that one first). */
   shelledBy?: { id: EntityId; x: number; y: number; tick: number };
   /** The nest (an obstacle id) it came out of (each nest keeps only so many out at once). */
@@ -340,9 +340,9 @@ export interface MissionObjective {
    * switch: held together with the other switches of its step to open doors; bomb: plant it;
    * extract: everyone gets here; hold: keep a hero in the zone (no creature in it) until the time
    * is up; cargo: pick it up and carry it to the `drop`; sample: walk over it; hunt: these
-   * creatures fall (v0.55).
+   * creatures fall (v0.55); survive: stay alive until the time is up (v0.60; nothing to stand on).
    */
-  kind: 'switch' | 'bomb' | 'extract' | 'hold' | 'cargo' | 'drop' | 'sample' | 'hunt';
+  kind: 'switch' | 'bomb' | 'extract' | 'hold' | 'cargo' | 'drop' | 'sample' | 'hunt' | 'survive';
   /** Which step of the mission it belongs to (only that step's objectives can be worked). */
   step: number;
   /** cargo: the hero carrying it (0: on the ground). */
@@ -421,6 +421,10 @@ export interface Mission {
   downed?: { bleed: number; revive: number };
   /** Squad XP and level for this mission only (v0.55; see Level.growth). */
   growth?: { xp: number; level: number; levels: number[]; pool: string[]; step: number };
+  /** Creatures each squad seat brought down (index: place in `squad`; the last hit counts; v0.60). */
+  tally: { kills: number[] };
+  /** Teammates leave what is in front of the leader to the leader (see Level.leaderFirst). */
+  leaderFirst?: boolean;
 }
 
 /**
@@ -429,7 +433,7 @@ export interface Mission {
  * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `n` a nest, and any
  * character listed in `creatures` a creature of that type.
  */
-export type MissionPhase = 'door' | 'bomb' | 'extract' | 'hold' | 'carry' | 'hunt' | 'collect' | 'won' | 'lost';
+export type MissionPhase = 'door' | 'bomb' | 'extract' | 'hold' | 'carry' | 'hunt' | 'collect' | 'survive' | 'won' | 'lost';
 
 /**
  * One step of a level's mission (v0.55), done in order. `at`/`to`/`target`: layout characters
@@ -437,14 +441,18 @@ export type MissionPhase = 'door' | 'bomb' | 'extract' | 'hold' | 'carry' | 'hun
  * `text`: what the squad is told when the step starts (plain words; a default otherwise).
  */
 export interface LevelStep {
-  do: 'switches' | 'bomb' | 'hold' | 'carry' | 'hunt' | 'collect' | 'extract';
+  do: 'switches' | 'bomb' | 'hold' | 'carry' | 'hunt' | 'collect' | 'extract' | 'survive';
   at?: string;
   to?: string;
   /** hunt: the layout character of the creatures to bring down. */
   target?: string;
   /** switches: the door group (layout character) they open. */
   opens?: string;
-  /** hold: seconds to hold the zone; its radius in tiles (default 3). collect: seconds to take each sample (0: walk over it). */
+  /**
+   * hold: seconds to hold the zone; its radius in tiles (default 3). collect: seconds to take each
+   * sample (0: walk over it). survive (v0.60): seconds to stay alive; then the next step (nothing
+   * to stand on or work: its `waves` are the point, and they come for whichever hero is nearest).
+   */
   /**
    * While this step runs (v0.56.2): every `every` seconds `size` creatures (of `kinds`) come out
    * of the hidden spots and cracks (`n`, `v`) out of sight and charge its spot; at most `cap`
@@ -463,9 +471,18 @@ export interface Level {
   /**
    * Squad growth in this level only (v0.55): squad XP needed for each level (index = level - 1,
    * so it starts at 0), XP for each step done, and the upgrades (talent ids) offered three at a
-   * time. Bugs give their `creature.xp`, obstacles their `xp` (a hive).
+   * time. Bugs give their `creature.xp`, obstacles their `xp` (a hive). `kit` (v0.60): talents
+   * every hero has from the start of this level.
    */
-  growth?: { levels: number[]; step?: number; pool: string[] };
+  growth?: { levels: number[]; step?: number; pool: string[]; kit?: string[] };
+  /**
+   * With a person leading (v0.60): teammates do not pick, by themselves, bugs that are in front
+   * of the leader and not yet close to anyone: those are the leader's to shoot. Off while the
+   * leader is down or badly hurt. Absent: teammates shoot whatever they see, as before.
+   */
+  leaderFirst?: boolean;
+  /** A one-round game (menus and the end screen only: a score, a best list, "again"; v0.60). */
+  arcade?: boolean;
   /** A hero brought to 0 hp goes down first (v0.58.1): seconds it lasts down, seconds a teammate next to it takes to get it up. */
   downed?: { bleed: number; revive: number };
   /** One or two plain sentences for the level list: what is special here. */

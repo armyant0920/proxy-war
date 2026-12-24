@@ -17,6 +17,14 @@ export function creatureXp(state: GameState, u: Unit): void {
   squadXp(state, state.content.units[u.type]?.creature?.xp ?? 0);
 }
 
+/** One of the creatures fell: a kill for the seat that hit it last (v0.60; the mission's tally). */
+export function creditKill(state: GameState, u: Unit): void {
+  const m = state.mission;
+  if (!m || u.owner !== m.creatures || u.hurtBy?.by === undefined) return;
+  const i = m.squad.indexOf(u.hurtBy.by);
+  if (i >= 0) m.tally.kills[i] = (m.tally.kills[i] ?? 0) + 1;
+}
+
 /** XP for the squad when an obstacle worth some (a hive) breaks. */
 export function propXp(state: GameState, p: Prop): void {
   if (state.mission?.growth) squadXp(state, state.content.props[p.type]?.xp ?? 0);

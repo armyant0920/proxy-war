@@ -2022,7 +2022,7 @@ const MISSION_OPEN_KEY = 'proxy-war:mission-open';
 const GUN_HEIGHT = 0.9;
 
 /** What each mission spot is called on the field. */
-const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標' };
+const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標', survive: '' };
 
 /** Spots the hero works with the action button (samples are picked up by walking over them). */
 const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo', 'sample']);

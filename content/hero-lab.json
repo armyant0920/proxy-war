@@ -85,7 +85,7 @@
       "damage": 20,
       "range": 5.5,
       "cooldown": 0.7,
-      "speed": 3.3,
+      "speed": 4.0,
       "sight": 10,
       "radius": 0.45,
       "cost": 0,
@@ -209,7 +209,7 @@
       "kind": "effects",
       "target": "direction",
       "range": 3.5,
-      "cooldown": 12,
+      "cooldown": 8,
       "unlock": 1,
       "windup": 0.2,
       "p": {
@@ -247,7 +247,7 @@
     },
     "assault_rifle": {
       "name": "突擊步槍",
-      "text": "rapid fire: each shot stops at the first thing in its way A 30-round magazine; reloading takes 1.8 s (it reloads itself when empty).",
+      "text": "rapid fire: each shot stops at the first thing in its way A 30-round magazine; reloading takes 1.3 s (it reloads itself when empty).",
       "kind": "effects",
       "target": "direction",
       "range": 12,
@@ -255,10 +255,10 @@
       "unlock": 1,
       "weapon": true,
       "p": {
-        "damage": 14,
+        "damage": 18,
         "speed": 36,
         "mag": 30,
-        "reload": 1.8,
+        "reload": 1.3,
         "pierce": 0
       },
       "effects": [
@@ -278,19 +278,20 @@
     },
     "pump_shotgun": {
       "name": "霰彈槍",
-      "text": "a wide blast in front, slow to reload; cover blocks it 6 shells; reloading takes 2.4 s.",
+      "text": "a wide blast in front, slow to reload; cover blocks it 6 shells; reloading takes 1.8 s.",
       "kind": "effects",
       "target": "direction",
       "range": 4.5,
-      "cooldown": 0.9,
+      "cooldown": 0.7,
       "unlock": 1,
       "weapon": true,
       "p": {
-        "damage": 60,
+        "damage": 80,
         "radius": 4.5,
         "angle": 55,
         "mag": 6,
-        "reload": 2.4
+        "reload": 1.8,
+        "knock": 0.6
       },
       "effects": [
         {
@@ -308,7 +309,7 @@
             },
             {
               "do": "knockback",
-              "distance": 0.6,
+              "distance": "$knock",
               "time": 0.12
             }
           ]
@@ -326,7 +327,7 @@
       "p": {
         "damage": 130,
         "radius": 2.3,
-        "fuse": 0.7
+        "fuse": 0.4
       },
       "effects": [
         {
