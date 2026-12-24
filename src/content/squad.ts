@@ -7,6 +7,7 @@ import corridors from '../../levels/corridors.json';
 import corners from '../../levels/corners.json';
 import gasfield from '../../levels/gasfield.json';
 import outpost from '../../levels/outpost.json';
+import arcade from '../../levels/arcade.json';
 import type { Level } from '../sim/types';
 import { compileContent } from './compile';
 import { LAB_SOURCE, overlaySource } from './lab';
@@ -32,3 +33,11 @@ export const SQUAD_LEVELS: { id: string; level: Level }[] = [
   // 8: the open demo level (v0.56): steps, growth, supplies and the titan.
   { id: 'outpost', level: outpost as unknown as Level },
 ];
+
+/** One-round levels (v0.60; `arcade: true`): not part of the order above, picked on their own. */
+export const ARCADE_LEVELS: { id: string; level: Level }[] = [{ id: 'arcade', level: arcade as unknown as Level }];
+
+/** Any squad level by id (the ordered ones, then the one-round ones). */
+export function squadLevel(id: string): { id: string; level: Level } | undefined {
+  return SQUAD_LEVELS.find((l) => l.id === id) ?? ARCADE_LEVELS.find((l) => l.id === id);
+}

@@ -71,6 +71,7 @@ const PHASE_TALK: Record<MissionPhase, string> = {
   carry: 'carry the cargo to where it goes (the carrier cannot shoot; the others cover it)',
   hunt: 'bring down the marked target',
   collect: 'pick up every sample (walk over them)',
+  survive: 'stay alive until the timer runs out (bugs keep coming; stay together)',
   won: 'won',
   lost: 'lost',
 };

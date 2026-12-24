@@ -37,7 +37,7 @@ if (!files.length) {
     console.log(`content/hero-lab.json over default.json: OK  — ${Object.keys(c.statuses).length} statuses, ${Object.keys(c.props).length} obstacles, ${Object.keys(c.heroes).length} heroes, ${Object.keys(c.skills).length} skills`);
   }
   // Squad missions: content/squad.json over that, and the levels build.
-  const { SQUAD_SOURCE, SQUAD_LEVELS } = await import('../src/content/squad');
+  const { SQUAD_SOURCE, SQUAD_LEVELS, ARCADE_LEVELS } = await import('../src/content/squad');
   const sqErrors = validateContent(SQUAD_SOURCE);
   if (sqErrors.length) {
     bad++;
@@ -45,7 +45,7 @@ if (!files.length) {
   } else {
     const { createMission } = await import('../src/sim/mission');
     const sq = compileContent(SQUAD_SOURCE);
-    for (const { id, level } of SQUAD_LEVELS) {
+    for (const { id, level } of [...SQUAD_LEVELS, ...ARCADE_LEVELS]) {
       try {
         const s = createMission(level, sq);
         console.log(`content/squad.json + levels/${id}.json: OK  — ${s.map.width}×${s.map.height}, ${s.mission!.objectives.length} objectives, ${s.units.length} units`);

@@ -8,7 +8,7 @@ const fire = (s: GameState) => applyCommand(s, 0, { type: 'useSkill', slot: 0, x
 const until = (s: GameState, f: () => boolean, max = 400) => { for (let i = 0; i < max && !f(); i++) step(s); };
 
 describe('magazines', () => {
-  it('the rifle fires 30, then reloads by itself for 1.8 s before it can fire again', () => {
+  it('the rifle fires 30, then reloads by itself for 1.3 s before it can fire again', () => {
     const s = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1, [0, 1, 2, 3]);
     s.units = s.units.filter((u) => s.mission!.squad.includes(u.owner));
     const rifle = () => observe(s, 0).hero!.skills[0]!;
@@ -18,9 +18,11 @@ describe('magazines', () => {
       expect(fire(s)).toEqual({ ok: true });
     }
     expect(rifle().ammo).toBe(0);
-    expect(rifle().reloadIn).toBe(36);
+    const reload = Math.round(SQUAD_CONTENT.skills.assault_rifle!.p!.reload as number * 20); // 1.3 s (v0.60: it was 1.8)
+    expect(reload).toBe(26);
+    expect(rifle().reloadIn).toBe(reload);
     expect(fire(s)).toEqual({ ok: false, reason: 'ON_COOLDOWN' });
-    for (let i = 0; i < 35; i++) step(s);
+    for (let i = 0; i < reload - 1; i++) step(s);
     expect(fire(s)).toEqual({ ok: false, reason: 'ON_COOLDOWN' });
     step(s);
     expect(rifle().ammo).toBe(30);
@@ -50,6 +52,6 @@ describe('magazines', () => {
     expect(observe(s, 0).hero!.skills[0]).toMatchObject({ mag: 45, ammo: 45 });
     fire(s);
     applyCommand(s, 0, { type: 'reload', slot: 0 });
-    expect(observe(s, 0).hero!.skills[0]!.reloadIn).toBe(Math.round(1.8 * 0.65 * 20));
+    expect(observe(s, 0).hero!.skills[0]!.reloadIn).toBe(Math.round(1.3 * 0.65 * 20));
   });
 });
