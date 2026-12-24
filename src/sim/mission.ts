@@ -102,7 +102,13 @@ function groundOf(g: NonNullable<Level['ground']>, width: number, height: number
 }
 
 /** A fresh mission: the level, four heroes, the creatures placed. */
-export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
+/** What a mission can start with beyond its level (v0.60): upgrades every hero carries in (a campaign's kit). */
+export interface MissionStart {
+  /** Talent ids, the same for all four heroes; ids the content does not have are left out. */
+  talents?: string[];
+}
+
+export function createMission(level: Level, content: Content, seed = 1, humans: PlayerId[] = [0], start: MissionStart = {}): GameState {
   const parsed = parse(level);
   const { map, starts, props, creatures, nests, crevices } = parsed;
   if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
@@ -162,11 +168,13 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
   state.mission = mission;
   // Weapon crates the level lays out (W): supplies of the 'arms' kind from the start.
   layPickups(state, 'arms', parsed.marks.W ?? []);
+  // Carried in (a campaign's kit): every seat the same, none favoured.
+  const carried = (start.talents ?? []).filter((t) => typeof t === 'string' && !!content.talents[t]);
   SQUAD_SEATS.forEach((pid, i) => {
     const h = content.heroes[level.hero]!;
-    // The level's kit (v0.60): talents everyone starts with here.
+    // The level's kit (v0.60): talents everyone starts with here; then what was carried in.
     const kit = (level.growth?.kit ?? []).filter((t) => content.talents[t]);
-    state.players[pid]!.hero = { id: level.hero, level: 1, xp: 0, talents: [...kit], unitId: null, respawnAt: null, readyAt: h.skills.map(() => 0) };
+    state.players[pid]!.hero = { id: level.hero, level: 1, xp: 0, talents: [...kit, ...carried.filter((t) => !kit.includes(t))], unitId: null, respawnAt: null, readyAt: h.skills.map(() => 0) };
     const u = createUnit(state, pid, level.hero, starts[i]!.x, starts[i]!.y);
     state.players[pid]!.hero!.unitId = u.id;
     u.hp = maxHp(state, u);

@@ -54,6 +54,15 @@ if (!files.length) {
         console.log(`levels/${id}.json: ${(e as Error).message}`);
       }
     }
+    // The campaign: its chapters name real levels, and every creature is introduced before (or when) it shows up.
+    const { SQUAD_CAMPAIGN } = await import('../src/content/squad');
+    const { campaignErrors, levelFoes } = await import('../src/content/campaign');
+    const levels = Object.fromEntries(SQUAD_LEVELS.map((l) => [l.id, { creatures: levelFoes(l.level) }]));
+    const campErrors = campaignErrors(SQUAD_CAMPAIGN, levels, sq.units);
+    if (campErrors.length) {
+      bad++;
+      console.log(`content/campaign.json:\n${campErrors.map((e) => `  ${e}`).join('\n')}`);
+    } else console.log(`content/campaign.json: OK  — ${SQUAD_CAMPAIGN.chapters.length} chapters`);
   }
 }
 process.exit(bad ? 1 : 0);

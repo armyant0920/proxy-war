@@ -1,4 +1,4 @@
-import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, createMission, hashState, step, type Command, type Content, type GameState, type Level, type QueuedCommand } from '../sim/index';
+import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, createMission, hashState, step, type Command, type Content, type GameState, type Level, type MissionStart, type QueuedCommand } from '../sim/index';
 import type { ContentSource } from '../content/types';
 import { mapFromSource, mapRulesFor, validateMap, type MapSource } from '../maps/format';
 import type { GameMap } from '../sim/types';
@@ -43,7 +43,7 @@ export interface ReplayFile {
    * A squad mission (hero test area): the level it was played on and the seats people played
    * (the others ran on instincts). Absent: an ordinary match.
    */
-  mission?: { level: Level; humans: number[] };
+  mission?: { level: Level; humans: number[]; start?: MissionStart };
   /** Squad missions: what the captain said and what each teammate was told, by tick. */
   talk?: TalkEntry[];
   /** Client context, to restore the same view. */
@@ -160,7 +160,7 @@ export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
 /** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
   const content = replayContent(r);
-  const state = r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans) : createGame({ seed: r.seed, content, map: replayMap(r, content) });
+  const state = r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans, r.mission.start) : createGame({ seed: r.seed, content, map: replayMap(r, content) });
   const cursor = new ReplayCursor(r);
   advanceReplay(state, cursor, until);
   if (state.tick >= r.tick) applyTrailing(state, cursor);

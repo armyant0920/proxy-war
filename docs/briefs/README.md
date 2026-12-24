@@ -11,6 +11,7 @@
 | `modeling.md` 建模與編輯器改進建議 | 評估、建議、效能預算、範例模型 | 驗收標準逐條；Claude 綜合後做範例 |
 | `creatures-next.md` 之後關卡的新怪物（第 3 版，10 種） | 每種怪物的定位、外觀、行為、察覺、應對（文字） | 驗收標準逐條；Claude 挑選綜合後寫進 `docs/creature-design.md` |
 | `rts-bug-faction.md` RTS 對抗的蟲族陣營設計稿 | 陣營概念、經濟、兵種、英雄、建築、對位、平衡假設、待決定的問題（文字） | 驗收標準逐條；Claude 綜合後整理問題給使用者決定，定案才實作 |
+| `story.md` 戰役的簡報與結語（九關） | 每關的簡報、結語、章節短名（JSON） | `npm run pack:check -- story 檔案`；Claude 併進 `content/campaign.json` 後在戰役的簡報畫面看 |
 
 各家表現記在 `scorecard.md`。
 
@@ -29,13 +30,15 @@
 | 地表外觀包（`grounds.md`：損壞地板、實驗室地磚、碎石、焦土……） | 8 種 | 同題多發後挑；遊戲的檢查器驗格式 | ✔ 收到 3 份，挑 8 種放進遊戲（`integration.md`） |
 | 背景音樂包（`music.md`：探索、交戰、撤離倒數、勝利、失敗） | 5 首 | 同題多發後挑；音效編輯器的「音樂」可以直接貼上試聽 | ✔ 收到 3 份，用了其中一份的五首（`integration.md`） |
 | RTS 對抗的蟲族陣營設計稿（`rts-bug-faction.md`） | 1 份陣營設計 | 同題多發（2～3 家），Claude 綜合後整理要你決定的問題 | ⏳ 收到 Grok 1 份（`integration.md`「第六批」），等其他家 |
+| 戰役的簡報與結語（`story.md`：九關的關前簡報、過關結語、章節短名） | 1 套 | 同題多發（2～3 家）後挑或混用；`npm run pack:check -- story` | ✅ 可以發（v0.60 起遊戲裡有第一版文字，格式與驗收在工作包裡） |
+| 開闊版的關卡重畫（`levels.md`：折角走廊、對角開關兩張舊地圖走位空間小） | 2 張 | 同題多發後挑；`npm run pack:check -- level` | ⏳ 前置：`levels.md` 還是 v0.52 的格式（只有開關→炸彈→撤離），要先補上任務步驟（`steps`）的說明才能發 |
 | 建模與編輯器的改進建議（`modeling.md`） | 建議＋選做一個範例模型 | 同題多發（2～4 家），Claude 綜合後做範例給使用者比較 | ✔ 已整合（v0.50.0，`integration.md`「第二批」） |
 
 開發這邊做出新的格式或發現適合外包的資源時，會在回報裡提出並更新這張表。
 
 **署名**：每份工作包都要求製作者署名。資料類（地表、音樂、音效、台詞、關卡）署名寫在 JSON 裡面（最外層 `by`、`date`，內容放在 `grounds`／`songs`／`sounds`／`lines`／`level`），成品被單獨複製出去也帶著，檢查器沒看到署名會退件；文字類（設定稿、建議）第一行寫「製作：AI 名稱與版本｜日期」。整合時把署名記進 `integration.md`。
 
-**成品回來時**：把 AI 的整段回覆存成檔案（或直接貼給開發的 Claude），用 `npm run pack:check -- <level|lines|grounds|music|sounds> 檔案` 檢查（遊戲自己的檔案加 `--own`，不需要署名），會用白話列出哪裡不對；通過了就能套進遊戲。
+**成品回來時**：把 AI 的整段回覆存成檔案（或直接貼給開發的 Claude），用 `npm run pack:check -- <level|lines|grounds|music|sounds|story> 檔案` 檢查（遊戲自己的檔案加 `--own`，不需要署名），會用白話列出哪裡不對；通過了就能套進遊戲。
 
 ## 派工方式
 

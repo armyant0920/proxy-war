@@ -19,6 +19,7 @@
     "mcp": "tsx src/mcp/main.ts",
     "balance": "tsx scripts/balance.ts",
     "squad:time": "tsx scripts/squad-time.ts",
+    "squad:curve": "tsx scripts/squad-curve.ts",
     "arcade:time": "tsx scripts/arcade-time.ts",
     "hero:versus": "tsx scripts/hero-versus.ts",
     "content:validate": "tsx scripts/content-validate.ts",

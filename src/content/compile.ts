@@ -138,6 +138,7 @@ export function validateContent(src: unknown): ContentError[] {
         }
         if (c.line !== undefined && typeof c.line !== 'boolean') err(`${p}.creature.line`, 'must be true or false');
         if (c.look !== undefined && typeof c.look !== 'string') err(`${p}.creature.look`, 'must be a name');
+        if (c.tip !== undefined && (typeof c.tip !== 'string' || !c.tip.trim())) err(`${p}.creature.tip`, 'must be a sentence');
       }
     }
     if (u.cone !== undefined) {

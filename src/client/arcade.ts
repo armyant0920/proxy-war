@@ -141,5 +141,5 @@ export function arcadeHelpHtml(name: string, touch: boolean, bestScore: number |
     <li>打倒蟲就升級，升級時上方出現「可以選強化」，點開挑一個（選的時候遊戲會停下來等你）</li>
     <li>遠處的蟲留給你打，隊員顧你的兩側和背後、倒下會來救你。綠色武器箱只有你能撿</li></ul>
     <p class="dim">${bestScore !== null ? `這台裝置的最高分：${num(bestScore)}` : '這台裝置還沒有紀錄'}。</p>
-    <p><button data-hl="help" class="hl-again">開始</button> <button data-hl="pick:hive">其他關卡</button></p>`;
+    <p><button data-hl="help" class="hl-again">開始</button> <button data-hl="levels">其他關卡</button></p>`;
 }

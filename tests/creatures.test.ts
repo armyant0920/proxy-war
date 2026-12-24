@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { applyCommand, createMission, observe, step, CREATURE_SEAT, type GameState, type Unit } from '../src/sim/index';
-import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
+import { applyCommand, createMission, observe, step, CREATURE_SEAT, type GameState, type Level, type Unit } from '../src/sim/index';
+import { SQUAD_CONTENT } from '../src/content/squad';
+import classicHive from './fixtures/hive-classic.json';
+
+// How creatures behave is tested on a level of its own (the first level as it was before the
+// campaign reworked it, v0.60): the campaign's levels can then change without these moving.
+const HIVE_LEVEL = classicHive as unknown as Level;
 import { createUnit } from '../src/sim/entities';
 import { placeProp } from '../src/sim/effects';
 
