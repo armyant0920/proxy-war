@@ -3,7 +3,7 @@
 // into an ordinary picture. Coarser than the real thing (flat facets, no ink lines but a dark
 // edge round each shape, a smaller picture stretched to fit), but the characters are characters,
 // not discs. It reads the scene only; nothing here needs WebGL.
-import { THREE } from '../art/rig';
+import { THREE } from './rig';
 
 /** About how many pixels the picture has at most (it is stretched over the field). */
 const BUDGET = 520_000;

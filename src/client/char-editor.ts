@@ -9,7 +9,7 @@ import { parseSpec, type ParsedSpec } from '../art/spec';
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
 import { CREATURE_INTRO, FORMAT, HERO_INTRO, PROMPT_INTRO } from '../art/format';
 import { esc } from './html';
-import { Soft3D } from './soft-3d';
+import { Soft3D } from '../art/soft-3d';
 
 const SUN = new THREE.Vector3(-4, 10, 6).normalize();
 

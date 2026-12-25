@@ -129,6 +129,10 @@ function menuActions(app: App, el: HTMLElement, a: string | undefined): void {
     case 'gmClose':
       app.closeGameMenu();
       return;
+    case 'unitLook':
+      app.unitLook.toggle();
+      app.openGameMenu();
+      return;
     case 'toMenu':
       app.enterMenu();
       return;

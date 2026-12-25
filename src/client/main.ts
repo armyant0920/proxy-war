@@ -79,6 +79,7 @@ import { debugRevealObservation, type DebugObservation } from '../gateway/debug'
 import type { NoteEntry } from '../gateway/notes';
 import { RemoteLink, detectServer, type ServerInfo } from './remote';
 import { ART_BAR_HELP, fmtTime, HELP_HTML, REASON_TEXT, reasonText, watchHelpHtml } from './text';
+import { UnitLook } from './unit-look';
 import { Camera, PLAYER_NAMES, pickEntity, playerColor } from './view';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -165,6 +166,8 @@ export class App {
   artProgress: number | null = null;
   /** The test bar on the battlefield is showing. */
   artOn = false;
+  /** Models (or the plain shapes) on the battlefield outside the art test area. */
+  unitLook = new UnitLook(this.renderer);
   private charEditor: CharEditor | null = null;
   private heroLab: import('./hero-lab').HeroLab | null = null;
   private artJob = 0;
@@ -645,6 +648,7 @@ export class App {
       frameMs: this.renderer.frameMs,
       leaveLabel: leave,
       paused: this.paused,
+      models: this.unitLook.models,
     });
   }
 
@@ -1335,6 +1339,7 @@ export class App {
     // paused, and drawing it every frame anyway (the field, the minimap, the panels) only took
     // time from the frame that is seen.
     if (this.heroLab?.isOpen && !this.remote) { this.last = now; requestAnimationFrame(this.frame); return; }
+    this.unitLook.sync(this.obs, this.artOn || this.artProgress !== null);
     const dt = Math.min(250, now - this.last);
     this.last = now;
     if (this.remote) {
