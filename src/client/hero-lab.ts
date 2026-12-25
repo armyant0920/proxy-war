@@ -1960,6 +1960,8 @@ export class HeroLab {
     if (music) music.textContent = isMusicOff() ? '音樂：關' : '音樂：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
       const [k, v] = (b.dataset.hl ?? '').split(':');
+      // (Only the switches this bar owns: a chosen chapter or level keeps its own mark.)
+      if (k !== 'mode' && k !== 'waves' && k !== 'el' && k !== 'perfoff') return;
       b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el) || (k === 'perfoff' && this.diagOff(v!)));
     });
   }
