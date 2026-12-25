@@ -392,14 +392,14 @@
     0.2,
     -0.1
    ],
-   "color": "chitin",
+   "color": "team",
    "cut": 0.5,
    "rot": [
     -32,
     0,
     0
    ],
-   "shade": "chitinLight",
+   "shade": "teamDark",
    "seg": 9
   },
   {

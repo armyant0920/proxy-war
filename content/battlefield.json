@@ -5,7 +5,7 @@
   "themes": [
     {
       "id": "desert", "name": "沙漠",
-      "base": "sand", "accents": ["gravel_quarry", "cracked_concrete"], "point": "cracked_concrete",
+      "base": "sand", "accents": ["gravel_quarry", "cracked_concrete"], "point": "metal",
       "rock": { "rock": "#857b69", "rockLight": "#a39985", "rockDark": "#5f574b" },
       "scrap": { "rock": "#7d7566", "rockLight": "#958b78", "rockDark": "#575044" },
       "stone": { "rock": "#998f7b", "rockLight": "#b3a992", "rockDark": "#746b5b" }
