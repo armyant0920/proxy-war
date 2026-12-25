@@ -1,11 +1,11 @@
 // Press-to-motion and click-to-shot delay, on a stepped clock (results do not depend on how fast this machine draws).
 // The lead's measuring tool of 12/25 (scratch/feel/measure.mjs), with the lane game added:
-// node scripts/feel-delay.mjs ours|lanes <dist-single/index.html> [n]  |  ref <a reference game's html> [n]
+// node scripts/feel-delay.mjs ours|lanes <dist-single/index.html> [n] [hero id]  |  ref <a reference game's html> [n]
 // "ours": the squad screen (landing level); "lanes": 英雄對抗, where the own hero is drawn ahead of the game and
 // an attack's first drawn sign is its clip starting at the press (the shot itself follows at the next game step: also printed).
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
-const [which, file, nArg] = process.argv.slice(2);
+const [which, file, nArg, heroId] = process.argv.slice(2);
 const N = Number(nArg ?? 24);
 const b = await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await b.newContext({ viewport: { width: 1280, height: 760 } })).newPage();
@@ -17,6 +17,8 @@ const hero = () => page.evaluate(() => { const a = document.querySelector('#hero
 if (which === 'lanes') {
   await page.click('[data-action=mmHeroLanes]');
   await page.waitForSelector('#herolab.lanes:not([hidden])');
+  // (v0.64: the card offers the heroes; another than the first is picked there, e.g. `bulwark` for the swing.)
+  if (heroId) await page.click(`#hlHelp [data-hl="hero:${heroId}"]`);
   await page.click('#hlHelp [data-hl=help]');
   await page.waitForFunction(() => !!document.querySelector('#herolab')?.dataset.heroAt);
   read = hero;
@@ -64,8 +66,10 @@ for (let i = 0; i < N; i++) {
   if (stop > 0) out.stop.push(stop);
 }
 // attack: press, first sign
+// (v0.64: a lane hero's basic attack comes about once a second, so each press waits until the last
+// one's wait is over; a press during that wait answers when the wait ends, which is the game's rule, not delay.)
 for (let i = 0; i < N; i++) {
-  await step(700 + ((i * 7) % 50));
+  await step((which === 'lanes' ? 1300 : 700) + ((i * 7) % 50));
   const base = await read();
   await page.mouse.down();
   let shot = -1, act = -1;

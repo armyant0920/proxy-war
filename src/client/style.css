@@ -720,7 +720,7 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab.lanes .hl-skill .hl-k { font-size: 12px; font-weight: 800; color: #fff; background: rgba(0,0,0,0.55); border-radius: 4px; padding: 0 4px; }
 #herolab.lanes .hl-skills { align-items: flex-end; }
 @media (pointer: coarse) {
-  #herolab .lk-score { top: 4px; font-size: 11px; gap: 8px; padding: 3px 9px; }
+  #herolab .lk-score { top: 46px; font-size: 11px; gap: 8px; padding: 3px 9px; }
   #herolab .lk-score .t { font-size: 14px; min-width: 40px; }
   #herolab.lanes .hl-skills { grid-template-columns: repeat(3, 60px); }
   #herolab.lanes .hl-skill, #herolab.lanes .hl-skill.ult { width: 60px; height: 60px; }
