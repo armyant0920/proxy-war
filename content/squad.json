@@ -1365,6 +1365,7 @@
       ]
     },
     "up_burn": {
+      "once": true,
       "name": "燃燒彈頭",
       "text": "assault rifle hits set the bug alight: it burns (24 damage a second) for 2 seconds, kept going while you keep hitting it",
       "mods": [],
@@ -1382,6 +1383,7 @@
       ]
     },
     "up_mark": {
+      "once": true,
       "name": "標記彈",
       "text": "assault rifle hits mark the bug: it takes more damage from everyone for a moment",
       "mods": [],
@@ -1399,7 +1401,7 @@
       ]
     },
     "up_pierce": {
-      "name": "穿甲彈",
+      "name": "貫穿彈",
       "text": "assault rifle rounds go through bugs and hit the ones behind",
       "mods": [
         {
@@ -1432,6 +1434,7 @@
       ]
     },
     "up_nade_stun": {
+      "once": true,
       "name": "震撼手榴彈",
       "text": "grenades stun what they hit",
       "mods": [],

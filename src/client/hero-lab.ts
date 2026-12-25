@@ -171,6 +171,7 @@ export class HeroLab {
    * the 3D layer's smoothed edges (aa). The 2D layers' switches are the renderer's `off`.
    */
   private diag = { gl: false, glhide: false, aa: false };
+  private feetHeld = false;
   private diagOff(v: string): boolean {
     return v === 'fog' || v === 'fx' ? this.renderer.off[v] : !!this.diag[v as keyof HeroLab['diag']];
   }
@@ -1247,6 +1248,10 @@ export class HeroLab {
       say(near, key, 3000);
     };
     if (pm && m.nests && pm.nests && m.nests.left < pm.nests.left) anyone('hive_down');
+    // Your feet are held (a web): said, with the way out (unsaid, it read as the controls failing).
+    const held = !!me?.buffs?.includes('status:root') && !me.downed;
+    if (held && !this.feetHeld) this.toast(this.touch ? '被黏網纏住了，走不動：按「翻滾」掙脫' : '被黏網纏住了，走不動：按 Shift 翻滾掙脫');
+    this.feetHeld = held;
     // Teammates going down and getting up.
     if (pm) {
       const was = new Map(this.prev?.units.map((u) => [u.id, !!u.downed] as const) ?? []);

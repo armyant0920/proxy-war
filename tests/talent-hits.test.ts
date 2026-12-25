@@ -4,6 +4,7 @@ import { createMission, observe, step, CREATURE_SEAT, type GameState, type Unit 
 import { HIVE_LEVEL, SQUAD_CONTENT } from '../src/content/squad';
 import { createUnit } from '../src/sim/entities';
 import { useSkill } from '../src/sim/heroes';
+import { owe } from '../src/sim/growth';
 
 const hero = (s: GameState, pid: number): Unit => s.units.find((u) => u.id === s.players[pid]!.hero!.unitId)!;
 const run = (s: GameState, n: number) => { for (let i = 0; i < n; i++) step(s); };
@@ -104,5 +105,29 @@ describe('special weapons (v0.58.2)', () => {
     b.hp = 1e5;
     run(s, 40);
     expect(s.players[1]!.hero!.special?.shots ?? 0).toBeLessThan(10);
+  });
+});
+
+describe('an upgrade that adds nothing when taken twice (v0.60.4, TalentDef.once)', () => {
+  it('is not offered again to a hero that has it; ones whose numbers pile up still are', () => {
+    const { s } = yard();
+    const h = s.players[0]!.hero!;
+    const pool = s.mission!.growth!.pool;
+    expect(pool).toContain('up_burn');
+    h.talents.push('up_burn', 'up_nade_stun', 'up_mark', 'up_rifle_dmg');
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      h.offers = undefined; h.owed = 0;
+      owe(s, h);
+      for (const id of h.offers ?? []) seen.add(id);
+      expect(new Set(h.offers).size).toBe(h.offers!.length);
+    }
+    for (const id of ['up_burn', 'up_nade_stun', 'up_mark']) if (pool.includes(id)) expect(seen.has(id)).toBe(false);
+    expect(seen.has('up_rifle_dmg')).toBe(true);
+    // Someone without them is still offered them.
+    const mate = s.players[1]!.hero!;
+    const theirs = new Set<string>();
+    for (let i = 0; i < 200; i++) { mate.offers = undefined; mate.owed = 0; owe(s, mate); for (const id of mate.offers ?? []) theirs.add(id); }
+    expect(theirs.has('up_burn')).toBe(true);
   });
 });
