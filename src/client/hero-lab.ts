@@ -1359,7 +1359,7 @@ export class HeroLab {
    */
   private probe(alpha: number): void {
     const h = this.hero();
-    if (!h) { this.root.dataset.feel = ''; return; }
+    if (!h) { this.root.dataset.feel = ''; this.root.dataset.foe = ''; this.root.dataset.hero = [this.obs.hero?.level ?? 0, 0, ''].join(','); return; }
     const p = this.prev?.units.find((u) => u.id === h.id);
     const sim = { x: p ? p.x + (h.x - p.x) * alpha : h.x, y: p ? p.y + (h.y - p.y) * alpha : h.y };
     const at = this.aheadOn ? this.lead.pos() : sim;
@@ -1370,7 +1370,7 @@ export class HeroLab {
     for (const u of this.obs.units) if (!this.obs.allies.includes(u.owner) && (!foe || Math.hypot(u.x - h.x, u.y - h.y) < Math.hypot(foe.x - h.x, foe.y - h.y))) foe = u;
     const r = this.canvas.getBoundingClientRect();
     const fs = foe ? this.cam.toScreen(foe.x, foe.y) : null;
-    this.root.dataset.foe = foe && fs ? [foe.id, Math.round(r.left + fs.x), Math.round(r.top + fs.y), Math.hypot(foe.x - h.x, foe.y - h.y).toFixed(1), Math.round(foe.hp)].join(',') : '';
+    this.root.dataset.foe = foe && fs ? [foe.id, Math.round(r.left + fs.x), Math.round(r.top + fs.y), Math.hypot(foe.x - h.x, foe.y - h.y).toFixed(1), Math.round(foe.hp), (foe.x - h.x).toFixed(1), (foe.y - h.y).toFixed(1)].join(',') : '';
     this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? ''].join(',');
     const L = this.obs.lanes;
     if (L) this.root.dataset.lane = [L.wave, L.structures.filter((x) => x.side === L.side && !x.standing).length, L.structures.filter((x) => x.side !== L.side && !x.standing).length, L.winner === undefined ? '' : String(L.winner)].join(',');

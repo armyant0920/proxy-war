@@ -173,14 +173,14 @@ async function sequences(dir) {
   // at it by the lock (right button), backing off when hurt: until level 4 (the railgun) or 5 minutes.
   const held = new Set();
   const hold = async (want) => { for (const k of 'wasd') { if (want.includes(k) && !held.has(k)) { held.add(k); await key('keydown', k); } else if (!want.includes(k) && held.has(k)) { held.delete(k); await key('keyup', k); } } };
-  const foe = async () => { const f = (await data('foe')).split(',').map(Number); return f[0] ? { id: f[0], x: f[1], y: f[2], d: f[3] } : null; };
+  const foe = async () => { const f = (await data('foe')).split(',').map(Number); return f[0] ? { id: f[0], x: f[1], y: f[2], d: f[3], dx: f[5], dy: f[6] } : null; };
   const hero = async () => { const h = (await data('hero')).split(','); return { level: Number(h[0]), hp: Number(h[1]), lock: h[2] }; };
   /** Walk until the nearest enemy is `near` tiles away or less (east along the lane while none is in sight). */
   const approach = async (near, maxFrames = 900) => {
     for (let i = 0; i < maxFrames; i += 6) {
       const f = await foe();
       if (f && f.d <= near) break;
-      await hold(!f ? 'd' : `${f.x > cx + 30 ? 'd' : f.x < cx - 30 ? 'a' : ''}${f.y > cy + 30 ? 's' : f.y < cy - 30 ? 'w' : ''}`);
+      await hold(!f ? 'd' : `${f.dx > 0.8 ? 'd' : f.dx < -0.8 ? 'a' : ''}${f.dy > 0.8 ? 's' : f.dy < -0.8 ? 'w' : ''}`);
       await frames(page, 6);
     }
     await hold('');

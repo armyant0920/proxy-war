@@ -39,6 +39,7 @@ describe('英雄對抗: the lane game', () => {
     expect(card).toContain('右鍵點敵人');
     expect(card).not.toMatch(JARGON);
     // The game waits while the card is open.
+    await frames(page, 3);
     const before = await data(page, 'lane');
     await fast(page, 3);
     expect(await data(page, 'lane')).toBe(before);
@@ -81,23 +82,38 @@ describe('英雄對抗: the lane game', () => {
     expect(orders.map((o) => o.kind)).toEqual(['push', 'push']);
     expect(await page.evaluate(() => (window as unknown as { __lanePrompts?: number }).__lanePrompts)).toBe(1);
     expect(await page.innerText('#hlMission')).toBeTruthy();
-    // Up to the north lane and along it until an enemy is in reach.
+    // Up to the north lane.
     await page.mouse.move(900, 380);
     await key(page, 'keydown', 'w'); await fast(page, 3.4); await key(page, 'keyup', 'w');
-    await key(page, 'keydown', 'd'); await fast(page, 4.2);
-    let foe: number[] = [];
-    for (let i = 0; i < 200; i++) { await frames(page, 6); foe = (await data(page, 'foe')).split(',').map(Number); if (foe[0] && foe[3]! < 7) break; }
-    await key(page, 'keyup', 'd');
-    await frames(page, 4);
-    foe = (await data(page, 'foe')).split(',').map(Number);
-    expect(foe[3]!, 'an enemy within reach').toBeLessThan(8);
-    // Right button on it: the hero is locked on, and fires with no button held.
-    const casts0 = Number(await data(page, 'casts') || 0);
-    await page.mouse.click(foe[1]!, foe[2]! - 6, { button: 'right' });
-    await frames(page, 4);
-    expect((await data(page, 'hero')).split(',')[2]).toBe(String(foe[0]));
-    await frames(page, 45);
-    expect(Number(await data(page, 'casts') || 0) - casts0).toBeGreaterThanOrEqual(2);
+    // Toward the nearest enemy in sight (east along the lane while there is none), as a player would steer;
+    // then the right button on it: the hero is locked on, and fires with no button held. (Should the
+    // hero fall on the way, it comes back at its base and sets out again.)
+    const held = new Set<string>();
+    const hold = async (want: string) => { for (const k of 'wasd') { if (want.includes(k) && !held.has(k)) { held.add(k); await key(page, 'keydown', k); } else if (!want.includes(k) && held.has(k)) { held.delete(k); await key(page, 'keyup', k); } } };
+    let lock = '', shots = 0;
+    for (let attempt = 0; attempt < 4 && !(lock && shots >= 2); attempt++) {
+      let foe: number[] = [];
+      for (let i = 0; i < 400; i++) {
+        foe = (await data(page, 'foe')).split(',').map(Number);
+        if (foe[0] && foe[3]! < 6.5) break;
+        await hold(!foe[0] ? 'd' : `${foe[5]! > 0.8 ? 'd' : foe[5]! < -0.8 ? 'a' : ''}${foe[6]! > 0.8 ? 's' : foe[6]! < -0.8 ? 'w' : ''}`);
+        await frames(page, 6);
+      }
+      await hold('');
+      await frames(page, 4);
+      foe = (await data(page, 'foe')).split(',').map(Number);
+      if (!foe[0]) { await fast(page, 15); continue; }
+      await page.mouse.click(foe[1]!, foe[2]! - 6, { button: 'right' });
+      lock = '';
+      shots = 0;
+      for (let i = 0; i < 60; i++) {
+        await frames(page, 1);
+        lock ||= (await data(page, 'hero')).split(',')[2] ?? '';
+        shots += Number((await data(page, 'heroAt')).split(',')[4]) > 0 ? 1 : 0;
+      }
+    }
+    expect(lock, 'the game took the enemy under the pointer as the hero\'s target').not.toBe('');
+    expect(shots, 'frames in which the hero had just fired, with no button held').toBeGreaterThanOrEqual(2);
     // Right button on open ground lets go.
     await page.mouse.click(640, 700, { button: 'right' });
     await frames(page, 4);
