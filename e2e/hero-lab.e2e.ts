@@ -379,7 +379,8 @@ describe('英雄測試區', () => {
     await phone.waitForTimeout(450);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await phone.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('獵鷹：自己判斷'));
-    expect(await phone.textContent('#hlMission')).not.toContain('等你下令');
+    // (The order shows at once; "waiting for your order" goes with the game's next step, a frame or two later.)
+    await phone.waitForFunction(() => !(document.querySelector('#hlMission')?.textContent ?? '').includes('等你下令'), undefined, { timeout: 5_000 });
     // Left to their own judgement, they go and hold the two switches.
     await phone.waitForFunction(() => document.querySelector('#hlMission')?.textContent?.includes('按住的人：2 / 2'), undefined, { timeout: 60_000 });
     expect(JARGON.exec(await shown(phone, '#herolab'))).toBeNull();
