@@ -509,11 +509,14 @@ def longshot():
 
     # The basic attack: up to the shoulder in a blink, the shot, a hard kick back, down again.
     Ls = 0.55
-    shoot = to(aim, 0.05, 0.36, Ls, {
-        'gun.pos.z': [[0, 0], [0.05, 0], [0.08, -0.16, 'out'], [0.3, 0]],
-        'chest.rot.x': [[0, 0], [0.05, 0], [0.09, -12, 'out'], [0.34, 0]],
-        'hip.pos.z': [[0, 0], [0.05, 0], [0.1, -0.05, 'out'], [0.36, 0]],
-        'muzzle.scale.all': [[0, 0, 'linear'], [0.05, 0, 'linear'], [0.07, 1.2, 'linear'], [0.14, 0.6, 'linear'], [0.18, 0, 'linear'], [Ls, 0, 'linear']],
+    shoot = to(aim, 0.04, 0.36, Ls, {
+        'gun.pos.z': [[0, 0], [0.04, 0], [0.07, -0.34, 'out'], [0.32, 0]],
+        'chest.rot.x': [[0, 0], [0.04, 0], [0.08, -20, 'out'], [0.36, 0]],
+        'torso.rot.x': [[0, 0], [0.04, 0], [0.08, -10, 'out'], [0.36, 0]],
+        'hip.pos.z': [[0, 0], [0.04, 0], [0.09, -0.12, 'out'], [0.38, 0]],
+        'head.rot.x': [[0, 0], [0.08, -14, 'out'], [0.34, 0]],
+        'scarfR.rot.x': [[0, 14], [0.08, 70, 'out'], [0.4, 14]], 'scarfL.rot.x': [[0, 20], [0.08, 62, 'out'], [0.4, 20]],
+        'muzzle.scale.all': [[0, 0, 'linear'], [0.03, 0, 'linear'], [0.05, 2.0, 'linear'], [0.12, 1.1, 'linear'], [0.2, 0, 'linear'], [Ls, 0, 'linear']],
     })
     # A charged shot (the piercing round at 0.25 s, the long shot at 0.7 s): kneel, hold, a bigger kick when it leaves.
     def charged(wind, Lx):

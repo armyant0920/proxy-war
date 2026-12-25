@@ -1,5 +1,5 @@
 // Pictures of the lane game (英雄對抗) for judging how it reads (developer tool, v0.64):
-//   npm run build:single && node scripts/lane-shots.mjs <folder> [--html file] [--hero id] [--reach tiles] [--nogl] [--seed n] [--only a,b,c,d]
+//   npm run build:single && node scripts/lane-shots.mjs <folder> [--html file] [--hero id] [--melee] [--reach tiles] [--nogl] [--seed n] [--only a,b,c,d] [--seq]
 // A headless page on the built single file, the page's clock in this script's hands, a fixed seed.
 // A scripted player (in the page, reading what the screen's probe says is in sight, pressing the
 // same keys a person would) stages four pictures of the whole field and saves each when the
@@ -10,6 +10,9 @@
 //   c-tower.png   the hero under an enemy tower with its troops
 // plus `*-grey.png` of b and d (greyscale, half size) and `measure.txt`: where each kind of
 // thing stood on the page in each picture, to measure heights against the view from.
+// --seq: also consecutive frames of what the hero does, cut round it and laid out as contact
+//   sheets (`seq-<what>.png`: walking and turning, the basic attack, each ability with its key
+//   held then let go, being hit), and `seq-digest.png`: ten frames of each on one sheet.
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -109,7 +112,7 @@ await page.click('[data-action=mmHeroLanes]');
 for (let i = 0; i < 60 && !(await page.$('#hlHelp [data-hl=help]')); i++) { await frames(3); await page.waitForTimeout(50); }
 await page.screenshot({ path: `${dir}/card.png` });
 const pick = arg('hero');
-if (pick && (await page.$(`#hlHelp [data-hl="pick:${pick}"]`))) { await page.click(`#hlHelp [data-hl="pick:${pick}"]`); await frames(3); await page.screenshot({ path: `${dir}/card-${pick}.png` }); }
+if (pick && (await page.$(`#hlHelp [data-hl="hero:${pick}"]`))) { await page.click(`#hlHelp [data-hl="hero:${pick}"]`); await frames(3); await page.screenshot({ path: `${dir}/card-${pick}.png` }); }
 await page.click('#hlHelp [data-hl=help]');
 await page.evaluate(() => { document.querySelector('#herolab').dataset.probe = '1'; });
 await frames(30);
@@ -156,6 +159,47 @@ const play = async (seconds, o, until) => {
   return false;
 };
 const want = (n) => !only || only.includes(n);
+const seq = has('seq');
+const digest = [];
+/** Where the player's hero is on the page now. */
+const heroAt = async () => { const me = (await view()).find((t) => t.me); return me ? { x: me.sx, y: me.sy } : { x: cx, y: cy }; };
+/** The nearest enemy (a troop or a hero first) to the player's hero, on the page. */
+const nearFoe = async () => {
+  const v = await view(); const me = v.find((t) => t.me);
+  if (!me) return null;
+  const d = (t) => Math.hypot(t.x - me.x, t.y - me.y);
+  return v.filter((t) => !t.mine && (t.kind === 'troop' || t.kind === 'hero')).sort((a, b) => d(a) - d(b))[0] ?? null;
+};
+/** `n` drawn frames in a row (60 a second), each saved cut round the hero, with `steps[i]` done before frame i; then one sheet. */
+const film = async (name, steps, n = 48, wide = true) => {
+  if (!seq) return;
+  const h = await heroAt();
+  const w = wide ? 520 : 346, ht = wide ? 360 : 240;
+  const cut = { x: Math.max(0, Math.min(1280 - w, Math.round(h.x - w * (wide ? 0.4 : 0.5)))), y: Math.max(box.y, Math.min(box.y + 760 - ht, Math.round(h.y - ht * 0.64))), width: w, height: ht };
+  const files = [];
+  for (let i = 0; i < n; i++) {
+    await steps[i]?.();
+    await frames(1);
+    const f = `${dir}/seq-${name}-${String(i).padStart(2, '0')}.jpg`;
+    await page.screenshot({ path: f, clip: cut, type: 'jpeg', quality: 82 });
+    files.push(f);
+  }
+  execFileSync('montage', [...files, '-tile', '8x', '-geometry', '260x180+2+2', '-background', '#111', `${dir}/seq-${name}.png`]);
+  const some = Array.from({ length: 10 }, (_, k) => files[Math.min(n - 1, Math.round((k * (n - 1)) / 9))]);
+  const row = `${dir}/seq-${name}-row.png`;
+  execFileSync('montage', [...some, '-tile', '10x1', '-geometry', '182x126+1+1', '-background', '#111', row]);
+  digest.push(row);
+  for (const f of files) execFileSync('rm', [f]);
+  console.log(`saved ${dir}/seq-${name}.png`);
+  await frames(12);
+};
+/** A key held from frame 4 to frame 16 (its mark on the ground shows), the mouse on the nearest enemy. */
+const ability = async (name, k, n = 56) => {
+  const f = await nearFoe();
+  if (f) await page.mouse.move(f.sx, f.sy - 8); else await page.mouse.move(cx + 200, cy - 20);
+  await frames(2);
+  await film(name, { 4: () => key('keydown', k), 16: () => key('keyup', k) }, n);
+};
 const O = { back: Number(arg('back') ?? 5.2), melee: has('melee') };
 
 // The three heroes at their base, before anything moves.
@@ -166,12 +210,29 @@ await play(6, { ...O, hold: 21, skills: false });
 await page.evaluate(() => window.__idle());
 await frames(20);
 if (want('a')) await shoot('a-alone');
+await film('walk-turn', { 3: () => key('keydown', 'd'), 22: () => key('keyup', 'd'), 26: () => page.mouse.move(cx - 220, cy + 60), 38: () => page.mouse.move(cx + 40, cy + 200), 44: () => key('keydown', 's'), 54: () => key('keyup', 's') }, 60, false);
+await page.mouse.move(cx + 220, cy - 20);
 // (b) the first waves meet in the middle, the hero behind its line.
 const met = await play(40, { ...O, back: O.melee ? 5 : O.back, melee: false, skills: false }, (v) => { const a = v.filter((t) => t.kind === 'troop' && t.mine && t.y < 12), b = v.filter((t) => t.kind === 'troop' && !t.mine && t.y < 12); return a.length >= 4 && b.length >= 4 && a.some((t) => b.some((u) => Math.hypot(t.x - u.x, t.y - u.y) < 1.6)); });
 await play(1.6, { ...O, back: O.melee ? 5 : O.back, melee: false, skills: false });
 await page.evaluate(() => window.__idle());
 if (want('b')) await shoot('b-waves', true);
 if (!met) notes.push('b-waves: the waves had not met after 40 s');
+if (seq) {
+  // In reach of the fight: the basic attack held on the nearest enemy, then each ability, then standing in it hands off.
+  await play(3, { ...O, back: O.melee ? 0 : 5, side: O.melee ? 0 : 2.4, skills: false });
+  await page.evaluate(() => window.__idle());
+  await page.mouse.click(cx, cy + 300, { button: 'right' });
+  let f = await nearFoe();
+  if (f) await page.mouse.move(f.sx, f.sy - 8);
+  await film('attack', { 4: () => page.mouse.down(), 66: () => page.mouse.up() }, 72, false);
+  await ability('q', 'q');
+  await ability('e', 'e');
+  await film('shift', { 4: () => key('keydown', 'shift'), 6: () => key('keyup', 'shift') }, 40, false);
+  await play(1.5, { ...O, back: -1, melee: true, skills: false });
+  await page.evaluate(() => window.__idle());
+  await film('hit', {}, 56, false);
+}
 // (d) every scripted hero told to push the north lane: three against three in the middle.
 if (want('d')) {
   await stage({ kind: 'push', lane: 0 });
@@ -194,6 +255,15 @@ if (want('c')) {
   await page.evaluate(() => window.__idle());
   await shoot('c-tower');
   if (!ok) notes.push('c-tower: the hero never stood under the enemy tower with its troops in 7 minutes; this is the last frame');
+}
+if (seq) {
+  // The ultimate, once the hero has it (level 4): on with the game until then, then at the nearest enemy.
+  for (let i = 0; i < 40 && Number((await data('hero')).split(',')[0]) < 4; i++) await play(12, { ...O, skills: false });
+  await play(8, { ...O, skills: false }, (v, me) => v.some((t) => !t.mine && (t.kind === 'troop' || t.kind === 'hero') && Math.hypot(t.x - me.x, t.y - me.y) < 7));
+  await page.evaluate(() => window.__idle());
+  await ability('r', 'r', 96);
+  if (digest.length) execFileSync('montage', [...digest, '-tile', '1x', '-geometry', '+0+3', '-background', '#111', `${dir}/seq-digest.png`]);
+  for (const f of digest) execFileSync('rm', [f]);
 }
 writeFileSync(`${dir}/measure.txt`, notes.join('\n') + '\n');
 console.log(notes.filter((l) => !l.startsWith('  ')).join('\n'));

@@ -138,8 +138,11 @@ export class Tracers {
     // To the right of the way it flies: a body's right (its model's +x) faces (dy, -dx) on the ground.
     this.v.set(x + b.dy * f.side, f.h, y - b.dx * f.side);
     this.q.setFromUnitVectors(this.z, this.s.set(b.dx, 0, b.dy).normalize());
-    const back = Math.hypot(this.v.x - f.x, this.v.z - f.y);
-    this.s.set(w, w, Math.max(0.05, Math.min(heavy ? HEAVY.tail : first ? 3 : TAIL, back)));
+    // Only what has left the gun is drawn: a long barrel's mouth is well ahead of where the game
+    // starts the shot (at the body), and a streak from there would trail out behind the shooter.
+    const dl = Math.hypot(b.dx, b.dy) || 1;
+    const past = ((this.v.x - f.x) * b.dx + (this.v.z - f.y) * b.dy) / dl;
+    this.s.set(w, w, past <= 0 ? 1e-4 : Math.max(0.05, Math.min(heavy ? HEAVY.tail : first ? 3 : TAIL, past)));
     this.m.compose(this.v, this.q, this.s);
     this.mesh.setMatrixAt(i, this.m);
   }

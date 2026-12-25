@@ -2581,7 +2581,7 @@ export class HeroLab {
       }
       case 'music': setMusicOff(!isMusicOff()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
-      case 'pick': {
+      case 'hero': {
         // A lane game's card, before the game starts: another hero. The game is set up again with it in the player's seat.
         if (!this.laneId || this.state.tick > 0 || !v || v === this.state.lanes?.roster[0]) return;
         this.lanePick = v;

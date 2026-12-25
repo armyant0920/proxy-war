@@ -99,7 +99,7 @@ export function laneHelpHtml(obs: Observation, touch: boolean, pick: LanePick): 
   const started = obs.tick > 0;
   const cards = pick.roster.map((id) => {
     const img = pick.portrait(id);
-    return `<button class="lk-hero${id === pick.chosen ? ' on' : ''}" data-hl="pick:${esc(id)}"${started ? ' disabled' : ''}>
+    return `<button class="lk-hero${id === pick.chosen ? ' on' : ''}" data-hl="hero:${esc(id)}"${started ? ' disabled' : ''}>
       ${img ? `<img src="${img}" alt="">` : ''}<b>${esc(C.units[id]?.name ?? id)}</b><small>${esc(HERO_HELP[id]?.role ?? '')}</small></button>`;
   }).join('');
   const skills = C.heroes[pick.chosen]?.skills ?? [];

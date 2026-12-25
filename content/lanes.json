@@ -409,7 +409,7 @@
       "range": 6,
       "cooldown": 55,
       "unlock": 4,
-      "color": "#ff5a2a",
+      "color": "#ffb020",
       "p": {
         "damage": 300,
         "radius": 3.6,
@@ -670,7 +670,7 @@
       "range": 9,
       "cooldown": 6,
       "unlock": 1,
-      "color": "#ff5a2a",
+      "color": "#ff9a2a",
       "p": {
         "damage": 165,
         "radius": 2.4,
