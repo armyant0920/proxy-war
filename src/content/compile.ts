@@ -125,6 +125,7 @@ export function validateContent(src: unknown): ContentError[] {
         }
         for (const k of ['gather', 'near', 'keep', 'trigger', 'sense', 'guard', 'volley', 'gap']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
         if (c.xp !== undefined) num(`${p}.creature.xp`, c.xp, 0, 10000);
+        if (c.sturdy !== undefined) num(`${p}.creature.sturdy`, c.sturdy, 0, 1);
         if (c.armor !== undefined) {
           const a = c.armor as Record<string, unknown>;
           if (!isObj(a)) err(`${p}.creature.armor`, 'must be { front, back, turn }');
@@ -392,6 +393,7 @@ export function validateContent(src: unknown): ContentError[] {
     if (!isObj(sk.p)) err(`${p}.p`, 'must be an object of numbers');
     else for (const [pk, pv] of Object.entries(sk.p)) num(`${p}.p.${pk}`, pv);
     if (sk.weapon !== undefined && typeof sk.weapon !== 'boolean') err(`${p}.weapon`, 'must be true or false');
+    if (sk.item !== undefined && typeof sk.item !== 'boolean') err(`${p}.item`, 'must be true or false');
     if (sk.kind === 'effects') {
       effectsOk(`${p}.effects`, sk.effects, isObj(sk.p) ? sk.p : {}, 0);
       num(`${p}.windup`, sk.windup, 0, 10, true);

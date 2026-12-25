@@ -35,7 +35,9 @@ export function updatePickups(state: GameState, heroes: Unit[]): void {
     // Something that only heals stays on the ground for whoever needs it: nobody unhurt uses it up by walking past.
     const d = state.content.props[k.kind]?.drop;
     const healOnly = !!d?.heal && !d.upgrade && !d.weapons?.length;
-    const u = heroes.find((h) => (h.x - k.x) * (h.x - k.x) + (h.y - k.y) * (h.y - k.y) <= REACH * REACH && !(forPeople && !m.humans.includes(h.owner)) && !(healOnly && h.hp >= maxHp(state, h)));
+    // A crate of weapons is left alone by a hero keeping something to use later (it would be thrown away for it).
+    const keeps = (h: Unit) => { const sp = state.players[h.owner]?.hero?.special; return !!d?.weapons?.length && !!sp && sp.shots > 0 && !!state.content.skills[sp.skill]?.item; };
+    const u = heroes.find((h) => (h.x - k.x) * (h.x - k.x) + (h.y - k.y) * (h.y - k.y) <= REACH * REACH && !(forPeople && !m.humans.includes(h.owner)) && !(healOnly && h.hp >= maxHp(state, h)) && !keeps(h));
     if (!u) return true;
     take(state, u, k.kind);
     m.taken = { by: u.owner, kind: k.kind, tick: state.tick };

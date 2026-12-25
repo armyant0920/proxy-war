@@ -171,6 +171,8 @@ export class HeroLab {
    * the 3D layer's smoothed edges (aa). The 2D layers' switches are the renderer's `off`.
    */
   private diag = { gl: false, glhide: false, aa: false };
+  /** The upgrades that were on show when one was last taken (a second press before the next ones arrive is not a choice among them). */
+  private talentTaken = { from: '', at: 0 };
   private feetHeld = false;
   private diagOff(v: string): boolean {
     return v === 'fog' || v === 'fx' ? this.renderer.off[v] : !!this.diag[v as keyof HeroLab['diag']];
@@ -456,7 +458,11 @@ export class HeroLab {
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
     // It also waits while you choose an upgrade (you play alone: nobody else is held up), and for
     // the blink a big hit holds everything.
-    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!this.obs.hero?.talentChoice));
+    // (An upgrade just taken: the game runs on until the next ones are shown, or there are none and the chooser folds.)
+    const choice = this.obs.hero?.talentChoice ?? null;
+    if (this.talentOpen && !choice) { this.talentOpen = false; this.renderHud(); }
+    const stale = !!choice && JSON.stringify(choice) === this.talentTaken.from && performance.now() - this.talentTaken.at < 600;
+    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!choice && !stale));
     if (!this.paused && !waiting && t >= this.holdUntil) {
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
@@ -617,11 +623,13 @@ export class HeroLab {
       this.held.add(k);
       if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
       // Orders: hold V to speak, Enter to type.
-      if (this.scene === 'squad' && this.talk.padKey(k)) { e.preventDefault(); return; }
+      if (this.scene === 'squad' && this.talk.padKey(k)) { e.preventDefault(); this.held.delete(k); return; }
       if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
       if (this.scene === 'squad' && k === 'enter') { e.preventDefault(); this.held.clear(); this.talk.focus(); return; }
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
       if (k === 't' && this.obs.hero?.talentChoice) { this.talentOpen = !this.talentOpen; this.renderHud(); return; }
+      // The upgrades on show: 1 2 3 take one (v0.61; no reaching for the mouse in a fight).
+      if (this.talentOpen && this.obs.hero?.talentChoice && (k === '1' || k === '2' || k === '3')) { this.pickTalent(Number(k) - 1); return; }
       if (MANUAL(this.mode)) {
         if (k === 'r') { this.reload(); return; }
         if (k === 'shift') { this.roll(); return; }
@@ -955,8 +963,19 @@ export class HeroLab {
   private selectWeapon(i: number): void {
     const w = this.weapons();
     if (!w.length) return;
-    this.weapon = ((i % w.length) + w.length) % w.length;
+    const to = ((i % w.length) + w.length) % w.length;
+    // Taking out something to use once: the gun in hand is remembered, and comes back after the use.
+    if (this.isItem(w[to]!) && !this.isItem(w[this.weapon] ?? -1)) this.gunBefore = this.weapon;
+    this.weapon = to;
   }
+
+  /** Is the skill in this slot a thing to use (not a gun)? */
+  private isItem(slot: number): boolean {
+    const s = this.obs.hero?.skills[slot];
+    return !!s && !!this.obs.content.skills[s.id]?.item;
+  }
+  private gunBefore = 0;
+  private itemLeft = 0;
 
   /** The point a shot or throw goes to: straight ahead, a thrown one most of the way out. */
   private ahead(slot: number): { x: number; y: number } | null {
@@ -1266,9 +1285,11 @@ export class HeroLab {
       const d = this.obs.content.props[m.taken.kind]?.drop;
       const who = m.taken.by === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === m.taken!.by)?.name ?? '隊友';
       const sp = m.taken.by === 0 ? this.obs.hero?.skills.find((x) => x.special) : undefined;
-      // Picked up a special weapon: it is in hand straight away.
-      if (sp) this.selectWeapon(this.weapons().indexOf(this.obs.hero!.skills.indexOf(sp)));
-      if (d) this.toast(`${who}撿到${sp ? `${sp.name}（${sp.special} 發）：已經拿在手上，直接開火就是它；打完自動換回原本的槍` : d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
+      // Picked up a special weapon: it is in hand straight away. Something to use later (v0.61) is kept, not put in hand.
+      const kept = !!sp && !!this.obs.content.skills[sp.id]?.item;
+      const at = sp ? this.weapons().indexOf(this.obs.hero!.skills.indexOf(sp)) : -1;
+      if (sp && !kept) this.selectWeapon(at);
+      if (d) this.toast(`${who}撿到${sp && kept ? `${sp.name}（${sp.special} 次）：留著等蟲多的時候用。${this.touch ? '點它的按鈕' : `按 ${at + 1} `}選它，對準要放的地方開火` : sp ? `${sp.name}（${sp.special} 發）：已經拿在手上，直接開火就是它；打完自動換回原本的槍` : d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
     }
     if (pm && pm.phase !== m.phase && m.phase === 'extract') anyone('extract');
     if (m.hunter && pm?.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) anyone('hunter');
@@ -1474,7 +1495,10 @@ export class HeroLab {
       g.fillText(u.downed.revive > 0 ? '救援中' : `倒下 ${Math.ceil(u.downed.in / TICK_RATE)} 秒`, c.x, c.y - r - 4);
     }
     // Supplies on the ground (walk over one to take it).
-    for (const k of this.obs.mission?.pickups ?? []) drawPickup(g, this.cam.toScreen(k.x, k.y), 0.35 * z, pulse, !!this.obs.content.props[k.kind]?.drop?.weapons?.length);
+    for (const k of this.obs.mission?.pickups ?? []) {
+      const w = this.obs.content.props[k.kind]?.drop?.weapons;
+      drawPickup(g, this.cam.toScreen(k.x, k.y), 0.35 * z, pulse, !!w?.length, !!w?.length && w.every((x) => this.obs.content.skills[x.skill]?.item));
+    }
   }
 
   /** Mission spots on the field, and what teammates say. */
@@ -1802,6 +1826,19 @@ export class HeroLab {
 
   private hudShape = '';
   private talentKey = '';
+  /**
+   * Take upgrade `i` of the ones on show. The chooser stays open: if more are owed the next three
+   * appear in its place (so a stock of them goes 1, 2, 1, 3… without opening it again each time).
+   */
+  private pickTalent(i: number): void {
+    const c = this.obs.hero?.talentChoice;
+    if (!c || i < 0 || i >= c.length) return;
+    const from = JSON.stringify(c);
+    if (from === this.talentTaken.from && performance.now() - this.talentTaken.at < 600) return;
+    this.talentTaken = { from, at: performance.now() };
+    this.queue.push({ type: 'chooseTalent', option: i });
+  }
+
   /** The special weapon's place and the roll button: filled or emptied without touching the rest. */
   private renderExtra(hud: HTMLElement): void {
     const H = this.obs.hero!;
@@ -1848,6 +1885,11 @@ export class HeroLab {
       const weapons = follow ? this.weapons() : [];
       // A special weapon gone: back to the first weapon if that was the one in hand.
       if (this.weapon >= Math.max(1, this.weapons().length)) this.weapon = 0;
+      // Something to use was used once: the gun that was in hand comes back.
+      const item = H.skills.find((x) => x.special !== undefined && this.obs.content.skills[x.id]?.item);
+      const left = item?.special ?? 0;
+      if (left > 0 && left < this.itemLeft && this.isItem(this.weapons()[this.weapon] ?? -1)) this.weapon = Math.min(this.gunBefore, this.weapons().length - 1);
+      this.itemLeft = left;
       const keys = this.touch ? ['', '', '', ''] : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
       hud.innerHTML = `
         <div class="hl-hero">
@@ -1905,7 +1947,7 @@ export class HeroLab {
       tal.classList.toggle('open', !!c && this.talentOpen);
       const g = this.obs.mission?.growth;
       if (c && !this.talentOpen) tal.innerHTML = `<button class="hl-tpill" data-hl="talentopen">⬆ ${g ? '可以選強化' : '可以選天賦'}${this.touch ? '' : '（T）'}</button>`;
-      else if (c) tal.innerHTML = `<b>${g ? `小隊 ${g.level} 級：選一個強化（只在這一關有效）` : '升級了！選一個天賦'}</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}<button class="hl-tlater" data-hl="talentopen">稍後再選</button>`;
+      else if (c) tal.innerHTML = `<b>${g ? `小隊 ${g.level} 級：選一個強化（只在這一關有效）` : '升級了！選一個天賦'}</b>${c.map((t, i) => `<button data-hl="talent:${i}">${this.touch ? '' : `<kbd>${i + 1}</kbd> `}<b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}<button class="hl-tlater" data-hl="talentopen">稍後再選</button>`;
     }
   }
 
@@ -1945,7 +1987,7 @@ export class HeroLab {
       <div class="hl-arcade">${ARCADE_LEVELS.map((l) => `<button data-hl="pick:${l.id}">${l.level.name.replace(/（.*）/, '')}：爽玩一局</button>`).join('')}</div>
       <details class="hl-rules"${this.camp.tab === 'free' ? ' open' : ''}><summary>操作與規則說明</summary>
       <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
-      <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（打開時也可以按方向鍵）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
+      <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（不用打開，直接按方向鍵也可以）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
       <ul><li>每一關要做的事不一樣，照順序一步一步來；左上的「任務」一直會寫現在要做什麼，換下一步時畫面上方會出現指揮部的說明（點一下就收起來）</li>
       <li><b>開門</b>：有開關的關卡，兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
       <li><b>裝炸彈</b>：到炸彈點站著裝；被打到不會中斷，但會慢下來一下子。裝好就開始倒數，時間內全員回到撤離點才算成功</li>
@@ -2109,8 +2151,7 @@ export class HeroLab {
         else this.toast('已經是最高等級了');
         return;
       case 'talent':
-        this.queue.push({ type: 'chooseTalent', option: Number(v) });
-        this.talentOpen = false;
+        this.pickTalent(Number(v));
         return;
       case 'glnote':
         if (v === 'retry') { this.toast(this.h3d.retry() ? '精細畫法回來了' : '還是沒辦法：重新整理頁面，或把瀏覽器整個關掉再開'); this.renderTop(); }

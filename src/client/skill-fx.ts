@@ -79,6 +79,8 @@ export class SkillFx {
     const dx = (e.x2 - e.x1) / len, dy = (e.y2 - e.y1) / len;
     const owner = obs.units.find((u) => u.id === e.shooterId)?.owner ?? 0;
     if (e.fx === 'area') {
+      // A field that stands and works quietly (a thing thrown down to use, e.g. stasis): no blast each time it acts.
+      if (obs.content.skills[e.skill ?? '']?.item) return true;
       this.flashes.push({ kind: 'area', x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: e.shape === 'circle' ? 650 : 380, seed });
     } else if (e.fx === 'impact') {
       const t = e.targetId ? obs.units.find((u) => u.id === e.targetId) : undefined;
@@ -127,7 +129,17 @@ export class SkillFx {
     for (const p of obs.pending ?? []) {
       const k = p.totalTicks > 0 ? 1 - p.inTicks / p.totalTicks : 1;
       const col = playerColor(p.owner);
-      if (p.kind === 'area' && p.shape) {
+      if (p.kind === 'area' && p.shape && obs.content.skills[p.skill]?.item) {
+        // A helpful field standing on the ground: calm blue, slowly breathing (not a warning).
+        ctx.save();
+        shapePath(ctx, cam, p.shape.shape, p.x, p.y, p.dx, p.dy, p.shape.radius, p.shape.angle, p.shape.width);
+        ctx.fillStyle = `rgba(80,160,255,${0.1 + 0.04 * Math.sin(now / 260)})`;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5, z * 0.06);
+        ctx.strokeStyle = 'rgba(140,200,255,0.75)';
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.kind === 'area' && p.shape) {
         // A warning: the shape, filling up until it goes off.
         ctx.save();
         shapePath(ctx, cam, p.shape.shape, p.x, p.y, p.dx, p.dy, p.shape.radius, p.shape.angle, p.shape.width);
@@ -356,7 +368,7 @@ export class SkillFx {
         star(ctx, sx, sy, Math.max(3, z * 0.13), '#ffe066');
       }
     }
-    if (st.includes('slow')) {
+    if (st.includes('slow') || st.includes('stasis')) {
       ctx.strokeStyle = 'rgba(120,200,255,0.85)';
       ctx.lineWidth = Math.max(1.5, z * 0.06);
       ctx.setLineDash([z * 0.12, z * 0.1]);
