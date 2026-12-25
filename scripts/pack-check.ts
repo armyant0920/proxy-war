@@ -1,9 +1,9 @@
 // Checks what came back from an outsourced work package (docs/briefs/) before it goes into the game:
 //   npm run pack:check -- <kind> <file>
-// kind: level | lines | grounds | music | sounds | story. The file may be the AI's whole reply: the first
+// kind: level | lines | grounds | music | sounds | story | model. The file may be the AI's whole reply: the first
 // JSON code block (or the first {...}) in it is taken. Problems are listed in plain words. A
 // delivery must be signed: { "by": which AI, "date", "<grounds|songs|sounds|lines|level|chapters>": ... }
-// (--own skips that, for the game's own files).
+// (a model carries "by" and "date" beside its own "parts"; --own skips the signature, for the game's own files).
 import { readFileSync } from 'node:fs';
 import { createMission, step, type Level } from '../src/sim/index';
 import { SQUAD_CAMPAIGN, SQUAD_CONTENT, SQUAD_SOURCE } from '../src/content/squad';
@@ -16,6 +16,7 @@ import { check as checkRecipe } from '../src/audio/recipe';
 import { SLOTS } from '../src/audio/sounds';
 import { checkLines } from '../src/client/lines';
 import { SQUAD_NAMES } from '../src/bots/squad-talk';
+import { build, check as checkModel, dispose, type ModelDef } from '../src/art/rig';
 
 export function jsonIn(text: string): unknown {
   const block = /```(?:json)?\s*\n([\s\S]*?)```/.exec(text);
@@ -77,14 +78,15 @@ export function checkLevel(x: unknown): string[] {
 }
 
 /** Where each kind's content sits in a signed delivery: { by, date, <key>: ... }. */
-export const PACK_KEY: Record<string, string> = { level: 'level', lines: 'lines', grounds: 'grounds', music: 'songs', sounds: 'sounds', story: 'chapters' };
+export const PACK_KEY: Record<string, string> = { level: 'level', lines: 'lines', grounds: 'grounds', music: 'songs', sounds: 'sounds', story: 'chapters', model: 'parts' };
 
 /** A delivery's signature and content. Unsigned content (our own files) comes back as is, with no `by`. */
 export function unwrap(kind: string, x: unknown): { by?: string; date?: string; body: unknown } {
   const k = PACK_KEY[kind];
   if (k && x && typeof x === 'object' && !Array.isArray(x) && k in x) {
     const o = x as Record<string, unknown>;
-    return { by: typeof o.by === 'string' && o.by.trim() ? o.by.trim() : undefined, date: typeof o.date === 'string' ? o.date : undefined, body: o[k] };
+    // (A model is signed in itself: `by` and `date` sit beside its `parts`, so the whole object is the content.)
+    return { by: typeof o.by === 'string' && o.by.trim() ? o.by.trim() : undefined, date: typeof o.date === 'string' ? o.date : undefined, body: kind === 'model' ? x : o[k] };
   }
   return { body: x };
 }
@@ -139,7 +141,14 @@ export function checkPack(kind: string, x: unknown): string[] {
       return out;
     }
   }
-  return [`不認得的種類「${kind}」（level、lines、grounds、music、sounds、story）`];
+  if (kind === 'model') {
+    // One model (a unit, a building, scenery) in the format of docs/briefs/modeling.md.
+    if (!x || typeof x !== 'object' || !Array.isArray((x as ModelDef).parts)) return ['不是模型（要是一個物件，裡面有 parts 零件清單）'];
+    const out = checkModel(x as ModelDef);
+    if (!out.length) { try { dispose(build(x as ModelDef, ['#888888', '#555555'])); } catch (e) { out.push(`組不起來：${(e as Error).message}`); } }
+    return out;
+  }
+  return [`不認得的種類「${kind}」（level、lines、grounds、music、sounds、story、model）`];
 }
 
 if (process.argv[1]?.endsWith('pack-check.ts')) {
@@ -147,7 +156,7 @@ if (process.argv[1]?.endsWith('pack-check.ts')) {
   const own = args.includes('--own');
   const [kind, file] = args.filter((a) => a !== '--own');
   if (!kind || !file) {
-    console.error('usage: npm run pack:check -- <level|lines|grounds|music|sounds|story> <file> [--own]   (--own: our own files, no signature needed)');
+    console.error('usage: npm run pack:check -- <level|lines|grounds|music|sounds|story|model> <file> [--own]   (--own: our own files, no signature needed)');
     process.exit(1);
   }
   let x: unknown;

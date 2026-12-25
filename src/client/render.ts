@@ -16,6 +16,8 @@ import type { ArtSkin } from '../art/bake';
 import { SkillFx } from './skill-fx';
 import { paintFloor, SAND, withCreep } from './ground';
 import type { GroundDef } from '../content/types';
+import { BATTLEFIELD, dress, GROUND_LOOKS, mapSeed, type Dressing, type RockColours } from './battlefield';
+import { footing, paintBattlefield, paintScenery, type SceneSprite } from './battlefield-paint';
 
 // Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
 // game state, only observations. A unit's body is drawn exactly at its
@@ -205,6 +207,38 @@ export class Renderer {
   }
   /** Effects skills: obstacles, shots, grenades, warnings, flashes, statuses. */
   readonly fx = new SkillFx();
+  /**
+   * The command modes' battlefield (v0.62.2): a map with no ground of its own is dressed from its
+   * seed (grounds by region, scenery on the blocked tiles), and each faction's buildings stand on
+   * their own ground. Off for the squad's renderer, whose levels say what lies where.
+   */
+  battlefield = false;
+  private dressed: { terrain: Uint8Array; d: Dressing } | null = null;
+  /** The scenery's pictures once prepared, and the theme whose colours they were made in. */
+  private scene: { theme: string; sprite: SceneSprite } | null = null;
+  private sceneVersion = 0;
+  /** The version of the scenery standing on the ground picture now (-1: none). */
+  private scenePainted = -1;
+
+  /** How this map is dressed (null: not a battlefield, or the map brings its own ground). */
+  dressingOf(obs: Observation): Dressing | null {
+    if (!this.battlefield || obs.map.ground || obs.mission) return null;
+    if (this.dressed?.terrain !== obs.map.terrain) this.dressed = { terrain: obs.map.terrain, d: dress(obs.map, obs.points, obs.content.capture.radius, mapSeed(obs.map)) };
+    return this.dressed.d;
+  }
+
+  /** Hand over the scenery's pictures (the ground is painted again with them on it); null takes them away. */
+  setScenery(scene: { theme: string; sprite: SceneSprite } | null): void {
+    this.scene = scene;
+    this.sceneVersion++;
+  }
+
+  /** The small map's colours for this battlefield: its usual ground and its rock (null: the plain sand and rock). */
+  minimapLook(obs: Observation): { ground: string; rock: string } | null {
+    const d = this.dressingOf(obs);
+    const ground = d && (obs.content.grounds?.[d.theme.base] ?? GROUND_LOOKS[d.theme.base]);
+    return d && ground ? { ground: ground.base, rock: d.theme.rock.rockDark } : null;
+  }
   /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
   bodies: ((u: ObsUnit) => boolean) | null = null;
   /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
@@ -392,6 +426,7 @@ export class Renderer {
   /** The rocks (walls) and their shadows, on their own see-through layer: built once per map. */
   private rockLayer: HTMLCanvasElement | null = null;
   private rockRef: Uint8Array | null = null;
+  private rockTheme = '';
   /** What the floor was last painted from (the grounds and the standing creep-makers). */
   private floorKey = '';
 
@@ -400,6 +435,7 @@ export class Renderer {
     const { width, height } = obs.map;
     const grounds = obs.content.grounds ?? {};
     const mg = obs.map.ground;
+    const d = this.dressingOf(obs);
     const names = mg ? mg.names : ['$sand'];
     const base = mg ? mg.tiles : new Uint8Array(width * height);
     const creeps: { x: number; y: number; ground: string; radius: number; seed: number }[] = [];
@@ -409,28 +445,48 @@ export class Renderer {
     }
     const { tiles, names: all } = withCreep(base, names, width, height, creeps);
     const defs = all.map((n) => grounds[n] ?? SAND);
-    return { defs, tiles, key: `${all.join(',')}|${creeps.map((c) => c.seed).join(',')}` };
+    return { defs, tiles, key: `${all.join(',')}|${creeps.map((c) => c.seed).join(',')}|${d?.theme.id ?? ''}` };
   }
 
   private ensureTerrain(obs: Observation): HTMLCanvasElement {
     const floor = this.floorOf(obs);
     const sameMap = this.terrainRef === obs.map.terrain;
-    if (this.terrainCanvas && sameMap && this.floorKey === floor.key && !isLost(this.terrainCanvas)) return this.terrainCanvas;
     const S = 24;
+    const d = this.dressingOf(obs);
+    const scene = d && this.scene?.theme === d.theme.id ? this.scene : null;
+    if (this.terrainCanvas && sameMap && this.floorKey === floor.key && !isLost(this.terrainCanvas)) {
+      // The scenery's pictures came after the ground was painted: stand them on it (no need to paint it all again).
+      if (d && scene && this.scenePainted !== this.sceneVersion) {
+        paintScenery(this.terrainCanvas.getContext('2d')!, d.items, scene.sprite, S);
+        this.scenePainted = this.sceneVersion;
+        document.body.dataset.scenery = String(d.items.length);
+      }
+      return this.terrainCanvas;
+    }
     const { width, height, terrain } = obs.map;
     const c = document.createElement('canvas');
     c.addEventListener('contextlost', () => { if (this.terrainCanvas === c) this.terrainCanvas = null; });
     c.width = width * S;
     c.height = height * S;
     const g = c.getContext('2d')!;
-    let seed = width * 131 + height;
-    for (let i = 0; i < terrain.length; i += 7) seed = (seed * 31 + terrain[i]! + i) | 0;
-    paintFloor(g, floor.defs, floor.tiles, width, height, S, seed);
-    if (!this.rockLayer || this.rockRef !== obs.map.terrain || isLost(this.rockLayer)) {
-      this.rockLayer = this.buildRocks(obs, S, seed);
+    const t0 = performance.now();
+    const seed = mapSeed(obs.map);
+    if (d) {
+      const look = (id: string) => obs.content.grounds?.[id] ?? GROUND_LOOKS[id] ?? SAND;
+      paintBattlefield(g, look(d.theme.base), d.layers, look, width, height, S, seed);
+    } else paintFloor(g, floor.defs, floor.tiles, width, height, S, seed);
+    if (!this.rockLayer || this.rockRef !== obs.map.terrain || this.rockTheme !== (d?.theme.id ?? '') || isLost(this.rockLayer)) {
+      this.rockLayer = this.buildRocks(obs, S, seed, d);
       this.rockRef = obs.map.terrain;
+      this.rockTheme = d?.theme.id ?? '';
     }
     g.drawImage(this.rockLayer, 0, 0);
+    if (d && scene) paintScenery(g, d.items, scene.sprite, S);
+    this.scenePainted = scene ? this.sceneVersion : -1;
+    // (How long the ground took to paint and how it is dressed, for problem reports.)
+    document.body.dataset.groundMs = String(Math.round(performance.now() - t0));
+    document.body.dataset.battlefield = d?.theme.id ?? '';
+    document.body.dataset.scenery = String(d && scene ? d.items.length : 0);
     for (const cv of obs.mission?.crevices ?? []) crevice(g, cv.x * S, cv.y * S, S);
     this.terrainCanvas = c;
     this.terrainRef = obs.map.terrain;
@@ -442,7 +498,7 @@ export class Renderer {
 
   /** Rocks: blur the rock tiles into a smooth field, threshold it, then shade (lit top rim, darker
    *  south face, cast shadow), so there are no tile corners or bumps; loose stones round them. */
-  private buildRocks(obs: Observation, S: number, seed: number): HTMLCanvasElement {
+  private buildRocks(obs: Observation, S: number, seed: number, dressing: Dressing | null): HTMLCanvasElement {
     const { width, height, terrain } = obs.map;
     const c = document.createElement('canvas');
     c.width = width * S;
@@ -475,13 +531,24 @@ export class Renderer {
     const img = g.createImageData(c.width, c.height);
     const d = img.data;
     const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-    const body = hex(C.rock), top = hex(C.rockTop), dark = hex(C.rockDark);
-    const TH = 0.45, rim = S * 0.22, face = S * 0.3;
+    const shades = (c: RockColours) => ({ body: hex(c.rock), top: hex(c.rockLight), dark: hex(c.rockDark) });
+    const high = shades(dressing?.theme.rock ?? { rock: C.rock, rockLight: C.rockTop, rockDark: C.rockDark }), low = dressing ? shades(dressing.theme.scrap) : high;
+    // A dressed battlefield's small clusters are low rubble (wrecks and crates stand on it), not outcrops.
+    const rubble = (px: number, py: number) => {
+      if (!dressing) return false;
+      const tx = Math.floor(px / S), ty = Math.floor(py / S);
+      if (rock(tx, ty)) return dressing.scrap[ty * width + tx] === 1;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (rock(tx + dx, ty + dy)) return dressing.scrap[(ty + dy) * width + tx + dx] === 1;
+      return false;
+    };
+    const TH = 0.45, rim = S * 0.22;
     for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) {
       const v = at(px, py), k = (py * c.width + px) * 4;
       if (v >= TH) {
+        const flat = rubble(px, py);
+        const { body, top, dark } = flat ? low : high;
         let col = body;
-        if (at(px, py + face) < TH) col = dark; // south face
+        if (at(px, py + S * (flat ? 0.14 : 0.3)) < TH) col = dark; // south face
         else if (at(px, py - rim) < TH || at(px - rim, py) < TH) col = top; // lit rim
         const n = ((px * 73856093) ^ (py * 19349663)) & 15;
         const j = (n - 7) * 1.2;
@@ -494,8 +561,8 @@ export class Renderer {
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (rock(x, y) || !(rock(x + 1, y) || rock(x - 1, y) || rock(x, y + 1) || rock(x, y - 1)) || r() > 0.25) continue;
       const sx = (x + 0.2 + r() * 0.6) * S, sy = (y + 0.2 + r() * 0.6) * S, rr = (0.1 + r() * 0.12) * S;
-      g.fillStyle = C.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
-      g.fillStyle = C.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
+      g.fillStyle = dressing?.theme.rock.rockDark ?? C.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
+      g.fillStyle = dressing?.theme.rock.rock ?? C.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
     }
     return c;
   }
@@ -664,6 +731,7 @@ export class Renderer {
     const o = cam.toScreen(0, 0);
     ground(() => {
     ctx.drawImage(terr, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
+    if (this.battlefield) this.drawFootings(obs);
 
     // scorch marks
     for (const d of this.decals) {
@@ -781,6 +849,24 @@ export class Renderer {
     }
     const ms = performance.now() - t0;
     this.frameMs = this.frameMs ? this.frameMs * 0.95 + ms * 0.05 : ms;
+  }
+
+  /** The ground each faction's buildings stand on (content/battlefield.json): a slab, or creep round them. */
+  private drawFootings(obs: Observation): void {
+    const { ctx, camera: cam } = this;
+    for (const b of obs.buildings) {
+      const look = BATTLEFIELD.factions[obs.factions[b.owner] ?? '']?.footing;
+      const def = look && (obs.content.grounds?.[look.ground] ?? GROUND_LOOKS[look.ground]);
+      if (!look || !def) continue;
+      const main = !!buildingDef(obs, b.type).main;
+      // (Most buildings are off the screen at any moment: those cost nothing.)
+      const far = (main ? look.mainReach : look.reach) + 1;
+      const a = cam.toScreen(b.tx - far, b.ty - far), z = cam.toScreen(b.tx + b.w + far, b.ty + b.h + far);
+      if (z.x < 0 || z.y < 0 || a.x > cam.viewW || a.y > cam.viewH * 2) continue; // (twice the height: a slanted view shows more ground)
+      const f = footing(def, look, b.w, b.h, main);
+      const s = cam.toScreen(b.tx - f.pad, b.ty - f.pad);
+      ctx.drawImage(f.cv, s.x, s.y, (b.w + f.pad * 2) * cam.zoom, (b.h + f.pad * 2) * cam.zoom);
+    }
   }
 
   private drawPoints(r: RenderInput, now: number): void {
@@ -1490,26 +1576,30 @@ function flag(ctx: CanvasRenderingContext2D, x: number, y: number, col: string):
 
 /** Minimap: terrain, fog, points, buildings, units and the camera frame. */
 /** A minimap's ground and fog, kept until they change (they were redone every frame before). */
-const minimapBase = new WeakMap<HTMLCanvasElement, { cv: HTMLCanvasElement; img: ImageData; px: Uint32Array; vision: Uint8Array; terrain: Uint8Array | number[]; reveal: boolean }>();
+const minimapBase = new WeakMap<HTMLCanvasElement, { cv: HTMLCanvasElement; img: ImageData; px: Uint32Array; vision: Uint8Array; terrain: Uint8Array | number[]; reveal: boolean; look: string }>();
 
-export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: Camera, revealAll: boolean): void {
+/** `look`: the battlefield's own ground and rock colours ("#rrggbb"), so the small map matches the field. */
+export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: Camera, revealAll: boolean, look: { ground: string; rock: string } | null = null): void {
   const g = canvas.getContext('2d')!;
   const { width, height, terrain } = obs.map;
   const sx = canvas.width / width;
   const sy = canvas.height / height;
   let base = minimapBase.get(canvas);
   const v = obs.vision;
-  let same = !!base && base.img.width === canvas.width && base.img.height === canvas.height && base.terrain === terrain && base.reveal === revealAll && base.vision.length === v.length;
+  const lookKey = look ? look.ground + look.rock : '';
+  let same = !!base && base.img.width === canvas.width && base.img.height === canvas.height && base.terrain === terrain && base.reveal === revealAll && base.vision.length === v.length && base.look === lookKey;
   if (same) for (let i = 0; i < v.length; i++) if (base!.vision[i] !== v[i]) { same = false; break; }
   if (!same) {
     if (!base || base.img.width !== canvas.width || base.img.height !== canvas.height || base.vision.length !== v.length) {
       const img = g.createImageData(canvas.width, canvas.height);
       const cv = document.createElement('canvas');
       cv.width = canvas.width; cv.height = canvas.height;
-      base = { cv, img, px: new Uint32Array(img.data.buffer), vision: new Uint8Array(v.length), terrain, reveal: revealAll };
+      base = { cv, img, px: new Uint32Array(img.data.buffer), vision: new Uint8Array(v.length), terrain, reveal: revealAll, look: lookKey };
       minimapBase.set(canvas, base);
     }
-    base.vision.set(v); base.terrain = terrain; base.reveal = revealAll;
+    base.vision.set(v); base.terrain = terrain; base.reveal = revealAll; base.look = lookKey;
+    const rgb = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] as const;
+    const floor = look ? rgb(look.ground) : ([203, 187, 145] as const), stone = look ? rgb(look.rock) : ([118, 109, 94] as const);
     const le = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
     const pack = (r: number, gg: number, b: number) => (le ? (255 << 24) | (b << 16) | (gg << 8) | r : (r << 24) | (gg << 16) | (b << 8) | 255) >>> 0;
     for (let py = 0; py < canvas.height; py++)
@@ -1518,8 +1608,7 @@ export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: 
         const ty = Math.floor(py / sy);
         const i = ty * width + tx;
         const t = revealAll ? VISIBLE : v[i];
-        let r = 203, gg = 187, b = 145;
-        if (terrain[i] === 1) { r = 118; gg = 109; b = 94; }
+        let [r, gg, b] = terrain[i] === 1 ? stone : floor;
         if (t === UNEXPLORED) { r = 18; gg = 20; b = 28; }
         else if (t !== VISIBLE) { r = Math.round(r * 0.5); gg = Math.round(gg * 0.5); b = Math.round(b * 0.55); }
         base.px[py * canvas.width + px] = pack(r, gg, b);
