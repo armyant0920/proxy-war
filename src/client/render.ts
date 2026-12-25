@@ -858,7 +858,12 @@ export class Renderer {
       const look = BATTLEFIELD.factions[obs.factions[b.owner] ?? '']?.footing;
       const def = look && (obs.content.grounds?.[look.ground] ?? GROUND_LOOKS[look.ground]);
       if (!look || !def) continue;
-      const f = footing(def, look, b.w, b.h, !!buildingDef(obs, b.type).main);
+      const main = !!buildingDef(obs, b.type).main;
+      // (Most buildings are off the screen at any moment: those cost nothing.)
+      const far = (main ? look.mainReach : look.reach) + 1;
+      const a = cam.toScreen(b.tx - far, b.ty - far), z = cam.toScreen(b.tx + b.w + far, b.ty + b.h + far);
+      if (z.x < 0 || z.y < 0 || a.x > cam.viewW || a.y > cam.viewH * 2) continue; // (twice the height: a slanted view shows more ground)
+      const f = footing(def, look, b.w, b.h, main);
       const s = cam.toScreen(b.tx - f.pad, b.ty - f.pad);
       ctx.drawImage(f.cv, s.x, s.y, (b.w + f.pad * 2) * cam.zoom, (b.h + f.pad * 2) * cam.zoom);
     }
