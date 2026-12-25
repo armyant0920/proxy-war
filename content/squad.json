@@ -58,6 +58,7 @@
         "heal": 0.4
       }
     },
+    "gear": { "name": "靜滯電場", "w": 1, "h": 1, "hp": 1, "low": true, "drop": { "name": "靜滯電場", "weapons": [{ "skill": "stasis_field", "shots": 2 }] } },
     "arms": {
       "name": "武器箱",
       "w": 1,
@@ -172,7 +173,7 @@
       "cost": 0,
       "buildTime": 0,
       "pop": 0,
-      "creature": {
+      "creature": { "sturdy": 0.5,
         "kind": "hunter",
         "tip": "不管你在哪裡都會找上來；重擊前地上會出現紅圈。打倒後過一會兒會更強地回來，別跟牠耗。",
         "ability": "rend",
@@ -255,7 +256,7 @@
       "cost": 0,
       "buildTime": 0,
       "pop": 0,
-      "creature": {
+      "creature": { "sturdy": 0.7,
         "kind": "brute",
         "tip": "守在自己的房間，只打進去的人；舉鎚時前方出現扇形就往旁邊翻滾，貼太近牠會重踏。",
         "ability": "maul_slam",
@@ -279,7 +280,7 @@
       "cost": 0,
       "buildTime": 0,
       "pop": 0,
-      "creature": {
+      "creature": { "sturdy": 0.6,
         "kind": "turret",
         "tip": "不會動，一輪連發三枚砲彈，每枚都瞄準你當下的位置；一直移動，或躲出牠的視線。",
         "ability": "rot_shell",
@@ -300,7 +301,7 @@
       "cost": 0,
       "buildTime": 0,
       "pop": 0,
-      "creature": {
+      "creature": { "sturdy": 0.9,
         "kind": "brute",
         "tip": "正面的硬殼幾乎打不動，背後才是弱點；一個人在正面吸引，其他人繞到背後，用震盪暈住牠就轉不過身。",
         "ability": "titan_slam",
@@ -786,6 +787,7 @@
         }
       ]
     },
+    "stasis_field": {"name": "靜滯電場", "text": "a consumable picked up: thrown to a point, a wide field that slows every bug in it to a crawl for 8 seconds; 2 uses", "kind": "effects", "target": "point", "range": 10, "cooldown": 1.5, "unlock": 1, "p": {"radius": 5.5, "hold": 16, "every": 0.5, "slow": 0.8}, "effects": [{"do": "lob", "speed": 12, "onLand": [{"do": "area", "shape": "circle", "radius": "$radius", "repeat": "$hold", "every": "$every", "structures": 0, "onHit": [{"do": "status", "id": "stasis", "duration": "$slow"}]}]}], "weapon": true, "item": true},
     "railgun": {
       "name": "磁軌砲",
       "text": "a special weapon picked up: a slug that goes straight through everything in a long line, hitting very hard; 10 shots, then it is gone",
@@ -1550,6 +1552,7 @@
     }
   },
   "statuses": {
+    "stasis": { "name": "靜滯", "text": "moves much slower", "speedMult": 0.3 },
     "burning": {
       "name": "著火",
       "text": "burns: loses hp every half second while it lasts",

@@ -282,6 +282,9 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
       case 'knockback': {
         const t = ctx.target;
         if (!t || !isUnit(t) || t.hp <= 0 || (t.guardUntil ?? 0) > state.tick) break;
+        // A sturdy creature is thrown less far; too little to notice does nothing (it is not even put off its blow).
+        const carry = n(e.distance) * (1 - sturdy(state, t));
+        if (carry < STURDY_MIN.tiles) break;
         interrupt(state, t);
         // Away from where it came from; from straight on top, along the aim.
         let kx = t.x - ctx.x;
@@ -295,7 +298,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           ky = ctx.dy;
         }
         const ticks = Math.max(1, secsToTicks(n(e.time, 0.25)));
-        const d = n(e.distance);
+        const d = carry;
         t.push = { vx: (kx * d) / ticks, vy: (ky * d) / ticks, left: ticks, then: null };
         t.dash = null;
         t.path = null;
@@ -309,10 +312,13 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         // Mid-roll: it is not stunned, held or set alight (help from friends still lands).
         if ((t.guardUntil ?? 0) > state.tick && (def.stun || def.root || def.dot)) break;
         const key = `status:${e.id}`;
+        // A sturdy creature is stunned for less; too short to notice does nothing.
+        const secs = n(e.duration) * (def.stun ? 1 - sturdy(state, t) : 1);
+        if (def.stun && secs < STURDY_MIN.seconds && sturdy(state, t) > 0) break;
         t.buffs = t.buffs.filter((b) => b.skill !== key);
         t.buffs.push({
           skill: key,
-          until: state.tick + secsToTicks(n(e.duration)),
+          until: state.tick + secsToTicks(secs),
           p: {
             ...(def.speedMult !== undefined ? { speedMult: def.speedMult } : {}),
             ...(def.damageMult !== undefined ? { damageMult: def.damageMult } : {}),
@@ -481,6 +487,14 @@ export function updateEffects(state: GameState): void {
 
 function missileCtx(m: Missile): EffectCtx {
   return { owner: m.owner, casterId: m.casterId, skill: m.skill, x: m.x, y: m.y, dx: m.dx, dy: m.dy, px: m.x, py: m.y, range: m.left };
+}
+
+/** Under these, what is left of a stun or a knockback on a sturdy creature does nothing. */
+const STURDY_MIN = { seconds: 0.2, tiles: 0.16 };
+
+/** How sturdy this unit is, 0..1 (its `creature.sturdy`; heroes and ordinary units 0). */
+function sturdy(state: GameState, u: Unit): number {
+  return state.content.units[u.type]?.creature?.sturdy ?? 0;
 }
 
 export function stunned(u: Unit): boolean {

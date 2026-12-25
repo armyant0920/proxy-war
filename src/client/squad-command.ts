@@ -52,7 +52,7 @@ export class SquadCommand {
   private editor: HTMLElement;
   private draft: QuickOrders | null = null;
 
-  constructor(private host: SquadCommandHost, touch: boolean) {
+  constructor(private host: SquadCommandHost, private touch: boolean) {
     this.el = document.createElement('div');
     this.el.className = 'hl-talk';
     this.el.id = 'hlTalk';
@@ -61,7 +61,7 @@ export class SquadCommand {
     // The typing box only shows when it is wanted, so it does not sit over the field.
     this.el.innerHTML = `
       <div class="hl-talk-row">
-        <button class="hl-order-btn" data-talk="pad" aria-expanded="false" title="常用指令和說話${touch ? '' : '（Enter 打字，按住 V 用說的）'}">📣 下令</button>
+        <button class="hl-order-btn" data-talk="pad" aria-expanded="false" title="常用指令和說話${touch ? '' : '（方向鍵直接下四個常用指令，Enter 打字，按住 V 用說的）'}">📣 下令</button>
         <div class="hl-talk-state" id="hlTalkState"></div>
       </div>
       <div class="hl-pad" hidden>
@@ -190,9 +190,10 @@ export class SquadCommand {
 
   /** Arrow keys on the open pad pick its quick orders (a computer). True when the key was used. */
   padKey(key: string): boolean {
-    if (!this.padOpen) return false;
+    // The four arrows give the four orders of the pad straight away, pad open or not (v0.61: no time to open it in a fight).
     const k = ['arrowup', 'arrowleft', 'arrowright', 'arrowdown'].indexOf(key);
-    if (k >= 0) { this.quickOrder(k); return true; }
+    if (k >= 0 && !this.editing) { this.quickOrder(k); return true; }
+    if (!this.padOpen) return false;
     if (key === 'escape') { this.closePad(); return true; }
     return false;
   }
@@ -202,7 +203,7 @@ export class SquadCommand {
       const k = Number(b.dataset.talk!.split(':')[1]);
       const i = this.quick.slots[k]!;
       const text = i >= 0 ? this.quick.list[i] ?? '' : '';
-      b.textContent = text || '（空）';
+      b.textContent = (this.touch ? '' : `${['↑', '←', '→', '↓'][k]} `) + (text || '（空）');
       b.disabled = !text;
       b.title = text ? `${SLOT_NAMES[k]}：${text}` : `${SLOT_NAMES[k]}：沒有放指令（⚙ 我的常用指令）`;
     });

@@ -517,10 +517,16 @@ describe('英雄測試區', () => {
     // The typed order was a real one: the mission's clock runs.
     expect(await roster()).not.toContain('等你下令');
     // 匯出這一局: a file with every command and what the captain said, to look into together.
+    // The arrows give the pad's four orders without opening it (v0.61): up is the first of them.
+    expect(await page.$eval('#herolab .hl-pad', (e) => (e as HTMLElement).hidden)).toBe(true);
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(() => (document.querySelector('#hlTalkState')?.textContent ?? '').includes('大家跟我來') || (document.querySelector('#herolab')?.textContent ?? '').includes('收到'), undefined, { timeout: 10_000 });
+    await page.waitForTimeout(800);
     await topBar(page, '[data-hl=export]');
     await page.waitForFunction(() => ((window as unknown as { __saved: unknown[] }).__saved ?? []).length > 0);
     const file = await page.evaluate(() => (window as unknown as { __saved: { filename: string; data: string }[] }).__saved.at(-1)!);
     expect(file.filename).toMatch(/^proxy-war 小隊闖關 \d+ \d+m\d\ds\.json$/);
+    expect((JSON.parse(file.data) as { talk?: { words: string }[] }).talk?.map((t) => t.words)).toContain('大家跟我來');
     const rec = JSON.parse(file.data) as { mission?: { humans: number[] }; talk?: { words: string }[]; commands: unknown[] };
     expect(rec.mission?.humans).toEqual([0]);
     expect(rec.talk?.map((t) => t.words)).toContain('獵鷹去開關');

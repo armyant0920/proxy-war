@@ -47,8 +47,15 @@ describe('蟲海（單局）', () => {
     const c1 = await clock(page);
     await page.waitForTimeout(1600);
     expect(await clock(page)).toBe(c1);
-    await page.click('#herolab [data-hl^="talent:"]');
+    // The cards say which key takes them; 2 takes the second (v0.61), and the game goes on.
+    expect(await page.locator('#herolab [data-hl="talent:1"] kbd').innerText()).toBe('2');
+    const second = await page.locator('#herolab [data-hl="talent:1"] b').first().innerText();
+    await page.keyboard.press('2');
+    // More were owed (several levels came at once): the next three take the cards' place, and 1 1 1… goes through them.
+    for (let i = 0; i < 12 && (await page.$('#herolab [data-hl^="talent:"]')); i++) { await page.keyboard.press('1'); await page.waitForTimeout(700); }
+    expect(await page.$('#herolab [data-hl^="talent:"]')).toBeNull();
     await page.waitForFunction((c) => /還有\s*(\d+:\d+)/.exec(document.querySelector('#hlMission')?.textContent ?? '')?.[1] !== c, c1, { timeout: 10_000 });
+    expect(second.length).toBeGreaterThan(0);
     expect(errors).toEqual([]);
     await page.screenshot({ path: '/tmp/arcade-desktop.png' });
     await page.context().close();

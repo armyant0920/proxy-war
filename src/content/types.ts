@@ -199,6 +199,11 @@ export interface SkillDef {
   /** kind "effects": what happens, in order. */
   /** A weapon (follow view): fired by holding the trigger, switched with the others; the game itself treats it as any skill. */
   weapon?: boolean;
+  /**
+   * Something picked up to use when it is needed (v0.61: the stasis field), not a gun: it is not
+   * put in the hero's hand when taken, and a crate walked over does not replace it while it has uses left.
+   */
+  item?: boolean;
   effects?: Effect[];
   /** kind "effects": seconds of wind-up before it goes off (the caster stands still). */
   windup?: number;
@@ -383,6 +388,12 @@ export interface CreatureDef {
   gap?: number;
   /** Squad XP when it falls (squad missions with growth; v0.55). */
   xp?: number;
+  /**
+   * How hard it is to stun or throw about, 0..1 (v0.61; big creatures): a stun lasts and a
+   * knockback carries (1 - sturdy) as much, and what is left under a fifth of a second or a
+   * sixth of a tile does nothing at all (so a light hit does not even make it flinch).
+   */
+  sturdy?: number;
   /**
    * A hard front (v0.55.2): damage from in front is multiplied by `front`, from behind by `back`;
    * it turns toward its target only slowly (`turn`: about the seconds to turn round), not while stunned.

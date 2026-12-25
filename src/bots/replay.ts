@@ -4,13 +4,13 @@ import { mapFromSource, mapRulesFor, validateMap, type MapSource } from '../maps
 import type { GameMap } from '../sim/types';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.60.4';
+export const BUILD = '0.61.0';
 /**
  * Version of the simulation rules. Replays play back only on the same rules;
  * bump it whenever a change makes the same commands give a different game
  * (BUILD can move on for client, tools or maps without breaking replays).
  */
-export const SIM_RULES = '0.16';
+export const SIM_RULES = '0.17';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];

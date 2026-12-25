@@ -134,13 +134,13 @@ export function arcadeEndHtml(r: ArcadeResult, place: number, best: ArcadeResult
 export function arcadeHelpHtml(name: string, touch: boolean, bestScore: number | null): string {
   const move = touch
     ? '左半邊螢幕移動、右半邊瞄準就開火；「翻滾」閃開攻擊，還會順便把彈匣裝滿'
-    : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>開火、<b>1 2 3</b> 換武器、<b>右鍵</b>丟手榴彈、<b>Shift</b> 翻滾（順便把彈匣裝滿）';
+    : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>開火、<b>1 2 3</b> 換武器、<b>右鍵</b>丟手榴彈、<b>Shift</b> 翻滾（順便把彈匣裝滿，被黏網纏住也靠它掙脫）、<b>方向鍵</b>直接下四個常用指令';
   return `<h3>${name.replace(/（.*）/, '')}</h3>
     <p>蟲從四面八方來。<b>撐過六波，再殺到運輸機撤離</b>；一局大約六分鐘，輸贏都算分數。</p>
     <ul><li>${move}</li>
-    <li>打倒蟲就升級，升級時上方出現「可以選強化」，點開挑一個（選的時候遊戲會停下來等你）</li>
+    <li>打倒蟲就升級，升級時上方出現「可以選強化」，${touch ? '點開挑一個' : '按 <b>T</b> 打開、按 <b>1 2 3</b> 挑一個，存了好幾個可以連著按'}（選的時候遊戲會停下來等你）</li>
     <li>遠處的蟲留給你打，隊員顧你的兩側和背後、倒下會來救你</li>
-    <li>地上的<b>綠色十字</b>是急救包：受傷時走過去補血。<b>橘色閃電</b>是武器箱，只有你能撿</li></ul>
+    <li>地上的<b>綠色十字</b>是急救包：受傷時走過去補血。<b>橘色閃電</b>是武器箱、<b>藍色圓圈</b>是靜滯電場（丟出去，一大片範圍裡的蟲慢下來 8 秒，能用 2 次，留到蟲多的時候），這兩種只有你能撿</li></ul>
     <p class="dim">${bestScore !== null ? `這台裝置的最高分：${num(bestScore)}` : '這台裝置還沒有紀錄'}。</p>
     <p><button data-hl="help" class="hl-again">開始</button> <button data-hl="levels">其他關卡</button></p>`;
 }
