@@ -85,8 +85,17 @@ function reachOf(obs: Observation, s: ObsLaneStructure): number {
   return (def?.attack?.range ?? 0) + Math.max(def?.w ?? 2, def?.h ?? 2) / 2;
 }
 
+/** How far the hero's basic attack reaches (its first weapon skill); a hero whose reach is under `MELEE` fights hand to hand. */
+export function heroReach(obs: Observation): number {
+  const w = obs.hero?.skills.find((k) => obs.content.skills[k.id]?.weapon);
+  return w?.range ?? 8;
+}
+const MELEE = 4;
+
 /** Where a hero pushing a lane should stand now, and the building to fire at when it is safe to. */
 export function pushPlan(obs: Observation, L: ObsLanes, lane: number, me: ObsUnit, k: number): Plan {
+  // One that fights hand to hand stands in its side's front row, and right at the building it brings down.
+  const melee = heroReach(obs) < MELEE;
   const side = L.side;
   const ln = laneFor(L, lane, side);
   const army = L.sides[side]!.army;
@@ -96,7 +105,7 @@ export function pushPlan(obs: Observation, L: ObsLanes, lane: number, me: ObsUni
   const homeAt = home ? ln.at(home).at : 0;
   let front = homeAt;
   for (const t of troops) if (t.a.at > front) front = t.a.at;
-  let want = Math.max(homeAt, front - BEHIND);
+  let want = Math.max(homeAt, front - (melee ? -0.5 : BEHIND));
   const next = nextTarget(L, lane, side);
   let lock: number | undefined;
   if (next) {
@@ -105,7 +114,7 @@ export function pushPlan(obs: Observation, L: ObsLanes, lane: number, me: ObsUni
     if (inside >= TANKS && !next.shielded) {
       // Troops of ours take its shots: in with them, and bring it down.
       lock = next.id;
-      want = Math.min(want, at - 4);
+      want = melee ? at - 1.2 : Math.min(want, at - 4);
     } else want = Math.min(want, at - reach - CLEAR_OF_TOWER);
   }
   const p = ln.point(Math.max(0, want));

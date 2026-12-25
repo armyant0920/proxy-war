@@ -130,6 +130,8 @@ function dangers(state: GameState, squadOwner: PlayerId): Zone[] {
   const out: Zone[] = [];
   for (const p of state.pending) {
     if ((p.kind !== 'area' && p.kind !== 'lob') || allied(state, p.owner, squadOwner)) continue;
+    // (A basic attack's swing lands in a blink and comes every second: not something to step out of.)
+    if (state.content.skills[p.skill]?.weapon) continue;
     const seen = pointVisibleTo(state, p.x, p.y, squadOwner) || (p.fromX !== undefined && pointVisibleTo(state, p.fromX, p.fromY!, squadOwner));
     if (!seen) continue;
     const b = blastOf(p.effects);
@@ -359,16 +361,30 @@ function castSkills(state: GameState, u: Unit, enemies: Unit[]): boolean {
     const fx = resolveEffects(def.effects ?? [], n as unknown as Record<string, number | undefined>);
     const blast = blastOf(fx.flatMap((e) => (e.do === 'lob' ? e.onLand : [e]))).r;
     let use = false;
-    if (def.target === 'point') {
+    let at: Vec = { x: t.x, y: t.y };
+    const dash = fx.find((e) => e.do === 'dash');
+    if (dash && dash.do === 'dash') {
+      // Its own way of moving (v0.64). One that fights hand to hand closes with an enemy hero just
+      // out of its reach; one that shoots gets away when it is hurt and something is on top of it.
+      const far = Number(dash.distance);
+      const reach = longestReach(state, skills);
+      const share = u.hp / maxHp(state, u);
+      if (reach < 4) use = isHero(t) && d > reach + 0.5 && d <= far + reach;
+      else if (share < 0.5 && d < 3.5 && d > 1e-6) { use = true; at = { x: u.x + ((u.x - t.x) / d) * far, y: u.y + ((u.y - t.y) / d) * far }; }
+    } else if (def.target === 'self') {
+      const crowd = seen.filter((e) => d2(e, u) <= blast * blast * 0.72).length;
+      use = blast > 0 && d <= blast * 0.85 && (isHero(t) || crowd >= CROWD_BLAST);
+    } else if (def.target === 'point') {
       const crowd = seen.filter((e) => d2(e, t) <= blast * blast).length;
       use = d <= n.range && (isHero(t) || crowd >= CROWD_THROW);
     } else if (def.target === 'direction' && fx.some((e) => e.do === 'projectile')) {
-      use = isHero(t) && d <= n.range * 0.8 && clearShot(state, u.x, u.y, t.x, t.y, undefined, true);
+      // (A shot that comes back soon is worth a troop; one with a long wait is kept for a hero.)
+      use = (isHero(t) || def.cooldown <= secsToTicks(8)) && d <= n.range * 0.8 && clearShot(state, u.x, u.y, t.x, t.y, undefined, true);
     } else if (def.target === 'direction' && blast > 0) {
       const crowd = seen.filter((e) => d2(e, u) <= blast * blast * 0.72 && (e.x - u.x) * (t.x - u.x) + (e.y - u.y) * (t.y - u.y) > 0).length;
       use = d <= blast * 0.85 && (isHero(t) || crowd >= CROWD_BLAST);
     }
-    if (use && useSkill(state, u.owner, slot, { x: t.x, y: t.y }) === null) return true;
+    if (use && useSkill(state, u.owner, slot, at) === null) return true;
   }
   return false;
 }
