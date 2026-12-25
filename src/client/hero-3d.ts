@@ -38,6 +38,8 @@ interface Body {
   def: ModelDef;
   root: THREE.Group;
   model: THREE.Group;
+  /** How much bigger than its model the whole body is drawn (1: as made). */
+  size: number;
   face: number;
   /** Skill or attack clip playing on the upper body, from `at` (ms). */
   action: { clip: string; at: number } | null;
@@ -465,12 +467,13 @@ export class Hero3D {
         mergeByBone(model); // far fewer meshes for the graphics card; the bones move them as before
         const root = new THREE.Group();
         root.add(model);
-        // A lane game's kinds are drawn to a set height (art/lane-models.ts); others by the room they take.
+        // A lane game's kinds are drawn to a set height (art/lane-models.ts), by the size of the
+        // whole body (`size`: posing puts the model's own scale back to its rest); others by the room they take.
         const tall = LANE_TALL[u.type];
-        const s = tall ? tall / Math.max(0.1, new THREE.Box3().setFromObject(model).max.y) : unitDef(obs, u.type).radius * 3;
-        model.scale.setScalar(s);
+        const size = tall ? tall / Math.max(0.1, new THREE.Box3().setFromObject(model).max.y) : 1;
+        if (!tall) model.scale.setScalar(unitDef(obs, u.type).radius * 3);
         const box = new THREE.Box3().setFromObject(model);
-        b = { id: u.id, type: u.type, def, root, model, face: this.faceAtStart(obs, u), action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
+        b = { id: u.id, type: u.type, def, root, model, size, face: this.faceAtStart(obs, u), action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y * size };
         this.scene.add(root);
         this.bodies.set(u.id, b);
       }
@@ -485,7 +488,7 @@ export class Hero3D {
       const flinch = since >= 0 && since < FLINCH_MS ? 1 - since / FLINCH_MS : 0;
       const dir = flinch ? this.hitDir.get(u.id) : undefined;
       b.root.position.set(x + (dir?.dx ?? 0) * flinch * flinch * 0.16, 0, y + (dir?.dy ?? 0) * flinch * flinch * 0.16);
-      b.root.scale.setScalar(1 + 0.07 * flinch);
+      b.root.scale.setScalar(b.size * (1 + 0.07 * flinch));
       // Moving (smoothed, so a one-tick stop does not flicker to idle).
       const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
       if (own) b.moving = b.moving * 0.45 + (own.moving ? 1 : 0) * 0.55;

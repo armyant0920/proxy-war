@@ -93,6 +93,7 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM 
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 804 } });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.error('[page error]', e.message));
+if (has('console')) page.on('console', (m) => console.log('[page]', m.text()));
 await page.addInitScript({ content: PAGE });
 if (has('nogl')) await page.addInitScript({ content: NO_GL });
 await page.goto(GAME);

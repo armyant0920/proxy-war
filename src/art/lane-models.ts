@@ -28,7 +28,7 @@ export const LANE_TROOPS: Record<string, ModelDef> = { lane_blade: M(blade), lan
 /**
  * How tall a unit's body is drawn, in tiles, by content id (its model is scaled to this, whatever
  * room the unit takes in the game: bodies in a lane game are far bigger than the circle they stand on).
- * Heroes about 3; the bulky one a little taller and much wider; troops 55 to 65% of a hero; the
+ * Heroes about 3 (the caster's number is the top of its staff: its body is about 3 too); the bulky one a little taller and much wider; troops 55 to 65% of a hero; the
  * siege machine low, but as long as a hero is tall.
  */
-export const LANE_TALL: Record<string, number> = { bulwark: 3.1, longshot: 3.0, emberseer: 3.05, lane_blade: 1.65, lane_gunner: 1.7, lane_siege: 1.45 };
+export const LANE_TALL: Record<string, number> = { bulwark: 3.1, longshot: 3.0, emberseer: 4.0, lane_blade: 1.65, lane_gunner: 1.7, lane_siege: 1.45 };
