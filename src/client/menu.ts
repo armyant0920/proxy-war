@@ -148,6 +148,8 @@ export interface GameMenuState {
   /** What "回主選單" also does here. */
   leaveLabel: string;
   paused: boolean;
+  /** Units are drawn as models (not the plain shapes). */
+  models: boolean;
 }
 
 /** The in-game menu (F10). */
@@ -163,6 +165,7 @@ export function gameMenuHtml(s: GameMenuState): string {
       <button data-action="help">操作說明<small>H</small></button>
       <button data-action="report">回報問題<small>複製狀況給 AI 判斷</small></button>
       <button data-action="settingsInGame">設定</button>
+      <button data-action="unitLook">單位畫法：${s.models ? '模型' : '圖形'}<small>點一下換成${s.models ? '原本的圖形' : '模型'}</small></button>
     </div>
     <h4>進階</h4>
     <div class="gm">

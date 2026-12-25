@@ -26,6 +26,8 @@ describe('factions', () => {
     await page.selectOption('#skFaction', 'swarm');
     await page.selectOption('#skEnemyFaction', 'human');
     await page.click('#mmPanel [data-action=skStart]');
+    // Each side in its own models (v0.61.2), not the plain shapes.
+    await page.waitForSelector('body[data-unit-look=models]', { timeout: 60_000 });
     await page.waitForTimeout(600);
     expect(await page.locator('#topbar').innerText()).toMatch(/幼體\s*\d+\/\d+/);
     const builds = await page.locator('#commands [data-action=build]').allTextContents();

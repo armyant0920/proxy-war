@@ -37,6 +37,7 @@ import g_vanguard from './models/grim/vanguard.json';
 import g_hq from './models/grim/hq.json';
 import g_barracks from './models/grim/barracks.json';
 import g_collector from './models/grim/collector.json';
+import { glDraws, Soft3D } from './soft-3d';
 import g_tower from './models/grim/tower.json';
 
 export type ModelSet = { units: Record<string, ModelDef>; buildings: Record<string, ModelDef> };
@@ -91,13 +92,46 @@ const FALL = { length: 0.8, degrees: 82 };
 const BUILDING_FRAMES: Record<string, number> = { idle: 4, attack: 4 };
 
 let gl: THREE.WebGLRenderer | null = null;
+let soft: Soft3D | null = null;
+/** The browser gives no 3D surface (or one that draws nothing): sprites are painted without it. */
+let noGl = false;
+const SUN = new THREE.Vector3(-4, 10, 6).normalize();
+/** One model's sprites taking longer than this on the 3D surface means the surface is a slow one. */
+const SLOW_MS = 350;
+let glBakes = 0;
+let glFast = false;
+/** Models baked on the 3D surface so far, to be done again if it turns out slow. */
+const redo: (() => void)[] = [];
+
 function renderer(): THREE.WebGLRenderer {
   if (!gl) {
-    gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
-    gl.setPixelRatio(1);
-    gl.setClearColor(0x000000, 0);
+    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+    if (!glDraws(r)) { r.dispose(); throw new Error('blank'); }
+    r.setPixelRatio(1);
+    r.setClearColor(0x000000, 0);
+    gl = r;
   }
   return gl;
+}
+
+/**
+ * One picture of the scene, `px` a side: from the graphics card, or (v0.61.2, when the browser
+ * gives none) painted triangle by triangle. Either way the caller copies it out at once.
+ */
+function shot(sc: THREE.Scene, cam: THREE.OrthographicCamera, px: number): HTMLCanvasElement {
+  if (!noGl) {
+    try {
+      const r = renderer();
+      if (r.domElement.width !== px || r.domElement.height !== px) r.setSize(px, px, false);
+      r.render(sc, cam);
+      return r.domElement;
+    } catch {
+      noGl = true;
+    }
+  }
+  soft ??= new Soft3D();
+  soft.render(sc, cam, px, px, SUN);
+  return soft.canvas;
 }
 
 function scene(model: THREE.Object3D): THREE.Scene {
@@ -120,6 +154,9 @@ const shadeHex = (hex: string, k: number) => {
  * All sprites for one look and one camera angle. `el` is the camera's elevation in degrees
  * (90: straight down, as the battlefield is drawn today; lower: tilted, ground squashed by sin(el)).
  */
+/** Sprites already baked, by the model they were baked from (the very same object) and how. */
+const BAKED = new WeakMap<ModelDef, Map<string, Baked>>();
+
 export class ArtSkin {
   /** Keyed "<type>#<owner>": each side can use a different set. */
   private units = new Map<string, Baked>();
@@ -135,6 +172,8 @@ export class ArtSkin {
     readonly el: number,
     readonly teamColors: string[],
     readonly sides: ModelSet[] = [defaultModels('grim')],
+    /** Sprite size against the art test's (1): smaller for everyday matches, which bake every seat's models and keep them. */
+    readonly detail = 1,
   ) {
     this.tilt = Math.sin((el * Math.PI) / 180);
   }
@@ -150,10 +189,35 @@ export class ArtSkin {
     let i = 0;
     for (const [type, team, def, unit] of jobs) {
       onProgress?.(i++ / jobs.length);
+      // The same model in the same colours, look and size was baked before (an earlier match): kept, not done again.
+      const key = `${this.look}|${this.el}|${this.teamColors[team]}|${this.detail}|${unit ? radius(type) : 'b'}`;
+      let done = BAKED.get(def);
+      if (!done) BAKED.set(def, (done = new Map()));
+      const had = done.get(key);
+      if (had) { (unit ? this.units : this.buildings).set(`${type}#${team}`, had); continue; }
       await new Promise((r) => setTimeout(r, 0));
       try {
-        if (unit) this.units.set(`${type}#${team}`, this.bakeOne(def, team, UNIT_FRAMES, DIRS, 96, (R) => (radius(type) * 4.5) / (2 * R)));
-        else this.buildings.set(`${type}#${team}`, this.bakeOne(def, team, BUILDING_FRAMES, 1, 320, () => 1));
+        const one = () => (unit
+          ? this.bakeOne(def, team, UNIT_FRAMES, DIRS, Math.round(96 * this.detail), (R) => (radius(type) * 4.5) / (2 * R))
+          : this.bakeOne(def, team, BUILDING_FRAMES, 1, Math.round(320 * this.detail), () => 1));
+        const put = (baked: Baked) => { (unit ? this.units : this.buildings).set(`${type}#${team}`, baked); done!.set(key, baked); };
+        const onGl = !noGl;
+        const t0 = performance.now();
+        let baked = one();
+        // A 3D surface that is there but slow (drawn by the processor, not a graphics card): the
+        // plain painter is several times quicker at these small pictures, so it does the rest,
+        // and the ones done so far again (a side's sprites all look alike). The first model is
+        // not judged: it also pays for getting the surface ready.
+        if (onGl && !noGl && !glFast && glBakes++ > 0 && performance.now() - t0 > SLOW_MS) {
+          noGl = true;
+          for (const again of redo.splice(0)) again();
+          baked = one();
+        } else if (onGl && !noGl && !glFast) {
+          redo.push(() => put(one()));
+          // Three models in good time: the surface is a quick one, nothing more to judge or keep.
+          if (glBakes >= 3) { glFast = true; redo.length = 0; }
+        }
+        put(baked);
       } catch (e) {
         console.warn(`art test: ${type}`, e);
       }
@@ -165,10 +229,8 @@ export class ArtSkin {
     const el = this.el;
     const sinE = Math.sin((el * Math.PI) / 180);
     const cosE = el >= 89.9 ? 0 : Math.cos((el * Math.PI) / 180);
-    const r = renderer();
     // Pixel art: render small, keep it small, draw it without smoothing.
     const px = this.look === 'pixel' ? Math.round(size / 3) : size;
-    r.setSize(px, px, false);
     const clips = Object.keys(wanted).filter((c) => def.anims?.[c] || c === 'idle' || c === 'death');
     const main = this.teamColors[team]!;
     const model = build(def, [main, shadeHex(main, 0.6)], this.look);
@@ -228,10 +290,9 @@ export class ArtSkin {
         for (let d = 0; d < dirs; d++) {
           // Facing angle a (world: x right, y down) needs yaw pi/2 - a; the model faces +z.
           yaw.rotation.y = dirs === 1 ? 0 : Math.PI / 2 - (d * 2 * Math.PI) / dirs;
-          r.render(sc, fr.cam);
           const c = document.createElement('canvas');
           c.width = c.height = px;
-          c.getContext('2d')!.drawImage(r.domElement, 0, 0);
+          c.getContext('2d')!.drawImage(shot(sc, fr.cam, px), 0, 0);
           perDir.push({ img: c, ax: fr.ax, ay: fr.ay, ppu: fr.ppu });
         }
         perFrame.push(perDir);
