@@ -194,6 +194,6 @@ export class HeroVersusAi {
   label(): string {
     const m = this.match!;
     const cmd = (claude: boolean) => (claude ? 'Claude' : '電腦');
-    return `英雄對抗（你操作英雄；你的副官：${cmd(m.aide === 'claude')}；對手的指揮官：${cmd(m.opponent === 'claude')}）`;
+    return `英雄隨軍（你操作英雄；你的副官：${cmd(m.aide === 'claude')}；對手的指揮官：${cmd(m.opponent === 'claude')}）`;
   }
 }

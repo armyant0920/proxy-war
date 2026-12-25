@@ -18,12 +18,24 @@ import { Tracers, type Muzzle } from './tracers-3d';
 /** How long a bug's flinch and blink last after a hit (ms). */
 const FLINCH_MS = 140;
 
+/** How big a kind is drawn against the room it takes (1: as its radius says). A lane's troops are drawn
+ *  smaller than the room they keep, so a melee reads as soldiers and not as one heap, and a hero stands out. */
+const BODY_SIZE: Record<string, number> = { lane_blade: 0.78, lane_gunner: 0.78, lane_siege: 0.9 };
 interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
 
 /** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
 export function labModels(): Record<string, ModelDef> {
   const h = heroModels();
-  return { ...defaultModels('grim').units, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy! };
+  const grim = defaultModels('grim').units;
+  // Lane games (v0.63) borrow what there is until they have models of their own: the squad's
+  // trooper for the hero, the 未來戰爭 soldiers for the troops (docs/hero-lanes.md lists what is wanted).
+  return { ...grim, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy!, striker: h.trooper!, lane_blade: grim.assault!, lane_gunner: grim.rifleman!, lane_siege: grim.heavy! };
+}
+
+/** Models for the buildings of a lane game, borrowed from the 未來戰爭 set (a tower, a barracks for the fort, the HQ for the base). */
+function laneBuildingModels(): Record<string, ModelDef> {
+  const b = defaultModels('grim').buildings;
+  return { lane_tower: b.tower!, lane_fort: b.barracks!, lane_base: b.hq! };
 }
 
 interface Body {
@@ -40,6 +52,8 @@ interface Body {
   /** Skill or attack clip playing on the upper body, from `at` (ms). */
   action: { clip: string; at: number } | null;
   dead: number | null;
+  /** When the player's press started its clip ahead of the game (ms), until the game's own cast arrives. */
+  local?: number;
   seen: number;
   lastX: number;
   lastY: number;
@@ -66,9 +80,17 @@ export class Hero3D {
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   private bodies = new Map<number, Body>();
   private props = new Map<number, THREE.Group>();
+  /** Buildings standing as 3D bodies (lane games), by id, and their models by building type. */
+  private built = new Map<number, THREE.Group>();
+  private buildingModels = laneBuildingModels();
   private models: Record<string, ModelDef>;
   /** Where the player is aiming their own hero (ARPG): it faces this point. */
   aim: { id: number; x: number; y: number } | null = null;
+  /**
+   * The player's own hero drawn ahead of the game (v0.63, hero-ahead.ts): where to draw it this
+   * frame, whether it is walking by the input, and when a roll it has just asked for began (ms).
+   */
+  own: { id: number; x: number; y: number; moving: boolean; rollAt?: number } | null = null;
   /** Elevation of the camera in degrees (90: straight down). */
   el = 55;
   failed = false;
@@ -240,6 +262,16 @@ export class Hero3D {
     return { h: w.y, side: (w.x - b.root.position.x) * rx + (w.z - b.root.position.z) * rz, x: w.x, y: w.z };
   }
 
+  /** This building's body is drawn here (the 2D renderer leaves it out). */
+  hasBuilding(type: string): boolean {
+    return !!this.buildingModels[type];
+  }
+
+  /** Height of a building's body in tiles (for the bar over it); a guess before it is first drawn. */
+  buildingHeight(id: number): number {
+    return (this.built.get(id)?.userData.height as number | undefined) ?? 2;
+  }
+
   /** Height of an obstacle's model in tiles. */
   propHeight(type: string): number {
     return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : type === 'gas' ? 0.75 : type === 'hive' ? 1.6 : 0.6;
@@ -275,6 +307,11 @@ export class Hero3D {
       dispose(g);
     }
     this.props.clear();
+    for (const g of this.built.values()) {
+      this.scene.remove(g);
+      dispose(g);
+    }
+    this.built.clear();
     this.bugState.clear();
   }
 
@@ -288,8 +325,13 @@ export class Hero3D {
       }
       const b = this.bodies.get(e.shooterId);
       if (b && b.dead === null) {
-        if (e.fx === 'cast') {
-          const clip = e.skill && b.def.anims?.[e.skill] ? e.skill : 'attack';
+        if (e.fx === 'cast' && b.local !== undefined && now - b.local < 220) {
+          // Started at the press already (the player's own hero): not again.
+          b.local = undefined;
+        } else if (e.fx === 'cast') {
+          // The skill's own clip: the one its content names (`anim`), else one named after it.
+          const named = e.skill ? obs.content.skills[e.skill]?.anim ?? e.skill : '';
+          const clip = named && b.def.anims?.[named] ? named : 'attack';
           b.action = { clip, at: now };
           b.face = Math.atan2(e.x2 - e.x1, e.y2 - e.y1);
         } else if (!e.fx && !e.blast && (!b.action || now - b.action.at > 350)) {
@@ -299,7 +341,24 @@ export class Hero3D {
       }
       if (e.fx === 'impact' && e.targetId) this.hit(e.targetId, now);
     }
-    void obs;
+  }
+
+  /**
+   * The player's own hero starts a skill's clip now, at the press (v0.63), without waiting for the
+   * game step that casts it; the cast's own event, a moment later, does not start it again.
+   */
+  act(id: number, skill: string, obs: Observation, now: number, face: number): void {
+    const b = this.bodies.get(id);
+    if (!b || b.dead !== null) return;
+    const named = obs.content.skills[skill]?.anim ?? skill;
+    b.action = { clip: b.def.anims?.[named] ? named : 'attack', at: now };
+    b.local = now;
+    b.face = face;
+  }
+
+  /** The clip the body is playing on top of its walk (and when it began), for measuring how soon the screen answers. */
+  actionOf(id: number): { clip: string; at: number } | null {
+    return this.bodies.get(id)?.action ?? null;
   }
 
   private hit(id: number, now: number): void {
@@ -380,6 +439,8 @@ export class Hero3D {
     }
     for (const [id, g] of this.props) if (!liveProps.has(id)) { this.scene.remove(g); dispose(g); this.props.delete(id); }
 
+    this.buildings(obs, now);
+
     // Units.
     const before = new Map((prev?.units ?? []).map((u) => [u.id, u]));
     const live = new Set<number>();
@@ -400,7 +461,7 @@ export class Hero3D {
         const root = new THREE.Group();
         root.add(model);
         const r = unitDef(obs, u.type).radius;
-        const s = r * 3;
+        const s = r * 3 * (BODY_SIZE[u.type] ?? 1);
         model.scale.setScalar(s);
         const box = new THREE.Box3().setFromObject(model);
         b = { id: u.id, type: u.type, def, root, model, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
@@ -408,17 +469,27 @@ export class Hero3D {
         this.bodies.set(u.id, b);
       }
       const p = before.get(u.id);
-      const x = p ? p.x + (u.x - p.x) * alpha : u.x;
-      const y = p ? p.y + (u.y - p.y) * alpha : u.y;
-      b.root.position.set(x, 0, y);
+      // The player's own hero drawn ahead: where the screen has it, walking as soon as the stick says so.
+      const own = this.own && this.own.id === u.id ? this.own : null;
+      const x = own ? own.x : p ? p.x + (u.x - p.x) * alpha : u.x;
+      const y = own ? own.y : p ? p.y + (u.y - p.y) * alpha : u.y;
+      // Just hit: shoved a touch the way the shot flew, rocked back and swollen for a blink (as the bugs are),
+      // so a hit shows on the body itself (v0.63: soldiers and heroes used to take hits without a sign).
+      const since = now - (this.hitAt.get(u.id) ?? -1e9);
+      const flinch = since >= 0 && since < FLINCH_MS ? 1 - since / FLINCH_MS : 0;
+      const dir = flinch ? this.hitDir.get(u.id) : undefined;
+      b.root.position.set(x + (dir?.dx ?? 0) * flinch * flinch * 0.16, 0, y + (dir?.dy ?? 0) * flinch * flinch * 0.16);
+      b.root.scale.setScalar(1 + 0.07 * flinch);
       // Moving (smoothed, so a one-tick stop does not flicker to idle).
       const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
-      b.moving = b.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
+      if (own) b.moving = b.moving * 0.45 + (own.moving ? 1 : 0) * 0.55;
+      else b.moving = b.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
       // Facing: the aim for the player's hero, a fresh action's aim, else where it walks.
       let want = b.face;
       const aimed = !!this.aim && this.aim.id === u.id;
       if (u.rolling && p && step > 0.005) want = Math.atan2(u.x - p.x, u.y - p.y);
-      else if (this.aim && this.aim.id === u.id && !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit')) want = Math.atan2(this.aim.x - x, this.aim.y - y);
+      // (Drawn ahead, the own hero looks where it is aimed even mid-shot: its shots go there anyway, and waiting out the clip made turning feel late.)
+      else if (this.aim && this.aim.id === u.id && (own || !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit'))) want = Math.atan2(this.aim.x - x, this.aim.y - y);
       else if (!(b.action && now - b.action.at < 700) && p && step > 0.005 && !u.pushed) want = Math.atan2(u.x - p.x, u.y - p.y);
       let d = want - b.face;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -432,9 +503,9 @@ export class Hero3D {
       b.model.rotation.z = (b.down ?? 0) * 1.45;
       b.model.position.y = (b.down ?? 0) * 0.12;
       // A dodge roll: one quick dive over the way it rolls (about the hips, so it does not sink into the ground).
-      b.rollT = u.rolling ? b.rollT ?? now : undefined;
+      b.rollT = own?.rollAt !== undefined && now - own.rollAt < 260 ? own.rollAt : u.rolling ? b.rollT ?? now : undefined;
       const rk = b.rollT !== undefined ? Math.min(1, (now - b.rollT) / 220) : 0;
-      b.model.rotation.x = rk > 0 && rk < 1 ? rk * Math.PI * 2 : 0;
+      b.model.rotation.x = rk > 0 && rk < 1 ? rk * Math.PI * 2 : -0.22 * flinch * flinch;
       if (rk > 0 && rk < 1) b.model.position.y += Math.sin(rk * Math.PI) * 0.45;
       b.seen = now;
       this.byOwner.set(u.owner, b);
@@ -480,6 +551,47 @@ export class Hero3D {
     }
     this.tracers.draw(obs, prev, alpha, (owner) => this.muzzle(owner));
     return this.present(cam, dpr, into);
+  }
+
+  /**
+   * Buildings with a model here (lane games): standing bodies in their side's colours, sized to
+   * their footprint; worn down as they lose hp (pieces fall off, as obstacles do), jolted by a hit.
+   * One seen before and now out of sight stays where it was last seen.
+   */
+  private buildings(obs: Observation, now: number): void {
+    const live = new Set<number>();
+    for (const b of obs.buildings) {
+      const def = this.buildingModels[b.type];
+      if (!def) continue;
+      live.add(b.id);
+      let g = this.built.get(b.id);
+      if (!g) {
+        g = new THREE.Group();
+        const merged = mergeStatic(build(def, [playerColor(b.owner), shade(playerColor(b.owner), 0.6)], this.bugs.coarse ? 'lowpoly' : 'toon', this.bugs.coarse));
+        g.add(merged.group);
+        g.userData.merged = merged;
+        // As wide as its footprint, standing on its middle.
+        const box = new THREE.Box3().setFromObject(merged.group);
+        const s = Math.min(b.w / Math.max(0.1, box.max.x - box.min.x), b.h / Math.max(0.1, box.max.z - box.min.z)) * 0.96;
+        g.userData.scale = s;
+        g.userData.height = box.max.y * s;
+        g.position.set(b.tx + b.w / 2, 0, b.ty + b.h / 2);
+        this.scene.add(g);
+        this.built.set(b.id, g);
+      }
+      const s = g.userData.scale as number;
+      const k = b.hp !== undefined && b.maxHp > 0 ? Math.max(0, b.hp / b.maxHp) : 1;
+      const merged = g.userData.merged as ReturnType<typeof mergeStatic>;
+      const keep = Math.max(1, Math.ceil(merged.parts * (0.5 + 0.5 * k)));
+      if (g.userData.keep !== keep) { merged.upTo(keep); g.userData.keep = keep; }
+      const last = g.userData.hp as number | undefined;
+      if (last !== undefined && b.hp !== undefined && b.hp < last) g.userData.hitAt = now;
+      if (b.hp !== undefined) g.userData.hp = b.hp;
+      const since = (now - ((g.userData.hitAt as number | undefined) ?? -1e9)) / 1000;
+      const jolt = since < 0.2 ? Math.sin(since * 70) * (0.2 - since) * 0.25 : 0;
+      g.scale.set(s * (1 + jolt * 0.2), s * (0.9 + 0.1 * k - Math.abs(jolt) * 0.2), s * (1 + jolt * 0.2));
+    }
+    for (const [id, g] of this.built) if (!live.has(id)) { this.scene.remove(g); dispose(g); this.built.delete(id); }
   }
 
   /** One creature into its kind's batch: smoothed facing, its clip and moment. */

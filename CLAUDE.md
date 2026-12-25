@@ -58,7 +58,9 @@
 - `npm run quality [-- --strict]` — 程式碼品質報告（行數、依賴方向、循環引用、`any`、註解），和 `docs/quality-baseline.json` 比較；規範在 `docs/quality-patrol.md`「程式碼品質」
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）
 - `npm run balance:factions -- [種子數] [--mirror]` — 人類對蟲族的腳本 bot 對戰調查（兩種打法 × 兩種打法 × 座位互換；`docs/factions.md`）
-- `npm run hero:versus -- [種子數] [follow|idle|shared]` — 英雄對抗沒有真人時的量測（`shared`：指揮官和英雄分成兩個代理共用一個座位，經過 Gateway；`docs/hero-versus.md`）
+- `npm run hero:lanes -- [種子數] [關卡] [--bots|--idle]` — 英雄對抗（推線，v0.63）沒有真人時的量測：替身玩家帶一位英雄，印出誰贏、多久、第一座建築何時倒、英雄等級（`docs/hero-lanes.md`）
+- `npm run feel [-- --seq 資料夾] [-- --ref 檔案.html]` — 量英雄畫面的手感（先 `npm run build:single`）：按鍵到英雄移動、按下到攻擊動作要幾張畫面；`--seq` 存連續畫面的接觸印樣來看（`docs/hero-lanes.md`「手感」）；`node scripts/feel-delay.mjs lanes|ours dist-single/index.html` 是以 1 毫秒為單位的同一種量測
+- `npm run hero:versus -- [種子數] [follow|idle|shared]` — 英雄隨軍（v0.60～v0.62 的英雄對抗）沒有真人時的量測（`shared`：指揮官和英雄分成兩個代理共用一個座位，經過 Gateway；`docs/hero-versus.md`）
 - `npm run squad:curve [-- 種子數 [關卡…]]` — 照戰役順序量每一關（時間、倒下、結束等級、勝率），標出比上一關短的
 - `npm run arcade:time -- [關卡] [種子數]` — 蟲海：替身隊長帶隊打一局（擊殺占比、撤離成功率、場上蟲數）
 - `npm run squad:time -- <關卡 id> [種子數]` — 四名腳本隊員打一關要多久、每一步花多少秒、倒下幾次、升到幾級

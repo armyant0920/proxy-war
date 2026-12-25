@@ -90,6 +90,9 @@ function toolActions(app: App, el: HTMLElement, a: string | undefined): void {
     case 'mmArcade':
       void app.openHeroLab('squad', 'arcade');
       return;
+    case 'mmHeroLanes':
+      void app.openHeroLab('lanes');
+      return;
     case 'artStart':
       void app.startArtTest();
       return;

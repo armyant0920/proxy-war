@@ -45,7 +45,7 @@ export function mainMenuHtml(version: string): string {
           <button data-action="mmSquad" class="mm-role"><b>隊員</b>小隊闖關 <span class="mm-test">測試中</span><small>只操作你自己，帶 3 名 AI 隊友闖關</small></button>
           <button data-action="mmArcade" class="mm-pill" title="單局：撐過一波波蟲海再殺去撤離，輸贏都算分數">蟲海<small>爽玩一局</small></button>
         </div>
-        <button data-action="mmHeroVs" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作你的英雄，基地和部隊交給副官（電腦或 Claude）</small></button>
+        <button data-action="mmHeroLanes" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作一位英雄：跟著小兵推線、拆塔，打掉對方主堡</small></button>
         <button data-action="mmPlay" class="mm-role mm-primary"><b>指揮官</b>指揮作戰<small>自己蓋基地、帶部隊，對手是電腦</small></button>
         <button data-action="mmWatchAi" class="mm-role"><b>總指揮</b>大戰場 <span class="mm-test">先行版</span><small>你只出計畫和喊話，Claude 替你打整場</small></button>
         <div class="mm-sep"></div>
@@ -93,7 +93,8 @@ export function skirmishHtml(c: SkirmishChoices): string {
       <tr${c.contents.length > 1 ? '' : ' hidden'}><td>規則</td><td><select id="skContent">${opt(c.contents, c.content)}</select></td></tr>
     </table>
     <p class="dim">對局中按 F10（或沒有選取東西時按 Esc）打開選單：暫停、重新開始、換對手、匯出重播、回主選單。</p>
-    <p><button data-action="skStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
+    <p><button data-action="skStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>
+    <p class="dim">另一種打法：<button data-action="mmHeroVs">英雄隨軍 <span class="mm-test">測試中</span></button> 同樣的戰場，你只操作一位英雄，蓋基地和帶部隊交給副官（電腦或 Claude）。</p>`;
 }
 
 export interface HeroVsChoices {
@@ -109,7 +110,7 @@ export interface HeroVsChoices {
   touch: boolean;
 }
 
-/** "英雄對抗": which hero you drive, and who commands each side's base and army (the computer, or Claude on your subscription). */
+/** "英雄隨軍" (v0.60–v0.62's 英雄對抗; since v0.63 that name is the lane game's): which hero you drive, and who commands each side's base and army (the computer, or Claude on your subscription). */
 export function heroVsHtml(c: HeroVsChoices): string {
   // Outside Claude its choices stay in the list, greyed, and the line under the table says where to open the game.
   const claude = (label: string) => (c.claude ? `${label}（用你的訂閱）` : c.claude === null ? `${label}（正在確認能不能使用…）` : `${label}（要在 Claude 裡打開遊戲）`);
@@ -120,9 +121,9 @@ export function heroVsHtml(c: HeroVsChoices): string {
     ? '<p class="dim">選了 Claude：用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。Claude 每隔一小段時間調整一次戰略，中間部隊自己作戰。</p>'
     : c.claude === null
       ? ''
-      : `<p class="dim">想讓 Claude 當對手的指揮官或你的副官，要在 Claude 裡打開遊戲：<a class="btn" href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a><br>打開後登入你的 Claude 帳號，再從主選單選「英雄對抗」。現在可以先和電腦打。</p>`;
-  return `<h2>英雄對抗 <span class="mm-test">測試中</span></h2>
-    <p>你只操作一位英雄。蓋基地、出兵、帶部隊都由我方的<b>副官</b>負責；對面也是一位英雄加一位指揮官。副官和對面的指揮官可以是電腦，也可以是 Claude。打掉對方主堡就贏。</p>
+      : `<p class="dim">想讓 Claude 當對手的指揮官或你的副官，要在 Claude 裡打開遊戲：<a class="btn" href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a><br>打開後登入你的 Claude 帳號，再從主選單選「指揮作戰」裡的「英雄隨軍」。現在可以先和電腦打。</p>`;
+  return `<h2>英雄隨軍 <span class="mm-test">測試中</span></h2>
+    <p>一般對戰的戰場上，你只操作一位英雄。蓋基地、出兵、帶部隊都由我方的<b>副官</b>負責；對面也是一位英雄加一位指揮官。副官和對面的指揮官可以是電腦，也可以是 Claude。打掉對方主堡就贏。</p>
     <table class="mm-form">
       <tr><td>英雄</td><td>${c.heroes.map((h) => `<label class="mm-side"><input type="radio" name="hvHero" value="${esc(h.id)}" ${h.id === c.hero ? 'checked' : ''}> <b>${esc(h.name)}</b> <span class="dim">${esc(h.skills)}</span></label>`).join('<br>')}</td></tr>
       <tr><td>對手的指揮官</td><td><select id="hvOpp">${opt('duo', '電腦（平衡）', opp)}${opt('duoRush', '電腦（快攻）', opp)}${opt('claude', claude('Claude'), opp, !c.claude)}</select><br><span class="dim">對面的英雄一律由電腦操作</span></td></tr>

@@ -9,14 +9,26 @@ import type { SquadAction, SquadOrder } from '../bots/squad-orders';
 import type { Observation } from '../sim/index';
 import { esc } from './html';
 import { Voice } from './voice';
-import { DEFAULT_ORDERS, loadOrders, MAX_PHRASE, MAX_PHRASES, removePhrase, saveOrders, SLOT_NAMES, tidy, type QuickOrders } from './quick-orders';
+import { defaultOrders, loadOrders, MAX_PHRASE, MAX_PHRASES, removePhrase, saveOrders, SLOT_NAMES, tidy, type OrderSet, type QuickOrders } from './quick-orders';
 
 /** Keys that move or fight: pressed in the empty order box, they go to the game. */
 const GAME_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', '1', '2', '3', 'f', 'x', ' ']);
 /** Voice-typed words are sent after this long without new words (ms). */
 const VOICE_PAUSE_MS = 1200;
 
+/**
+ * Another game's orders through the same bar (v0.63: a lane game's): it writes the prompt for
+ * the captain's words, and reads Claude's answer and carries it out itself.
+ */
+export interface TalkDialect {
+  prompt(words: string): string;
+  /** What each teammate answers, lines for the match record, and something said when it was no order; or why the answer could not be used. */
+  apply(text: string): { said: { seat: number; reply: string }[]; log: string[]; say: string | null } | { error: string };
+}
+
 export interface SquadCommandHost {
+  /** The orders of the game being played when they are not a squad mission's (absent or null: a squad mission). */
+  dialect?(): TalkDialect | null;
   obs(): Observation;
   /** Each teammate seat's current order (read and set). */
   order(seat: number): SquadOrder | undefined;
@@ -49,6 +61,7 @@ export class SquadCommand {
 
   /** The player's quick orders (the pad's four places), and the editor for them. */
   private quick: QuickOrders = loadOrders();
+  private set: OrderSet = 'squad';
   private editor: HTMLElement;
   private draft: QuickOrders | null = null;
 
@@ -148,6 +161,14 @@ export class SquadCommand {
     });
     // Taps on the bar are not the field's (no walking or firing through it).
     this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
+
+  /** Which game's quick orders are on the pad (each kind of game keeps its own). */
+  useOrders(set: OrderSet): void {
+    if (set === this.set) return;
+    this.set = set;
+    this.quick = loadOrders(set);
+    this.renderPad();
   }
 
   /** The editor sits over the field; the host adds it to the page next to the bar. */
@@ -264,7 +285,7 @@ export class SquadCommand {
         <p class="dim">常說的話存在這裡，挑四句放在「下令」的上、左、右、下。按下去就像把這句話打出來送給隊友，Claude 會照當下的情況理解。只存在這個瀏覽器。</p>
         <div class="hl-oe-slots">${[0, 1, 2, 3].map((k) => `<label>${SLOT_NAMES[k]}<select data-oe-slot="${k}">${opts(k)}</select></label>`).join('')}</div>
         <ol class="hl-oe-list">${q.list.map((t, i) => `<li><input data-oe-text="${i}" maxlength="${MAX_PHRASE}" value="${esc(t)}"><button data-oe="del:${i}" title="刪掉這句">刪除</button></li>`).join('')}</ol>
-        <p>${q.list.length < MAX_PHRASES ? `<input id="hlOeNew" maxlength="${MAX_PHRASE}" placeholder="新增一句，例如「烏鴉去掩護按開關的人」"> <button data-oe="add">新增</button>` : `<span class="dim">最多 ${MAX_PHRASES} 句</span>`}</p>
+        <p>${q.list.length < MAX_PHRASES ? `<input id="hlOeNew" maxlength="${MAX_PHRASE}" placeholder="${this.set === 'lanes' ? '新增一句，例如「山貓回來守南線」' : '新增一句，例如「烏鴉去掩護按開關的人」'}"> <button data-oe="add">新增</button>` : `<span class="dim">最多 ${MAX_PHRASES} 句</span>`}</p>
         <p><button data-oe="save" class="primary">完成</button> <button data-oe="cancel">取消</button> <button data-oe="reset">恢復預設</button></p>
       </div>`;
     this.editor.querySelectorAll<HTMLSelectElement>('[data-oe-slot]').forEach((sel) => sel.addEventListener('change', () => { q.slots[Number(sel.dataset.oeSlot)] = Number(sel.value); }));
@@ -294,11 +315,11 @@ export class SquadCommand {
     const [k, v] = (b.dataset.oe ?? '').split(':');
     if (k === 'add') this.addPhrase();
     else if (k === 'del') { this.draft = removePhrase(this.draft!, Number(v)); this.renderEditor(); }
-    else if (k === 'reset') { this.draft = structuredClone(DEFAULT_ORDERS); this.renderEditor(); }
+    else if (k === 'reset') { this.draft = defaultOrders(this.set); this.renderEditor(); }
     else if (k === 'cancel') { this.draft = null; this.editor.hidden = true; }
     else if (k === 'save') {
-      this.quick = tidy(this.draft);
-      saveOrders(this.quick);
+      this.quick = tidy(this.draft, this.set);
+      saveOrders(this.quick, this.set);
       this.draft = null;
       this.editor.hidden = true;
       this.renderPad();
@@ -346,7 +367,21 @@ export class SquadCommand {
     this.setStatus(`「${words}」— 隊友在聽…`);
     const orders = new Map(SQUAD_NAMES.map((n) => [n.seat, this.host.order(n.seat)!] as const));
     const situation = { obs: this.host.obs(), orders, aim: this.host.aim() };
+    const dialect = this.host.dialect?.() ?? null;
     try {
+      if (dialect) {
+        // Another game's orders: it words the prompt and carries the answer out.
+        const r = await sample(dialect.prompt(words), { signal: ctl.signal, modelTier: 'quick', cache: false });
+        if (ctl.signal.aborted) return;
+        const got = dialect.apply(r.text);
+        if ('error' in got) { this.setStatus(got.error); this.host.heard(words, [], `${got.error}：${r.text.slice(0, 300)}`); return; }
+        this.host.heard(words, got.log);
+        const told = new Set<number>();
+        for (const x of got.said) { if (!told.has(x.seat)) this.host.say(x.seat, x.reply); told.add(x.seat); this.given++; }
+        if (got.say) this.host.say(got.said[0]?.seat ?? 1, got.say);
+        this.setStatus(got.said.length ? `「${words}」（${((performance.now() - this.since) / 1000).toFixed(1)} 秒）` : '');
+        return;
+      }
       const r = await sample(talkPrompt(words, situation), { signal: ctl.signal, modelTier: 'quick', cache: false });
       if (ctl.signal.aborted) return;
       const got = parseTalk(r.text, { ...situation, obs: this.host.obs() });

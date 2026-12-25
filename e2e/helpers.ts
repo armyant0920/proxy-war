@@ -29,16 +29,32 @@ export interface FakeClaude {
 
 /** A page on the game; with `claude`, inside a fake Claude viewer. */
 /** `noGl`: the browser gives the page no 3D surface until the page sets `window.__gl = true` (a graphics process that is down, then back). */
-export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean; noGl?: boolean } = {}): Promise<Page> {
+/** `clock`: the page's clock and drawn frames are in the test's hands (`frames(page, n, ms)` runs them): the same every run, and game time can go fast. */
+export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean; noGl?: boolean; clock?: boolean } = {}): Promise<Page> {
   const b = await launch();
   const ctx = await b.newContext({ viewport: opts.viewport ?? { width: 1280, height: 800 }, hasTouch: !!opts.touch, isMobile: !!opts.touch });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   if (opts.noGl) await page.addInitScript({ content: `(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) && !window.__gl ? null : real.call(this, kind, ...rest); }; })();` });
+  if (opts.clock) await page.addInitScript({ content: CLOCK });
   if (opts.claude) await page.addInitScript({ content: `(${FAKE_CLAUDE})(${JSON.stringify(opts.claude)});` });
   await page.goto(GAME);
   await page.waitForSelector('#mainmenu:not([hidden])');
   return page;
+}
+
+/** Runs in the page: `performance.now` and animation frames stand still until `__frame(ms)` moves time on and runs one frame. */
+const CLOCK = `(() => {
+  let now = 1000, id = 0; const q = [];
+  performance.now = () => now;
+  window.requestAnimationFrame = (cb) => { q.push({ id: ++id, cb }); return id; };
+  window.cancelAnimationFrame = (i) => { const k = q.findIndex((x) => x.id === i); if (k >= 0) q.splice(k, 1); };
+  window.__frame = (dt) => { now += dt; for (const f of q.splice(0)) f.cb(now); };
+})();`;
+
+/** With `clock`: run `n` drawn frames, each `ms` of the page's time on (60 a second unless said; up to 150 ms a frame makes game time go three times as fast). */
+export async function frames(page: Page, n = 1, ms = 1000 / 60): Promise<void> {
+  await page.evaluate(([k, d]) => { for (let i = 0; i < k!; i++) (window as unknown as { __frame(dt: number): void }).__frame(d!); }, [n, ms]);
 }
 
 /** Runs in the page (plain JS, so no bundler helpers leak in): a stand-in for the artifact runtime's `window.claude`. */
@@ -68,6 +84,17 @@ const FAKE_CLAUDE = `(cfg) => {
       const sound = JSON.parse(snd[1]);
       for (const l of sound.layers) { if (l.freq) l.freq = Math.max(20, l.freq / 2); if (l.freqEnd) l.freqEnd = Math.max(20, l.freqEnd / 2); }
       return { text: JSON.stringify({ say: '降低了一個八度，比較沉', sound }), truncated: false };
+    }
+    // A lane game's order bar: the captain's words → lane orders (a few plain rules stand in for reading).
+    const laneCap = typeof _input === 'string' && _input.includes('Lane orders you can give') ? /The captain says: "(.*)"/.exec(_input) : null;
+    if (laneCap) {
+      window.__lanePrompts = (window.__lanePrompts || 0) + 1;
+      const w = laneCap[1];
+      const names = ['獵鷹', '山貓'].filter((n) => w.includes(n));
+      const mine = /The captain: on lane (\d+)/.exec(_input);
+      const lane = w.includes('北') ? 1 : w.includes('南') ? 2 : mine ? Number(mine[1]) : 1;
+      const order = w.includes('推') ? { do: 'push', lane } : w.includes('守') || w.includes('防') ? { do: 'defend', lane } : w.includes('跟') ? { do: 'follow' } : w.includes('撤') ? { do: 'retreat' } : { do: 'free' };
+      return { text: JSON.stringify({ orders: [{ to: names.length ? names : 'all', ...order, reply: '收到！' }] }), truncated: false };
     }
     // The squad's order bar: the captain's words → orders (a few plain rules stand in for reading).
     const cap = typeof _input === 'string' ? /The captain says: "(.*)"/.exec(_input) : null;

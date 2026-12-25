@@ -744,6 +744,10 @@
         "weapon": {
           "type": "boolean",
           "description": "武器：跟隨視角按住開火、和其他武器切換"
+        },
+        "anim": {
+          "type": "string",
+          "description": "只影響畫面：施放時播放施放者模型的哪一段動作（沒寫就用和技能同名的那一段）"
         }
       }
     },
@@ -821,7 +825,7 @@
             "^[0-9]+$": {
               "type": "array",
               "minItems": 2,
-              "maxItems": 2,
+              "maxItems": 3,
               "items": {
                 "type": "string"
               }

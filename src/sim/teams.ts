@@ -15,3 +15,12 @@ export function allied(state: GameState, a: PlayerId, b: PlayerId): boolean {
 export function hostile(state: GameState, a: PlayerId, b: PlayerId): boolean {
   return !allied(state, a, b);
 }
+
+/**
+ * The side that sees the map from the far end: its tie-breaks (which way round a rock, which
+ * side of a formation) are the mirror image of the other's, so mirrored situations stay mirrored.
+ * Head-to-head: the second player. A lane game: every seat of the second side.
+ */
+export function mirrored(state: GameState, pid: PlayerId): boolean {
+  return state.lanes ? teamOf(state, pid) === 1 : pid === 1;
+}

@@ -6,6 +6,7 @@ import { unitVisibleTo } from './fog';
 import { buildingCenter, distToRect } from './geometry';
 import type { Building, GameState, Unit } from './types';
 import { allied } from './teams';
+import { updateLaneStructures } from './lanes';
 
 /** Edge-to-edge distance from a building to a unit (same measure units use). */
 function reach(b: Building, u: Unit): number {
@@ -14,6 +15,8 @@ function reach(b: Building, u: Unit): number {
 
 /** Towers shoot, healing buildings heal (content may define them). Buildings in id order; only complete ones act. */
 export function updateStructures(state: GameState): void {
+  // A lane game's towers pick their targets by its own rules, and its base mends heroes (lanes.ts).
+  if (state.lanes) return updateLaneStructures(state);
   for (const b of state.buildings) {
     if (b.hp <= 0 || !b.complete) continue;
     const def = buildingDef(state, b.type);

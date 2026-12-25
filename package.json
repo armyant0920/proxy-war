@@ -1,6 +1,6 @@
 {
   "name": "proxy-war",
-  "version": "0.62.3",
+  "version": "0.63.0",
   "private": true,
   "description": "An RTS built so that AI agents can plug in and fight proxy wars under fair, bounded rules.",
   "type": "module",
@@ -23,6 +23,8 @@
     "squad:curve": "tsx scripts/squad-curve.ts",
     "arcade:time": "tsx scripts/arcade-time.ts",
     "hero:versus": "tsx scripts/hero-versus.ts",
+    "hero:lanes": "tsx scripts/lanes-time.ts",
+    "feel": "node scripts/feel.mjs",
     "content:validate": "tsx scripts/content-validate.ts",
     "map:new": "tsx scripts/map-new.ts",
     "map:validate": "tsx scripts/map-validate.ts",

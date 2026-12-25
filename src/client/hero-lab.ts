@@ -27,14 +27,23 @@ import { shapePath } from './skill-fx';
 import { esc } from './html';
 import { CampaignUi, radio } from './campaign';
 import { aimAssist, heavyShot, rollButton, specialButton } from './hero-feel';
-import { rosterHtml, SquadCommand } from './squad-command';
+import { rosterHtml, SquadCommand, type TalkDialect } from './squad-command';
 import { makeReplay, type LoggedCommand, type TalkEntry } from '../bots/replay';
 import { saveFile } from './save-file';
 import { orderText, type SquadBot } from '../bots/squad-orders';
 import { SQUAD_NAMES } from '../bots/squad-talk';
+import { createLanes, ROLL } from '../sim/index';
+import { HeroAhead } from './hero-ahead';
+import { bodyFits, heroSpeed, inHand } from './hero-feel';
+import { LANES_CONTENT, laneLevel, LANE_LEVELS } from '../content/lanes';
+import { laneOrderText, type LaneBot } from '../bots/lane-orders';
+import { laneMates, laneTalkPrompt, parseLaneTalk } from '../bots/lane-talk';
+import { drawLaneGround, drawLaneMap, drawLaneOver, LANE_COLORS, laneEndHtml, laneFeedback, laneHelpHtml, LaneNews, lanePanelHtml } from './lanes-ui';
 
 type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
+/** Seconds of the own hero's walk the view leans ahead by (a lane game, where it is drawn ahead of the game). */
+const CAM_LEAD = 0.22;
 const KEYS: Record<Mode, string[]> = { arpg: ['1', '2', '3', '4'], moba: ['q', 'w', 'e', 'r'], follow: [], twin: [] };
 /** The hero for each control style (the follow view's sees only ahead and fires by hand). */
 const HERO: Record<Mode, string> = { arpg: 'trooper', moba: 'trooper', follow: 'trooper_follow', twin: 'trooper_follow' };
@@ -114,6 +123,26 @@ export class HeroLab {
   /** The campaign (v0.60): which tab of the level picker, what this browser has won, the kit carried along. */
   private camp = new CampaignUi((id) => talentText(this.obs, id));
   private helpWas = false;
+  /** A lane game (英雄對抗, v0.63) is being played on this screen: its level id (null: a squad mission or the test area). */
+  private laneId: string | null = null;
+  private laneNews = new LaneNews();
+  /**
+   * The player's own hero drawn ahead of the game (a lane game; hero-ahead.ts): the screen's own
+   * position for it, the input it walks by, where it expected the game to put it at the step
+   * being run, the steer last asked for, a roll begun at the press, and a cast it stands still for.
+   */
+  private lead = new HeroAhead();
+  private aheadOn = false;
+  private inDir = { x: 0, y: 0 };
+  private inAim: { x: number; y: number } | null = null;
+  private aheadWant: { x: number; y: number } | null = null;
+  private aheadKey = '';
+  private localRoll: { x: number; y: number; at: number; seen: boolean } | null = null;
+  private castHold = 0;
+  /** The view's recoil from the hero's own shots (pixels, fading), and the red at the edges when it is hurt (0..1, fading). */
+  private kick = { x: 0, y: 0 };
+  private hurt = 0;
+  private hurtShown = '';
   private agents: LocalAgents | null = null;
   /** Teammates' speech bubbles (scripted for now), and when each last said something. */
   private bubbles: { id: number; text: string; until: number }[] = [];
@@ -141,7 +170,7 @@ export class HeroLab {
   private mouse = { x: 0, y: 0, in: false };
   /** Skill slot being aimed (key or button held), cast when let go. */
   private armed: { slot: number; touch?: { id: number; x0: number; y0: number; x: number; y: number } } | null = null;
-  private stick: { id: number; x0: number; y0: number; x: number; y: number } | null = null;
+  private stick: { id: number; x0: number; y0: number; x: number; y: number; t0?: number } | null = null;
   private floaters: Floater[] = [];
   private shake = 0;
   private touch = false;
@@ -162,7 +191,7 @@ export class HeroLab {
   /** The angle the sight cone is drawn at (eased toward where the hero faces). */
   private coneAng: number | null = null;
   /** Two sticks: the right thumb's aim stick, and how far a throw goes (tiles). */
-  private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
+  private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill'; slot?: number } | null = null;
   /** Two sticks on a computer: the right button is held to throw a grenade where the mouse is. */
   private lobbing: number | null = null;
   /**
@@ -195,7 +224,7 @@ export class HeroLab {
     this.root.innerHTML = `
       <div class="hl-top">
         <b class="hl-title">英雄測試區</b><span class="ch-test">測試中</span>
-        <span class="hl-group">操作
+        <span class="hl-group hl-modes">操作
           <button class="lab-only" data-hl="mode:arpg" title="WASD 走路，滑鼠瞄準">直接操控</button><button class="lab-only" data-hl="mode:moba" title="右鍵點地走路，QWER 放技能">點地移動</button><button data-hl="mode:follow" title="畫面跟著英雄轉，只看得到前方；自己開火">跟隨視角</button><button data-hl="mode:twin" title="畫面不轉，只看得到瞄準的方向；左手移動、右手瞄準開火">雙搖桿</button></span>
         <span class="hl-group lab-only">敵人
           <button data-hl="waves:0">不派</button><button data-hl="waves:12">每 12 秒一波</button><button data-hl="wave">現在派一波</button></span>
@@ -220,6 +249,8 @@ export class HeroLab {
         <div class="hl-mission" id="hlMission" hidden></div>
         <div class="hl-perf" id="hlPerf" hidden>每秒 <b data-p="fps">–</b> 張｜每張平均：<span data-p="avg"></span>｜3D 每張 <span data-p="calls">–</span> 批｜戰霧每秒重算 <span data-p="fog">–</span> 次<br>卡頓（超過 25 ms）<span data-p="hitch">–</span> 次｜最慢一張 <span data-p="worst">–</span></div>
         <div class="hl-perfoff" id="hlPerfOff" hidden><span>暫時關掉，看卡頓會不會消失：</span><button data-hl="perfoff:gl">3D 英雄</button><button data-hl="perfoff:glhide">3D 照算不顯示</button><button data-hl="perfoff:aa">3D 抗鋸齒</button><button data-hl="perfoff:fog">戰霧</button><button data-hl="perfoff:fx">特效</button></div>
+        <canvas class="hl-mini" id="hlMini" width="216" height="132" hidden></canvas>
+        <div class="hl-hurt" id="hlHurt"></div>
         <button class="hl-act" id="hlAct" hidden></button>
         <div class="hl-end" id="hlEnd" hidden></div>
         <div class="hl-help" id="hlHelp"></div>
@@ -229,6 +260,8 @@ export class HeroLab {
     this.renderer = new Renderer(this.canvas, this.cam);
     this.h3d = new Hero3D();
     this.renderer.bodies = (u) => this.h3d.has(u);
+    this.renderer.buildingBodies = (type) => this.h3d.hasBuilding(type);
+    this.renderer.placeUnit = (u) => (this.aheadOn && u.id === this.obs.hero?.unitId ? this.lead.pos() : null);
     this.renderer.fx.propBodies = false; // (obstacles are bodies too: drawn by the 3D layer, with or without the graphics card)
     this.h3d.plain = (() => { try { return localStorage.getItem(PLAIN_KEY) === '1'; } catch { return false; } })();
     this.renderer.fx.headLift = (u, z) => this.h3d.headLift(u, z);
@@ -281,6 +314,7 @@ export class HeroLab {
       heard: (words, orders, error) => this.talkLog.push({ tick: this.state.tick, words, orders, ...(error ? { error } : {}) }),
       startMission: () => this.queue.push({ type: 'startMission' }),
       toast: (msg) => this.toast(msg),
+      dialect: () => (this.laneId ? this.laneDialect() : null),
     }, matchMedia('(pointer: coarse)').matches);
     this.root.querySelector('.hl-stage')!.appendChild(this.talk.el);
     this.root.querySelector('.hl-stage')!.appendChild(this.talk.editorEl);
@@ -295,10 +329,11 @@ export class HeroLab {
 
   /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
   private async exportMatch(): Promise<void> {
-    if (this.scene !== 'squad' || !this.state.mission) return;
-    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) }, talk: this.talkLog, pid: 0 }), client: { ...this.dlog.log, gl: this.h3d.report() } };
+    if (this.scene !== 'squad' || !(this.state.mission || this.state.lanes)) return;
+    const what = this.state.lanes ? { lanes: { level: this.laneLevel().level, humans: [0] } } : { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) } };
+    const r = { ...makeReplay(this.state, this.matchLog, { ...what, talk: this.talkLog, pid: 0 }), client: { ...this.dlog.log, gl: this.h3d.report() } };
     const secs = Math.floor(this.state.tick / TICK_RATE);
-    const name = `proxy-war 小隊闖關 ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
+    const name = `proxy-war ${this.state.lanes ? '英雄對抗' : '小隊闖關'} ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
     const msg = await saveFile(name, JSON.stringify(r));
     this.toast(msg || '存好了：把這個檔案拖進和 Claude 的對話，說一下大概第幾秒哪裡怪');
   }
@@ -306,6 +341,31 @@ export class HeroLab {
   /** A teammate seat's agent (squad missions). */
   private squadBot(seat: number): SquadBot | undefined {
     return this.agents?.agents.find((a) => a.pid === seat)?.bot as SquadBot | undefined;
+  }
+
+  /** An allied hero's agent in a lane game. */
+  private laneBot(seat: number): LaneBot | undefined {
+    return this.laneId ? (this.agents?.agents.find((a) => a.pid === seat)?.bot as LaneBot | undefined) : undefined;
+  }
+
+  private laneLevel() {
+    return laneLevel(this.laneId ?? '') ?? LANE_LEVELS[0]!;
+  }
+
+  /** A lane game's orders through the order bar: the prompt for the captain's words, and Claude's answer carried out. */
+  private laneDialect(): TalkDialect {
+    const mates = () => laneMates(this.obs.lanes!, 0);
+    return {
+      prompt: (words) => laneTalkPrompt(words, this.obs, new Map(mates().map((n) => [n.seat, this.laneBot(n.seat)?.order ?? { kind: 'free' }] as const))),
+      apply: (text) => {
+        const got = parseLaneTalk(text, this.obs);
+        if ('error' in got) return got;
+        for (const r of got.replies) { const b = this.laneBot(r.seat); if (b) b.order = r.order; }
+        const name = (seat: number) => mates().find((n) => n.seat === seat)?.name ?? String(seat);
+        this.root.dataset.laneOrders = JSON.stringify(mates().map((n) => this.laneBot(n.seat)?.order ?? null));
+        return { said: got.replies.map((r) => ({ seat: r.seat, reply: r.reply })), log: got.replies.map((r) => `${name(r.seat)}: ${JSON.stringify(r.order)}「${r.reply}」`).concat(got.say ? [`say「${got.say}」`] : []), say: got.say };
+      },
+    };
   }
 
   /** Where the captain points, for "go there": the mouse on the field, else a few tiles ahead. */
@@ -328,12 +388,17 @@ export class HeroLab {
     return !this.root.hidden;
   }
 
-  open(scene: 'lab' | 'squad' = 'lab', level?: string): void {
+  open(scene: 'lab' | 'squad' = 'lab', level?: string, lane: string | null = null): void {
     this.scene = scene;
+    this.laneId = scene === 'squad' ? lane : null;
     this.root.classList.toggle('squad', scene === 'squad');
-    (this.root.querySelector('.hl-title') as HTMLElement).textContent = scene === 'squad' ? '小隊闖關' : '英雄測試區';
-    setPalette(scene === 'squad' ? SQUAD_COLORS : null);
+    this.root.classList.toggle('lanes', !!this.laneId);
+    (this.root.querySelector('.hl-title') as HTMLElement).textContent = this.laneId ? '英雄對抗' : scene === 'squad' ? '小隊闖關' : '英雄測試區';
+    setPalette(this.laneId ? LANE_COLORS : scene === 'squad' ? SQUAD_COLORS : null);
     if (scene === 'squad' && !MANUAL(this.mode)) this.mode = 'twin';
+    // A lane game is played with the fixed view (aim with the mouse or the right thumb).
+    if (this.laneId) this.mode = 'twin';
+    this.talk.useOrders(this.laneId ? 'lanes' : 'squad');
     this.root.hidden = false;
     this.touch = matchMedia('(pointer: coarse)').matches;
     this.talk.show(scene === 'squad');
@@ -373,7 +438,20 @@ export class HeroLab {
     this.arc.reset();
     this.holdUntil = 0;
     (this.root.querySelector('#hlEnd') as HTMLElement).hidden = true;
-    if (this.scene === 'squad') {
+    this.laneNews.reset();
+    this.aheadOn = false;
+    this.aheadKey = '';
+    this.localRoll = null;
+    this.h3d.own = null;
+    this.hurt = 0;
+    (this.root.querySelector('#hlMini') as HTMLElement).hidden = !this.laneId;
+    if (this.laneId) {
+      // Seat 0 is you; the other five heroes are scripted, each through the gateway; the last two seats are the sides' troops.
+      this.state = createLanes(this.laneLevel().level, LANES_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
+      radio(this.root, '');
+      const n = this.state.lanes!.sides[0].heroes.length;
+      this.agents = new LocalAgents(this.state, [...Array.from({ length: 2 * n }, (_, i) => (i === 0 ? 'human' as const : 'lane' as const)), null, null]);
+    } else if (this.scene === 'squad') {
       // Seat 0 is you; seats 1-3 are teammates on the scripted plan (through the gateway); seat 4 the creatures.
       this.state = createMission(this.level().level, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0], this.camp.begin(this.levelId));
       radio(this.root, '');
@@ -390,7 +468,9 @@ export class HeroLab {
       this.agents = null;
     }
     this.settings.fog = MANUAL(this.mode);
-    this.renderer.fogExplored = MANUAL(this.mode) ? 205 : 120;
+    // (A lane game's map is known from the start: places out of sight are only dimmed.)
+    this.renderer.fogExplored = this.laneId ? 110 : MANUAL(this.mode) ? 205 : 120;
+    this.renderer.fogUnseen = this.laneId ? 110 : 240;
     this.aimStick = null;
     // The follow view starts in the dark: only what the hero sees from here.
     if (this.settings.fog && this.scene === 'lab') this.state.vision[0]!.fill(0);
@@ -404,13 +484,15 @@ export class HeroLab {
     this.h3d.reset();
     // Every kind of bug this level can bring, posed now (behind the briefing) rather than the
     // first time one shows up, which froze phones for a moment mid-fight.
-    if (this.scene === 'squad') this.h3d.prewarm(levelCreatures(this.level().level, this.state));
+    if (this.scene === 'squad' && !this.laneId) this.h3d.prewarm(levelCreatures(this.level().level, this.state));
     this.steerSent = { dx: 0, dy: 0 };
     this.queue = [{ type: 'steer', unitIds: [this.heroId()], dx: 0, dy: 0 }];
     const hu = this.state.units.find((u) => u.id === this.heroId());
     if (hu) this.heading = Math.atan2(hu.fy, hu.fx);
     // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
     this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
+    // A lane game is seen from closer (one hero's fight, not a squad's): things cross the screen faster.
+    if (this.laneId) this.cam.zoom = this.touch ? 30 : 50;
     this.setEl(this.el);
   }
 
@@ -464,6 +546,7 @@ export class HeroLab {
     const picking = this.queue.some((c) => c.type === 'chooseTalent');
     const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!choice && !picking));
     if (!this.paused && !waiting && t >= this.holdUntil) {
+      this.aheadFrame(dt, t);
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
       // making the next frame longer still.
@@ -484,9 +567,12 @@ export class HeroLab {
     if (this.mode === 'follow') this.followFrame(dt, alpha, t);
     else if (h) {
       const p = this.prev?.units.find((u) => u.id === h.id);
-      const hx = p ? p.x + (h.x - p.x) * alpha : h.x;
-      const hy = p ? p.y + (h.y - p.y) * alpha : h.y;
+      const own = this.aheadOn ? this.lead.pos() : null;
+      const hx = own ? own.x : p ? p.x + (h.x - p.x) * alpha : h.x;
+      const hy = own ? own.y : p ? p.y + (h.y - p.y) * alpha : h.y;
       let tx = hx, ty = hy;
+      // Drawn ahead: the view leans the way the hero is going, so it eases toward where it will be, not where it was.
+      if (own) { const v = this.lead.velocity(); tx += v.x * CAM_LEAD; ty += v.y * CAM_LEAD; }
       if ((this.mode === 'arpg' || this.mode === 'twin') && this.mouse.in && !this.touch) {
         const a = this.cam.toWorld(this.mouse.x, this.mouse.y);
         tx += (a.x - hx) * 0.15;
@@ -526,9 +612,17 @@ export class HeroLab {
       this.coneAng = this.coneAng === null ? target : this.coneAng + wrap(target - this.coneAng) * (1 - Math.exp(-dt / CONE_EASE_MS));
       this.renderer.sightCone = { x: lp(p?.x ?? h.x, h.x), y: lp(p?.y ?? h.y, h.y), fx: Math.cos(this.coneAng), fy: Math.sin(this.coneAng), ...cone };
     } else { this.renderer.sightCone = null; this.coneAng = null; }
-    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
-    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    const fade = Math.exp(-dt / 55);
+    this.kick.x *= fade;
+    this.kick.y *= fade;
+    const sx = (this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0) + this.kick.x;
+    const sy = (this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0) + this.kick.y;
     this.shake *= 0.86;
+    if (this.hurt > 0.004 || this.hurtShown) {
+      this.hurt *= Math.exp(-dt / 220);
+      const o = this.hurt > 0.004 ? this.hurt.toFixed(2) : '0';
+      if (o !== this.hurtShown) { (this.root.querySelector('#hlHurt') as HTMLElement).style.opacity = o; this.hurtShown = o === '0' ? '' : o; }
+    }
     this.cam.x += sx / this.cam.zoom;
     this.cam.y += sy / this.cam.zoom;
     const d0 = performance.now();
@@ -536,8 +630,11 @@ export class HeroLab {
     this.cam.x -= sx / this.cam.zoom;
     this.cam.y -= sy / this.cam.zoom;
     this.overlay(alpha, t);
-    if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
+    if (this.laneId) this.drawLanes(alpha, t);
+    else if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
+    this.heroAt(alpha);
+    if (this.root.dataset.probe) this.probe(alpha);
     const drawT = performance.now() - d0;
     pf.draw += drawT;
     if (pf.on) { pf.calls += this.h3d.calls(); }
@@ -552,6 +649,7 @@ export class HeroLab {
   }
 
   private tick(now: number): void {
+    this.aheadStep();
     const cmds = this.queue.splice(0).map((command) => ({ player: 0, command }));
     let res;
     if (this.agents) {
@@ -574,7 +672,9 @@ export class HeroLab {
     });
     this.prev = this.obs;
     this.obs = observe(this.state, 0);
-    if (this.scene === 'squad') this.squadNews(now);
+    this.aheadSettle();
+    if (this.laneId) this.lanesStep(now);
+    else if (this.scene === 'squad') this.squadNews(now);
     const me = this.hero();
     this.arcadeStep(now, me);
     this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
@@ -585,9 +685,11 @@ export class HeroLab {
     for (const e of this.obs.events) if (e.fx === 'cast' && me && e.shooterId === me.id && heavyShot(this.obs, e.skill)) this.shake = Math.max(this.shake, 7);
     // Damage and healing numbers.
     const before = new Map(this.prev.units.map((u) => [u.id, u.hp]));
+    // A lane game is full of soldiers hurting each other: numbers only for what the player's hero deals and takes.
+    const mine = this.laneId ? this.ownHits(me) : null;
     for (const u of this.obs.units) {
       const h0 = before.get(u.id);
-      if (h0 === undefined) continue;
+      if (h0 === undefined || (mine && !mine.has(u.id))) continue;
       const d = Math.round(h0 - u.hp);
       if (d >= 3) this.floaters.push({ x: u.x, y: u.y, text: String(d), born: now, color: u.owner === 0 ? '#ff8a7a' : '#fff1c2' });
     }
@@ -621,7 +723,7 @@ export class HeroLab {
         return;
       }
       this.held.add(k);
-      if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
+      if (this.scene === 'squad' && !this.laneId && k === 'e') { this.interact(); return; }
       // Orders: hold V to speak, Enter to type.
       if (this.scene === 'squad' && this.talk.padKey(k)) { e.preventDefault(); this.held.delete(k); return; }
       if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
@@ -630,6 +732,12 @@ export class HeroLab {
       if (k === 't' && this.obs.hero?.talentChoice) { this.talentOpen = !this.talentOpen; this.renderHud(); return; }
       // The upgrades on show: 1 2 3 take one (v0.61; no reaching for the mouse in a fight).
       if (this.talentOpen && this.obs.hero?.talentChoice && (k === '1' || k === '2' || k === '3')) { this.pickTalent(Number(k) - 1); return; }
+      // A lane game: Q E R are the hero's skills (at the mouse), the space bar rolls like Shift.
+      if (this.laneId) {
+        const i = ['q', 'e', 'r'].indexOf(k);
+        if (i >= 0) { this.castSkill(i); return; }
+        if (k === ' ') { e.preventDefault(); this.held.delete(k); this.roll(); return; }
+      }
       if (MANUAL(this.mode)) {
         if (k === 'r') { this.reload(); return; }
         if (k === 'shift') { this.roll(); return; }
@@ -686,9 +794,10 @@ export class HeroLab {
         cv.setPointerCapture(e.pointerId);
         if (e.pointerType === 'touch') {
           this.touch = true;
-          if (e.clientX - r.left < r.width * 0.5 && !this.stick) this.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+          if (e.clientX - r.left < r.width * 0.5 && !this.stick) this.stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
           else if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
         } else if (e.button === 0) { this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
+        else if (e.button === 2 && this.laneId) this.lockAt(e.clientX - r.left, e.clientY - r.top); // a lane game: the right button picks the target
         else if (e.button === 2) this.lobbing = e.pointerId; // the right button: a grenade, thrown on letting go
         this.dlog.input('down', e, e.clientX - r.left < r.width * 0.5 ? 'field-left' : 'field-right', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
@@ -722,7 +831,12 @@ export class HeroLab {
     });
     const up = (e: PointerEvent) => {
       this.dlog.input(e.type === 'pointercancel' ? 'cancel' : 'up', e, 'field', this.stick?.id ?? null, this.aimStick?.id ?? null);
-      if (this.stick?.id === e.pointerId) this.stick = null;
+      if (this.stick?.id === e.pointerId) {
+        // A lane game: a quick tap on the walking side of the screen picks (or lets go of) the target too.
+        const st = this.stick;
+        if (this.laneId && e.type === 'pointerup' && st.t0 !== undefined && performance.now() - st.t0 < 250 && Math.hypot(st.x - st.x0, st.y - st.y0) < 10) { const r = cv.getBoundingClientRect(); this.lockAt(st.x0 - r.left, st.y0 - r.top); }
+        this.stick = null;
+      }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
     };
     cv.addEventListener('pointerup', up);
@@ -754,7 +868,7 @@ export class HeroLab {
         e.preventDefault();
         this.touch ||= e.pointerType === 'touch';
         if (w) this.selectWeapon(Number(w.dataset.weapon));
-        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w || rl ? 'button' : 'skill' };
+        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w || rl ? 'button' : 'skill', ...(sk ? { slot: Number((sk as HTMLElement).dataset.slot) } : {}) };
         this.dlog.input('down', e, w ? 'weapon' : 'skill', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
       }
@@ -890,7 +1004,7 @@ export class HeroLab {
     let best: ObsUnit | undefined, bd = Infinity;
     const lift = this.el >= 89.9 ? 0 : 1 / Math.tan((this.el * Math.PI) / 180);
     for (const u of this.obs.units) {
-      if (u.owner === 0) continue;
+      if (this.obs.allies.includes(u.owner)) continue;
       const up = this.h3d.heightOf(u) * lift * 0.5;
       const d = Math.min(Math.hypot(u.x - x, u.y - y), Math.hypot(u.x - x, u.y - up - y));
       if (d < 0.9 && d < bd) { best = u; bd = d; }
@@ -999,6 +1113,40 @@ export class HeroLab {
     const slot = H.skills.findIndex((s) => !this.obs.content.skills[s.id]?.weapon);
     const at = slot >= 0 ? this.ahead(slot) : null;
     if (at) this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y });
+  }
+
+  /** A lane game's skill key (Q, E, R: the hero's skills that are not its weapon, in order): at the mouse. */
+  private castSkill(i: number): void {
+    const H = this.obs.hero;
+    const h = this.hero();
+    if (!H || !h) return;
+    const slots = H.skills.map((s, k) => (this.obs.content.skills[s.id]?.weapon ? -1 : k)).filter((k) => k >= 0);
+    const slot = slots[i];
+    if (slot === undefined) return;
+    const at = this.mouse.in && !this.touch ? this.cam.toWorld(this.mouse.x, this.mouse.y) : this.ahead(slot);
+    if (at) { this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y }); this.actNow(slot, at); }
+  }
+
+  /** A skill button let go (two sticks): that skill, the way it was aimed. */
+  private castAhead(slot: number): void {
+    const at = this.ahead(slot);
+    if (at) { this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y }); this.actNow(slot, at); }
+  }
+
+  /**
+   * A lane game: the enemy (a unit, or a building) under this point of the field becomes the
+   * hero's target, which it keeps firing at; a point with no enemy under it lets the target go.
+   */
+  private lockAt(sx: number, sy: number): void {
+    const w = this.cam.toWorld(sx, sy);
+    const lift = this.el >= 89.9 ? 0 : 1 / Math.tan((this.el * Math.PI) / 180);
+    const unit = this.enemyNear(w.x, w.y);
+    // A building: its footprint, or its body standing up from it.
+    const building = unit ? undefined : this.obs.buildings.find((b) => b.visible && !this.obs.allies.includes(b.owner) && w.x >= b.tx - 0.3 && w.x <= b.tx + b.w + 0.3 && w.y <= b.ty + b.h + 0.3 && w.y >= b.ty - 0.3 - this.h3d.buildingHeight(b.id) * lift);
+    const id = unit?.id ?? building?.id ?? null;
+    if (id === null && !this.hero()?.lock) return;
+    this.queue.push({ type: 'target', targetId: id });
+    this.root.dataset.locked = id === null ? '' : String(id);
   }
 
   /** Each frame: turning, the view, and where the hero stands on screen. */
@@ -1118,7 +1266,9 @@ export class HeroLab {
     const tap = !v && performance.now() - a.t0 < 250;
     this.aimStick = null;
     // The skill button: used on letting go, where it was aimed (a tap: where the hero faces).
-    if (a.from === 'skill') { this.followSkill(); return; }
+    if (a.from === 'skill') { if (a.slot !== undefined && this.laneId) this.castAhead(a.slot); else this.followSkill(); return; }
+    // A lane game: a tap on the field picks the enemy under the finger as the target (or lets go of it).
+    if (tap && a.from !== 'button' && this.laneId) { const r = this.canvas.getBoundingClientRect(); this.lockAt(a.x0 - r.left, a.y0 - r.top); return; }
     // A weapon button tapped only takes that weapon; a tap on the field fires once.
     if ((v && this.throwing()) || (tap && a.from !== 'button')) this.shotUntil = performance.now() + 300;
   }
@@ -1166,7 +1316,11 @@ export class HeroLab {
     // Working a mission spot: only walking away stops it (looking round or aiming does not); no firing.
     if (this.working() && dx === 0 && dy === 0) return;
     const key = [q(dx), q(dy), this.aiming ? q(ax) : '-', this.aiming ? q(ay) : '-'].join(',');
-    if (key !== this.steerKey) {
+    // A lane game: the hero is drawn ahead and the walk is asked for at each game step (aheadStep).
+    this.inDir = { x: dx, y: dy };
+    this.inAim = this.aiming ? { x: ax, y: ay } : null;
+    if (this.laneId) this.steerKey = key;
+    else if (key !== this.steerKey) {
       this.steerKey = key;
       this.queue.push({ type: 'steer', unitIds: [id], dx: q(dx), dy: q(dy), ...(this.aiming ? { ax: q(ax), ay: q(ay) } : {}), autoFire: false });
     }
@@ -1177,10 +1331,122 @@ export class HeroLab {
       const at = this.ahead(slot);
       if (at) {
         this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y });
+        this.actNow(slot, at);
         this.firedTick = this.obs.tick;
         this.shotUntil = 0;
       }
     }
+  }
+
+  /**
+   * Where the own hero is drawn this frame, for the tools that measure how soon the screen
+   * answers (`data-hero-at`: drawn x, drawn y, game step, the game's x, the hero's shot events
+   * this step, the heading, and when the clip its body plays began; the first six as the lead's
+   * measuring tool reads them).
+   */
+  private heroAt(alpha: number): void {
+    const h = this.hero();
+    if (!h) return;
+    const p = this.prev?.units.find((u) => u.id === h.id);
+    const at = this.aheadOn ? this.lead.pos() : { x: p ? p.x + (h.x - p.x) * alpha : h.x, y: p ? p.y + (h.y - p.y) * alpha : h.y };
+    this.root.dataset.heroAt = [at.x.toFixed(4), at.y.toFixed(4), this.obs.tick, h.x.toFixed(4), this.obs.events.filter((e) => e.shooterId === h.id).length, this.heading.toFixed(3), Math.round(this.h3d.actionOf(h.id)?.at ?? 0)].join(',');
+  }
+
+  /**
+   * For measuring how soon the screen answers a press (`npm run feel`; on when the page's
+   * `data-probe` is set): where the own hero is drawn this frame, where the game's last two states
+   * alone would put it, the way its body faces, and the clip it plays with the moment it began.
+   */
+  private probe(alpha: number): void {
+    const h = this.hero();
+    if (!h) { this.root.dataset.feel = ''; this.root.dataset.foe = ''; this.root.dataset.hero = [this.obs.hero?.level ?? 0, 0, ''].join(','); return; }
+    const p = this.prev?.units.find((u) => u.id === h.id);
+    const sim = { x: p ? p.x + (h.x - p.x) * alpha : h.x, y: p ? p.y + (h.y - p.y) * alpha : h.y };
+    const at = this.aheadOn ? this.lead.pos() : sim;
+    const a = this.h3d.actionOf(h.id);
+    this.root.dataset.feel = [at.x.toFixed(4), at.y.toFixed(4), sim.x.toFixed(4), sim.y.toFixed(4), (this.h3d.faceOf(h.id) ?? 0).toFixed(3), a ? `${a.clip}@${Math.round(a.at)}` : '', this.obs.missiles.length].join(',');
+    // The nearest enemy in sight and where it is on the page (for a tool or a test to click on it).
+    let foe: ObsUnit | undefined;
+    for (const u of this.obs.units) if (!this.obs.allies.includes(u.owner) && (!foe || Math.hypot(u.x - h.x, u.y - h.y) < Math.hypot(foe.x - h.x, foe.y - h.y))) foe = u;
+    const r = this.canvas.getBoundingClientRect();
+    const fs = foe ? this.cam.toScreen(foe.x, foe.y) : null;
+    this.root.dataset.foe = foe && fs ? [foe.id, Math.round(r.left + fs.x), Math.round(r.top + fs.y), Math.hypot(foe.x - h.x, foe.y - h.y).toFixed(1), Math.round(foe.hp), (foe.x - h.x).toFixed(1), (foe.y - h.y).toFixed(1)].join(',') : '';
+    this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? ''].join(',');
+    const L = this.obs.lanes;
+    if (L) this.root.dataset.lane = [L.wave, L.structures.filter((x) => x.side === L.side && !x.standing).length, L.structures.filter((x) => x.side !== L.side && !x.standing).length, L.winner === undefined ? '' : String(L.winner)].join(',');
+  }
+
+  // ---------- the player's own hero drawn ahead of the game (a lane game; hero-ahead.ts) ----------
+  /** A skill asked for now: its clip starts at the press (not a game step later), when the game will take it. */
+  private actNow(slot: number, at: { x: number; y: number }): void {
+    const h = this.hero(), sk = this.obs.hero?.skills[slot];
+    if (!this.laneId || !h || !sk || !sk.unlocked || sk.readyIn > 0 || !inHand(this.obs, h)) return;
+    const from = this.aheadOn ? this.lead.pos() : h;
+    this.h3d.act(h.id, sk.id, this.obs, performance.now(), Math.atan2(at.x - from.x, at.y - from.y));
+    // The view recoils a touch from each shot, away from where it goes (more for the heavy ones).
+    const dl = Math.hypot(at.x - from.x, at.y - from.y) || 1;
+    const k = this.obs.content.skills[sk.id]?.weapon ? 1.6 : 5;
+    this.kick.x -= ((at.x - from.x) / dl) * k;
+    this.kick.y -= ((at.y - from.y) / dl) * k * this.cam.tilt;
+    // Winding it up it stands still: so does the picture, from the press.
+    const wind = this.obs.content.skills[sk.id]?.windup ?? 0;
+    if (wind > 0) this.castHold = performance.now() + wind * 1000 + TICK_MS;
+  }
+
+  /** Each drawn frame while the game runs: the own hero moves by the input now. */
+  private aheadFrame(dt: number, now: number): void {
+    const h = this.hero();
+    if (!this.laneId || !h) { this.aheadOn = false; this.h3d.own = null; return; }
+    if (!this.aheadOn) { this.lead.reset(h); this.aheadOn = true; this.aheadKey = ''; }
+    const r = (this.obs.content.units[h.type]?.radius ?? 0.45) * 0.9;
+    const fits = (x: number, y: number) => bodyFits(this.obs, x, y, r);
+    const roll = this.localRoll;
+    if (roll) {
+      // A roll begun at the press: the picture dives now; the game's own roll starts at its next step and ends at the same spot.
+      const left = ROLL.distance / ROLL.speed * 1000 - (now - roll.at);
+      if (left > 0) this.lead.frame(Math.min(dt, left), roll, ROLL.speed, fits);
+      else this.lead.frame(dt, { x: 0, y: 0 }, 0, fits);
+      if (h.rolling) roll.seen = true;
+      // Over once the game's roll has come and gone (or never came: it was refused).
+      if ((roll.seen && !h.rolling && !h.pushed) || now - roll.at > 600 || (!roll.seen && now - roll.at > 180)) { this.localRoll = null; this.lead.afterStep(h, this.lead.pos()); this.aheadKey = ''; }
+    } else if (!inHand(this.obs, h)) {
+      // Thrown back, held, stunned: the game moves it; the picture follows the game.
+      const p = this.prev?.units.find((u) => u.id === h.id);
+      const k = Math.min(1, this.acc / TICK_MS);
+      this.lead.follow(p ? { x: p.x + (h.x - p.x) * k, y: p.y + (h.y - p.y) * k } : h, dt);
+      this.aheadKey = '';
+    } else {
+      const still = now < this.castHold || !!h.casting;
+      this.lead.frame(dt, still ? { x: 0, y: 0 } : this.inDir, still ? 0 : heroSpeed(this.obs, h), fits);
+    }
+    const at = this.lead.pos();
+    this.h3d.own = { id: h.id, x: at.x, y: at.y, moving: !roll && inHand(this.obs, h) && (this.inDir.x !== 0 || this.inDir.y !== 0) && now >= this.castHold, ...(roll ? { rollAt: roll.at } : {}) };
+    // Walking and not aiming (a phone with the right thumb up): it faces the way it walks, at once.
+    if (!this.inAim && (this.inDir.x || this.inDir.y)) this.heading = Math.atan2(this.inDir.y, this.inDir.x);
+  }
+
+  /** A game step is about to run: ask it for the move the picture has made since the last one (and the aim). */
+  private aheadStep(): void {
+    const h = this.hero();
+    this.aheadWant = null;
+    if (!this.aheadOn || !h || this.localRoll || !inHand(this.obs, h)) return;
+    const st = this.lead.beforeStep(this.acc, h, heroSpeed(this.obs, h) / TICK_RATE);
+    this.aheadWant = st.want;
+    const q = (v: number) => Math.round(v * 1e4) / 1e4;
+    const a = this.inAim;
+    const steer = st.steer ?? { dx: 0, dy: 0, pace: 1 };
+    const key = [q(steer.dx), q(steer.dy), q(steer.pace), a ? q(a.x) : '-', a ? q(a.y) : '-'].join(',');
+    if (key === this.aheadKey) return;
+    this.aheadKey = key;
+    this.queue.push({ type: 'steer', unitIds: [h.id], dx: q(steer.dx), dy: q(steer.dy), ...(steer.pace < 1 ? { pace: q(steer.pace) } : {}), ...(a ? { ax: q(a.x), ay: q(a.y) } : {}), autoFire: false });
+  }
+
+  /** The step ran: where the game put the hero against where the picture expected it. */
+  private aheadSettle(): void {
+    const h = this.hero();
+    if (!this.aheadOn) return;
+    if (!h) { this.aheadOn = false; this.h3d.own = null; return; }
+    if (this.aheadWant && !this.localRoll && inHand(this.obs, h)) this.lead.afterStep(h, this.aheadWant);
   }
 
   /** A ground point on screen in the follow view (turned and squashed about the hero). */
@@ -1316,7 +1582,7 @@ export class HeroLab {
 
   /** A one-round game: your kills counted, and what a big hit does to the screen. */
   private arcadeStep(now: number, me: ObsUnit | undefined): void {
-    const on = this.scene === 'squad' && !!this.level().level.arcade;
+    const on = this.scene === 'squad' && !this.laneId && !!this.level().level.arcade;
     if (on) {
       const fb = this.arc.update(this.obs, now);
       if (fb.hold) this.holdUntil = now + fb.hold;
@@ -1329,6 +1595,11 @@ export class HeroLab {
   /** Straight into the one-round game (from the main menu). */
   openArcade(id = 'arcade'): void {
     this.open('squad', squadLevel(id) ? id : undefined);
+  }
+
+  /** Straight into a lane game (英雄對抗 on the main menu). */
+  openLanes(id = LANE_LEVELS[0]!.id): void {
+    this.open('squad', undefined, laneLevel(id) ? id : LANE_LEVELS[0]!.id);
   }
 
   private level(): { id: string; level: Level } {
@@ -1422,21 +1693,7 @@ export class HeroLab {
     const html = open
       ? `${line}${m.step.text && m.phase !== 'won' && m.phase !== 'lost' ? `<br><span class="dim">${esc(m.step.text)}</span>` : ''}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
       : `${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
-    panel.classList.toggle('folded', !open);
-    // The fold button is made once and stays: the text beside it is rewritten many times a second
-    // (timers, bars), and a button replaced between finger down and finger up never gets its tap
-    // (v0.60.2: on a phone the panel opened, then could not be folded again).
-    let tog = panel.querySelector('.hl-mtog') as HTMLButtonElement | null;
-    let body = panel.querySelector('.hl-mbody') as HTMLElement | null;
-    if (!tog || !body) {
-      panel.innerHTML = '<button class="hl-mtog" data-hl="mission"></button> <span class="hl-mbody"></span>';
-      tog = panel.querySelector('.hl-mtog') as HTMLButtonElement;
-      body = panel.querySelector('.hl-mbody') as HTMLElement;
-      panel.dataset.html = '';
-    }
-    const label = `任務 ${open ? '▾' : '▸'}`;
-    if (tog.textContent !== label) { tog.textContent = label; tog.setAttribute('aria-expanded', String(open)); }
-    if (panel.dataset.html !== html) { body.innerHTML = html; panel.dataset.html = html; }
+    this.fillPanel(panel, html, open, '任務');
     const job = this.jobHere();
     const show = !!job && (!this.working() || !!job.carrier);
     act.hidden = !show;
@@ -1586,8 +1843,14 @@ export class HeroLab {
       ctx.fillStyle = SQUAD_COLORS[n.seat]!;
       ctx.fillText(n.name, p.x, top);
     }
+    this.drawBubbles(ctx, alpha, z, cosE);
+    ctx.restore();
+  }
+
+  /** Speech bubbles over teammates (the screen's transform is the caller's: CSS pixels). */
+  private drawBubbles(ctx: CanvasRenderingContext2D, alpha: number, z: number, cosE: number): void {
     ctx.font = 'bold 13px system-ui, sans-serif';
-    // Speech bubbles over teammates.
+    ctx.textAlign = 'center';
     for (const b of this.bubbles) {
       const u = this.obs.units.find((v) => v.id === b.id);
       if (!u) continue;
@@ -1613,7 +1876,97 @@ export class HeroLab {
       ctx.fillStyle = '#1d2230';
       lines.forEach((l, i) => ctx.fillText(l, p.x, top + 8 - hgt + 4 + lh * (i + 1) - 4));
     }
+  }
+
+  // ---------- a lane game (英雄對抗, v0.63): its own panel, messages and marks (lanes-ui.ts) ----------
+  /** The units the player's hero hit this step (its shots that landed, whoever stood in its blasts), and itself. */
+  private ownHits(me: ObsUnit | undefined): Set<number> {
+    const out = new Set<number>();
+    if (!me) return out;
+    out.add(me.id);
+    for (const e of this.obs.events) {
+      if (e.shooterId !== me.id) continue;
+      if (e.fx === 'impact' && e.targetId) out.add(e.targetId);
+      if (e.fx === 'area') for (const u of this.obs.units) if (Math.hypot(u.x - e.x1, u.y - e.y1) <= (e.r ?? 0) + 1) out.add(u.id);
+    }
+    return out;
+  }
+
+  /** After each game step: what to tell the player, and the end card. */
+  private lanesStep(now: number): void {
+    for (const line of this.laneNews.update(this.obs, this.prev, now, this.touch)) this.toast(line);
+    // Hits felt: a blink of stillness and a shake for the heavy ones, red at the edges for the ones taken.
+    const fb = laneFeedback(this.obs, this.prev);
+    if (fb.hold) this.holdUntil = Math.max(this.holdUntil, now + fb.hold);
+    if (fb.shake) this.shake = Math.max(this.shake, fb.shake);
+    if (fb.hurt) this.hurt = Math.max(this.hurt, fb.hurt);
+    for (const f of fb.says) this.floaters.push({ ...f, born: now });
+    // A building the player's hero hits shows what it takes too (the numbers over units are the screen's own).
+    const hit = this.ownHits(this.hero());
+    const hpWas = new Map((this.prev?.buildings ?? []).map((b) => [b.id, b.hp]));
+    for (const b of this.obs.buildings) {
+      const d = Math.round((hpWas.get(b.id) ?? b.hp ?? 0) - (b.hp ?? 0));
+      if (d >= 3 && hit.has(b.id)) this.floaters.push({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 - 0.5, text: String(d), born: now, color: '#fff1c2' });
+    }
+    this.bubbles = this.bubbles.filter((b) => b.until > now);
+    if (this.obs.over && !this.endShown) {
+      this.endShown = true;
+      const el = this.root.querySelector('#hlEnd') as HTMLElement;
+      el.innerHTML = laneEndHtml(this.obs);
+      el.hidden = false;
+    }
+  }
+
+  private mapAt = 0;
+  /** Each frame: marks on the field, bars and names over it, the panel, and (a few times a second) the small map. */
+  private drawLanes(alpha: number, now: number): void {
+    if (!this.obs.lanes) return;
+    const ctx = this.renderer.ctx;
+    const z = this.cam.zoom;
+    const cosE = this.el >= 89.9 ? 0 : Math.cos((this.el * Math.PI) / 180);
+    const view = {
+      zoom: z, viewW: this.cam.viewW, viewH: this.cam.viewH,
+      toScreen: (x: number, y: number) => this.toScreen(x, y),
+      rise: (h: number) => h * z * cosE,
+      unitHeight: (u: ObsUnit) => this.h3d.heightOf(u),
+      buildingHeight: (id: number) => this.h3d.buildingHeight(id),
+      own: this.h3d.own,
+    };
+    this.ground((g) => drawLaneGround(g, this.obs, { ...view, toScreen: (x, y) => this.cam.toScreen(x, y) }, 0.5 + 0.5 * Math.sin(now / 260)));
+    const dpr = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawLaneOver(ctx, this.obs, this.prev, alpha, view);
+    this.drawBubbles(ctx, alpha, z, cosE);
     ctx.restore();
+    const panel = this.root.querySelector('#hlMission') as HTMLElement;
+    panel.hidden = false;
+    (this.root.querySelector('#hlAct') as HTMLElement).hidden = true;
+    this.fillPanel(panel, lanePanelHtml(this.obs, this.missionOpen, (seat) => laneOrderText(this.obs.lanes, this.laneBot(seat)?.order ?? { kind: 'free' }), this.touch), this.missionOpen, '戰況');
+    if (now - this.mapAt > 200) {
+      this.mapAt = now;
+      drawLaneMap(this.root.querySelector('#hlMini') as HTMLCanvasElement, this.obs, { x: this.cam.x, y: this.cam.y, w: this.cam.viewW / z, h: this.cam.viewH / (z * this.cam.tilt) });
+    }
+  }
+
+  /**
+   * The panel's text beside its fold button. The button is made once and stays: the text is
+   * rewritten many times a second (timers, bars), and a button replaced between finger down and
+   * finger up never gets its tap (v0.60.2: on a phone the panel opened, then could not be folded again).
+   */
+  private fillPanel(panel: HTMLElement, html: string, open: boolean, title: string): void {
+    panel.classList.toggle('folded', !open);
+    let tog = panel.querySelector('.hl-mtog') as HTMLButtonElement | null;
+    let body = panel.querySelector('.hl-mbody') as HTMLElement | null;
+    if (!tog || !body) {
+      panel.innerHTML = '<button class="hl-mtog" data-hl="mission"></button> <span class="hl-mbody"></span>';
+      tog = panel.querySelector('.hl-mtog') as HTMLButtonElement;
+      body = panel.querySelector('.hl-mbody') as HTMLElement;
+      panel.dataset.html = '';
+    }
+    const label = `${title} ${open ? '▾' : '▸'}`;
+    if (tog.textContent !== label) { tog.textContent = label; tog.setAttribute('aria-expanded', String(open)); }
+    if (panel.dataset.html !== html) { body.innerHTML = html; panel.dataset.html = html; }
   }
 
   // ---------- drawing ----------
@@ -1646,6 +1999,7 @@ export class HeroLab {
     const h = this.hero();
     const aim = MANUAL(this.mode) ? null : this.aimPoint() ?? (h && this.stick && (this.steerSent.dx || this.steerSent.dy) ? { x: h.x + this.steerSent.dx * 3, y: h.y + this.steerSent.dy * 3 } : null);
     const lerp = (u: ObsUnit) => {
+      if (this.aheadOn && u.id === h?.id) return this.lead.pos();
       const p = this.prev?.units.find((v) => v.id === u.id);
       return p ? { x: p.x + (u.x - p.x) * alpha, y: p.y + (u.y - p.y) * alpha } : { x: u.x, y: u.y };
     };
@@ -1755,12 +2109,13 @@ export class HeroLab {
       const p = lerp(u);
       const s = this.toScreen(p.x, p.y);
       const top = s.y - this.h3d.heightOf(u) * z * cosE - z * 0.35;
-      const hero = u.id === h?.id;
+      // (A lane game: every hero's bar is always shown, each in its own colour; yours stays green.)
+      const hero = u.id === h?.id || (!!this.laneId && !!this.obs.content.units[u.type]?.hero);
       if (!hero && u.hp >= u.maxHp) continue;
       const w = hero ? z * 1.4 : z * 0.9;
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
       ctx.fillRect(s.x - w / 2 - 1, top - 1, w + 2, hero ? 7 : 5);
-      ctx.fillStyle = hero ? '#7be05c' : playerColor(u.owner);
+      ctx.fillStyle = u.id === h?.id ? '#7be05c' : playerColor(u.owner);
       ctx.fillRect(s.x - w / 2, top, w * Math.max(0, u.hp / u.maxHp), hero ? 5 : 3);
       if (u.casting) {
         ctx.fillStyle = '#fff2b0';
@@ -1862,6 +2217,16 @@ export class HeroLab {
   private roll(): void {
     const H = this.obs.hero;
     if (!H || H.rollIn > 0 || this.heroId() < 0) return;
+    if (this.laneId) {
+      // The way it walks; standing, the way it aims. The picture dives at the press (aheadFrame).
+      const h = this.hero();
+      const d = this.inDir.x || this.inDir.y ? this.inDir : this.inAim ?? { x: Math.cos(this.heading), y: Math.sin(this.heading) };
+      if (!h || !inHand(this.obs, h) || this.localRoll) return;
+      this.queue.push({ type: 'roll', dx: d.x, dy: d.y });
+      this.localRoll = { x: d.x, y: d.y, at: performance.now(), seen: false };
+      this.castHold = 0;
+      return;
+    }
     this.queue.push({ type: 'roll', dx: this.steerSent.dx, dy: this.steerSent.dy });
   }
 
@@ -1878,7 +2243,7 @@ export class HeroLab {
     // A special weapon is not part of the shape: it comes and goes in its own place (v0.59), so
     // picking one up mid-fight never rebuilds (and moves) the weapon buttons under a thumb.
     const own = H.skills.filter((s) => s.special === undefined);
-    const shape = JSON.stringify([H.id, own.map((s) => s.id), this.mode, this.touch]);
+    const shape = JSON.stringify([H.id, own.map((s) => s.id), this.mode, this.touch, !!this.laneId]);
     if (shape !== this.hudShape) {
       this.hudShape = shape;
       const follow = MANUAL(this.mode);
@@ -1890,7 +2255,8 @@ export class HeroLab {
       const left = item?.special ?? 0;
       if (left > 0 && left < this.itemLeft && this.isItem(this.weapons()[this.weapon] ?? -1)) this.weapon = Math.min(this.gunBefore, this.weapons().length - 1);
       this.itemLeft = left;
-      const keys = this.touch ? ['', '', '', ''] : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
+      const laneKeys = ['Q', 'E', 'R'];
+      const keys = this.touch ? ['', '', '', ''] : this.laneId ? H.skills.map((_, i) => (weapons.includes(i) ? '左鍵' : laneKeys.shift() ?? '')) : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
       hud.innerHTML = `
         <div class="hl-hero">
           <div class="hl-name"><span data-h="name"></span> <span data-h="lv"></span> <span class="hl-st" data-h="st"></span></div>
@@ -1927,7 +2293,8 @@ export class HeroLab {
       // Scaled rather than resized: a change of size makes the browser lay the page out again.
       const h = `scaleY(${k.toFixed(2)})`;
       if (cd.style.transform !== h) cd.style.transform = h;
-      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      // (A lane game: no count on a wait of a second or less; on a gun that fires four times a second it only flickers.)
+      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn && !(this.laneId && def.cooldown <= TICK_RATE) ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
       // A magazine: shots left, or reloading (v0.58).
       const am = b.querySelector('.hl-ammo') as HTMLElement | null;
       if (am && s.special !== undefined) { set(am, `剩 ${s.special} 發`); am.classList.toggle('low', s.special <= 3); }
@@ -1980,6 +2347,7 @@ export class HeroLab {
       return;
     }
     this.helpWas = true;
+    if (this.laneId) { el.innerHTML = laneHelpHtml(this.obs, this.touch); return; }
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
         ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準；「翻滾」閃開攻擊' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>Shift</b> 翻滾、<b>右鍵</b>放開丟手榴彈')
@@ -2092,10 +2460,10 @@ export class HeroLab {
       case 'mission':
         this.missionOpen = !this.missionOpen;
         try { localStorage.setItem(MISSION_OPEN_KEY, this.missionOpen ? '1' : '0'); } catch { /* not kept: fine */ }
-        this.renderMission();
+        if (!this.laneId) this.renderMission();
         return;
       case 'close': this.close(); return;
-      case 'restart': this.newField(); this.renderTop(); if (this.scene === 'squad') radio(this.root, this.obs.mission?.step.text ?? ''); return;
+      case 'restart': this.newField(); this.renderTop(); if (this.scene === 'squad' && !this.laneId) radio(this.root, this.obs.mission?.step.text ?? ''); return;
       case 'tab': case 'keep': case 'drop': case 'pick': case 'levels': this.campClick(k, v); return;
       case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;

@@ -12,6 +12,23 @@ const MAX = 96;
 const TAIL = 1.1;
 /** A heavy shot (the railgun; v0.59): a thick beam back to the gun in its own colour, not a streak like any bullet. */
 const HEAVY = { width: 0.2, tail: 30, color: 0x8fe8ff };
+/** A beam is fattest the moment it leaves the gun and thins to a line while its shot flies on (ms);
+ *  once the shot is spent, what is left thins to nothing over `AFTER` ms: a flash, not a bar lying there. */
+const SWELL = { ms: 260, from: 1.7, to: 0.3 };
+const AFTER = 160;
+/** The flash of a heavy shot: the whole line it will fly, lit at once the moment it leaves the gun, gone in `ms`. */
+const FLASH = { ms: 200, width: 1.9 };
+
+/** How far a shot from (x, y) along (dx, dy) can fly before rock or a building, up to `max` tiles (for the flash only). */
+function reach(obs: Observation, x: number, y: number, dx: number, dy: number, max: number): number {
+  const { width, height, terrain } = obs.map;
+  for (let d = 0.5; d < max; d += 0.25) {
+    const tx = Math.floor(x + dx * d), ty = Math.floor(y + dy * d);
+    if (tx < 0 || ty < 0 || tx >= width || ty >= height || terrain[ty * width + tx] !== 0) return d;
+    for (const b of obs.buildings) if (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h) return d;
+  }
+  return max;
+}
 const PLAIN = 0xfff2b0;
 
 export interface Muzzle {
@@ -33,6 +50,11 @@ export class Tracers {
   /** Where each bullet's streak is drawn from (kept from the moment it was first seen). */
   private from = new Map<number, Muzzle>();
   private col = new THREE.Color();
+  /** Heavy shots: when each was first seen, and the last place of the ones now spent (fading out). */
+  private born = new Map<number, number>();
+  private last = new Map<number, ObsMissile>();
+  private spent: { b: ObsMissile; f: Muzzle; at: number; w: number }[] = [];
+  private flashes: { b: ObsMissile; f: Muzzle; at: number }[] = [];
 
   constructor(scene: THREE.Scene) {
     const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -48,6 +70,7 @@ export class Tracers {
   draw(obs: Observation, prev: Observation | null, alpha: number, muzzleOf: (owner: number) => Muzzle | null): void {
     const before = new Map((prev?.missiles ?? []).map((x) => [x.id, x]));
     const live = new Set<number>();
+    const now = performance.now();
     let n = 0;
     for (const b of obs.missiles ?? []) {
       if (n >= MAX) break;
@@ -57,8 +80,41 @@ export class Tracers {
       const first = !f;
       if (!f) { f = muzzleOf(b.owner) ?? { h: 0.9, side: 0, x: b.x - b.dx, y: b.y - b.dy }; this.from.set(b.id, f); }
       const heavy = heavyShot(obs, b.skill);
+      let w = 0.07;
+      if (heavy) {
+        if (!this.born.has(b.id)) {
+          this.born.set(b.id, now);
+          const d = Math.hypot(b.dx, b.dy) || 1;
+          const far = reach(obs, f.x, f.y, b.dx / d, b.dy / d, obs.content.skills[b.skill]?.range ?? 12);
+          // (`place` moves a shot to the gun's side: the gun's mouth is already there.)
+          this.flashes.push({ b: { ...b, x: f.x + (b.dx / d) * far - b.dy * f.side, y: f.y + (b.dy / d) * far + b.dx * f.side }, f, at: now });
+        }
+        const age = Math.min(1, (now - this.born.get(b.id)!) / SWELL.ms);
+        w = HEAVY.width * (SWELL.from + (SWELL.to - SWELL.from) * age);
+        this.last.set(b.id, b);
+      }
       this.mesh.setColorAt(n, this.col.setHex(heavy ? HEAVY.color : PLAIN));
-      this.place(n++, b, before.get(b.id), alpha, f, first, heavy);
+      this.place(n++, b, before.get(b.id), alpha, f, first, heavy, w);
+    }
+    for (const [id, b] of this.last) {
+      if (live.has(id)) continue;
+      const f = this.from.get(id);
+      if (f) this.spent.push({ b, f, at: now, w: HEAVY.width * SWELL.to });
+      this.last.delete(id);
+      this.born.delete(id);
+    }
+    this.flashes = this.flashes.filter((g) => now - g.at < FLASH.ms);
+    for (const g of this.flashes) {
+      if (n >= MAX) break;
+      this.mesh.setColorAt(n, this.col.setHex(0xffffff));
+      const k = 1 - (now - g.at) / FLASH.ms;
+      this.place(n++, g.b, undefined, 1, g.f, false, true, HEAVY.width * FLASH.width * k * k);
+    }
+    this.spent = this.spent.filter((g) => now - g.at < AFTER);
+    for (const g of this.spent) {
+      if (n >= MAX) break;
+      this.mesh.setColorAt(n, this.col.setHex(HEAVY.color));
+      this.place(n++, g.b, undefined, 1, g.f, false, true, g.w * (1 - (now - g.at) / AFTER));
     }
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     for (const id of this.from.keys()) if (!live.has(id)) this.from.delete(id);
@@ -66,14 +122,13 @@ export class Tracers {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private place(i: number, b: ObsMissile, p: ObsMissile | undefined, alpha: number, f: Muzzle, first: boolean, heavy: boolean): void {
+  private place(i: number, b: ObsMissile, p: ObsMissile | undefined, alpha: number, f: Muzzle, first: boolean, heavy: boolean, w: number): void {
     const x = p ? p.x + (b.x - p.x) * alpha : b.x;
     const y = p ? p.y + (b.y - p.y) * alpha : b.y;
     // To the right of the way it flies: a body's right (its model's +x) faces (dy, -dx) on the ground.
     this.v.set(x + b.dy * f.side, f.h, y - b.dx * f.side);
     this.q.setFromUnitVectors(this.z, this.s.set(b.dx, 0, b.dy).normalize());
     const back = Math.hypot(this.v.x - f.x, this.v.z - f.y);
-    const w = heavy ? HEAVY.width : 0.07;
     this.s.set(w, w, Math.max(0.05, Math.min(heavy ? HEAVY.tail : first ? 3 : TAIL, back)));
     this.m.compose(this.v, this.q, this.s);
     this.mesh.setMatrixAt(i, this.m);

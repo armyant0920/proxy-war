@@ -207,6 +207,8 @@ export interface SkillDef {
   effects?: Effect[];
   /** kind "effects": seconds of wind-up before it goes off (the caster stands still). */
   windup?: number;
+  /** Picture only (v0.63): the clip of the caster's model that plays when it is used, when that is not named after the skill. */
+  anim?: string;
 }
 
 /** A talent adds to or multiplies numbers of the hero ('hero') or of one of its skills (skill id). */
@@ -230,8 +232,8 @@ export interface TalentDef {
 export interface HeroDef {
   /** Skills in slot order. */
   skills: string[];
-  /** Talent choices offered at these levels: [option A, option B]. */
-  talents: Record<number, [string, string]>;
+  /** Talent choices offered at these levels: two options, or three (v0.63). */
+  talents: Record<number, string[]>;
   /** The faction that may pick it (a key of `factions`; absent: the first). */
   faction?: string;
 }

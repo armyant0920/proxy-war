@@ -30,7 +30,8 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `grounds` | 選填（v0.45）：地表外觀，只影響畫面。見下方「地表」。障礙物的 `creep: { ground, radius }`：站著時周圍這麼多格變成那種地表（蟲巢的肉質），打掉就消失 |
 | 單位的 `creature` | 選填（v0.39）：小隊闖關的怪物行為（`kind`：`swarm`、`spitter`、`lurker`、`hunter`，與各自的參數），見 `docs/squad.md`「蟲群」（v0.40：`lurker` 的參數改為 `trigger`、`sense`）。`tip`（v0.60）：第一次遇到時給玩家看的一句話，顯示在戰役簡報的卡片上（`content/campaign.json`，見 `docs/squad.md`「戰役」） |
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
-| `heroes` | 英雄：技能（依欄位順序）、各等級的二選一天賦；key 必須是一個 `hero: true` 的單位 |
+| `heroes` | 英雄：技能（依欄位順序）、各等級的天賦（二選一；v0.63 起也可以三選一）；key 必須是一個 `hero: true` 的單位 |
+| 技能的 `anim` | 選填（v0.63）：只影響畫面，施放時播放施放者模型的哪一段動作（沒寫就用和技能同名的那一段） |
 | `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |
 | `factions` | 選填（v0.60）：陣營。見下方「陣營」 |
 | `units.*.splash` | 選填（v0.60）：`{ radius, mult }`，濺射：打中目標時，目標周圍 `radius` 格內的其他敵方單位也受 `mult` 倍傷害（建築不受影響） |

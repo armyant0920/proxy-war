@@ -92,7 +92,8 @@ function parse(level: Level): Parsed {
 /** Where each kind of step is on the map unless the step says (layout character). */
 const DEFAULT_AT: Record<LevelStep['do'], string> = { switches: 'S', bomb: 'B', hold: 'Z', carry: 'K', hunt: '', collect: 'Q', extract: 'X', survive: '' };
 
-function groundOf(g: NonNullable<Level['ground']>, width: number, height: number): NonNullable<GameMap['ground']> {
+/** A level's floor looks as the map keeps them: the ground names, and an index per tile. */
+export function groundOf(g: NonNullable<Level['ground']>, width: number, height: number): NonNullable<GameMap['ground']> {
   const names = [g.default, ...new Set(Object.values(g.key ?? {}))].filter((n, i, a) => a.indexOf(n) === i);
   const tiles = new Uint8Array(width * height);
   (g.layout ?? []).forEach((row, y) => {

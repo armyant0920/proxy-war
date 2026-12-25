@@ -34,7 +34,7 @@ export type Order =
   /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
   | { type: 'guard'; x: number; y: number; radius: number; auto?: boolean }
   /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
-  | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
+  | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean; pace?: number }
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
   | { type: 'retreat'; x: number; y: number; resume: Order | null }
   /** A squad mission: go to a mission spot and work it (flip a switch, plant the bomb). No shooting meanwhile. */
@@ -86,7 +86,7 @@ export interface Unit {
   /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
   lastCombat: number;
   /** Where the one that last hurt it stood, and when (instincts turn to look). */
-  hurtBy?: { x: number; y: number; tick: number; by?: PlayerId };
+  hurtBy?: { x: number; y: number; tick: number; by?: PlayerId; id?: EntityId };
   /** Who last threw a blast it had to step out of, from where, and when (it shoots that one first). */
   shelledBy?: { id: EntityId; x: number; y: number; tick: number };
   /** The nest (an obstacle id) it came out of (each nest keeps only so many out at once). */
@@ -114,6 +114,15 @@ export interface Unit {
   stepWave?: number;
   /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
   carrying?: EntityId;
+  /** A lane troop (lanes.ts): the lane it walks, and the waypoint of that lane it is heading for. */
+  lane?: number;
+  laneAt?: number;
+  /**
+   * A hero's attack target (lock.ts, v0.63): its main weapon fires at this whenever it is ready and
+   * in reach. `own`: chosen by a `target` command (kept while walking); otherwise taken by itself
+   * when hit while standing still. `px`,`py`: where the target was last tick (to lead a moving one).
+   */
+  lock?: { id: EntityId; own: boolean; px: number; py: number };
   /** A bloater swelling: it bursts (and is gone) at this tick. Already burst: popped. */
   popAt?: number;
   popped?: boolean;
@@ -532,6 +541,92 @@ export interface Level {
   layout: string[];
 }
 
+
+/**
+ * A lane game's level (levels/lane-*.json, docs/hero-lanes.md), one character per tile: `#` rock,
+ * `.` floor, a digit a hero's start, and each character of `structures` one tile of that building's
+ * footprint. The map is point-symmetric: whatever stands at (x, y) stands at (W-1-x, H-1-y) too,
+ * and each one belongs to the side whose base is nearer.
+ */
+export interface LaneLevel {
+  name: string;
+  /** One or two plain sentences for the start screen. */
+  brief?: string;
+  /** Who made it, and when (docs/briefs: every outsourced piece is signed). */
+  by?: string;
+  date?: string;
+  symmetry: 'point';
+  /** The hero every seat plays (all the same for now), and how many each side has (starts `1`..`n`). */
+  hero: string;
+  heroes: number;
+  /** Layout character → building type, and what it is on its lane (the base is nobody's lane). */
+  structures: Record<string, { type: string; role: 'tower' | 'fort' | 'base' }>;
+  /**
+   * The lanes: tile-centre waypoints from side 0's base to side 1's (side 1's troops walk them
+   * backwards). The set is point-symmetric: each lane mirrored and reversed is a lane of the set.
+   */
+  lanes: { name: string; path: [number, number][] }[];
+  /**
+   * Troops: every `every` seconds each side sends `troops` down every lane (the first after
+   * `first`); every `siegeEvery`-th wave brings `siege` too. Each wave is `grow` stronger than the
+   * last (hp and damage), so a game cannot go on for ever. `leash`: tiles from its lane a troop
+   * follows a target before it lets go.
+   */
+  waves: { first: number; every: number; troops: { type: string; count: number }[]; siege?: { type: string; count: number }; siegeEvery?: number; grow: number; leash: number };
+  /**
+   * Rules in numbers: `skillGrowth` is how much harder a hero's skills hit per level above 1;
+   * `callForHelp` the seconds a tower remembers an enemy hero that hurt one of its own heroes
+   * in its reach (it shoots that hero first).
+   */
+  rules: { skillGrowth: number; callForHelp: number };
+  /** How the floor looks (as in a squad level; picture only). */
+  ground?: Level['ground'];
+  layout: string[];
+}
+
+/** One side of a lane game: its heroes' seats, the seat its troops and buildings belong to, where its heroes come back. */
+export interface LaneSide {
+  heroes: PlayerId[];
+  army: PlayerId;
+  spawn: Vec;
+  /** Where each hero seat starts (and comes back), in `heroes` order. */
+  starts: Vec[];
+}
+
+/** A building of a lane game: whose, on which lane (-1: the base), and how far out (0: the outermost). */
+export interface LaneStructure {
+  id: EntityId;
+  side: number;
+  lane: number;
+  tier: number;
+  role: 'tower' | 'fort' | 'base';
+}
+
+/** A lane game in progress (GameState.lanes). */
+export interface Lanes {
+  name: string;
+  hero: string;
+  sides: [LaneSide, LaneSide];
+  /** `mirror`: the lane that is this one's mirror image (side 1's troops on it are side 0's on this one, mirrored). */
+  lanes: { name: string; path: Vec[]; mirror: number }[];
+  structures: LaneStructure[];
+  /** Where each building stands (its middle) and what it is, by id: kept after it falls (the map shows the ruin). */
+  at: Record<number, { x: number; y: number; type: string }>;
+  /** The waves' settings in ticks, the next wave's tick, how many have gone. */
+  waves: { every: number; troops: { type: string; count: number }[]; siege: { type: string; count: number } | null; siegeEvery: number; grow: number; leash: number };
+  nextWave: number;
+  wave: number;
+  rules: { skillGrowth: number; callForHelp: number };
+  /** Seats played by a person: their heroes get no instincts (they move them). */
+  humans: PlayerId[];
+  /** The side that won (null: both bases fell in the same tick), once it is over. */
+  winner?: number | null;
+  /** Per side: troops, heroes and buildings of the other side brought down. */
+  tally: { troops: number[]; heroes: number[]; structures: number[] };
+  /** When each side's first building fell (ticks; for measuring). */
+  firstFall: (number | null)[];
+}
+
 export interface GameState {
   mode: string;
   /** The game's content (units, buildings, heroes, economy...), fixed for the whole game. */
@@ -561,6 +656,8 @@ export interface GameState {
   sandbox?: boolean;
   /** A squad mission (mission.ts): its objectives, and how it is won or lost. */
   mission?: Mission;
+  /** A lane game (lanes.ts, v0.63): two sides of heroes, troops walking lanes, towers, forts and bases. */
+  lanes?: Lanes;
   /** Per player: 0 unexplored, 1 explored, 2 visible now. */
   vision: Uint8Array[];
   memory: Map<EntityId, BuildingMemory>[];

@@ -7,9 +7,10 @@ import type { Command } from '../src/sim/index';
 
 afterAll(closeBrowser);
 
-/** 英雄對抗 from the title screen inside (a stand-in) Claude, with Claude picked for the opponent's commander and/or the player's. */
+/** 英雄隨軍 (the hero-versus mode of v0.60–v0.62; since v0.63 under 指揮作戰) from the title screen inside (a stand-in) Claude, with Claude picked for the opponent's commander and/or the player's. */
 async function startWithClaude(claude: FakeClaude, pick: { opponent?: boolean; aide?: boolean }): Promise<Page> {
   const page = await openGame({ claude });
+  await page.click('[data-action=mmPlay]');
   await page.click('[data-action=mmHeroVs]');
   await page.waitForSelector('#mmPanel #hvOpp option[value=claude]:not([disabled])', { state: 'attached' });
   if (pick.opponent) await page.selectOption('#mmPanel #hvOpp', 'claude');
@@ -43,6 +44,7 @@ describe('hero versus', () => {
     const page = await openGame();
     const roles = await page.$$eval('.mm-nav .mm-role b', (els) => els.map((e) => e.textContent));
     expect(roles).toEqual(['隊員', '英雄', '指揮官', '總指揮']);
+    await page.click('[data-action=mmPlay]');
     await page.click('[data-action=mmHeroVs]');
     await page.waitForSelector('#mmPanel [data-action=hvStart]');
     expect(await page.$$eval('#mmPanel input[name=hvHero]', (els) => els.length)).toBeGreaterThanOrEqual(2);
@@ -73,7 +75,7 @@ describe('hero versus', () => {
     await page.click('#overlay [data-action=report]');
     await page.waitForSelector('#reportOut');
     const text = await page.inputValue('#reportOut');
-    expect(text).toContain('模式：英雄對抗');
+    expect(text).toContain('模式：英雄隨軍');
     const mine = parseReplay(text).commands.filter((c) => c[1] === 0).map((c) => c[2].type);
     expect(mine).toEqual(expect.arrayContaining(['pickHero', 'steer', 'roll']));
     // The commander on the player's side went on working: it took points or made units.
@@ -83,6 +85,7 @@ describe('hero versus', () => {
 
   it('phone: dragging on the left of the battlefield walks the hero; the buttons fit the screen', async () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
+    await phone.tap('[data-action=mmPlay]');
     await phone.tap('[data-action=mmHeroVs]');
     await phone.tap('#mmPanel [data-action=hvStart]');
     await phone.waitForSelector('#commands [data-action=hvRoll]', { timeout: 15_000 });
@@ -132,7 +135,7 @@ describe('hero versus with Claude (v0.62)', () => {
     await page.click('#topbar [data-action=speed][data-v="4"]');
     await page.waitForFunction(() => /時間\s*0:[2-5]\d/.test(document.querySelector('#topbar')?.textContent ?? ''), null, { timeout: 30_000 });
     const m = await matchSoFar(page);
-    expect(m.text).toContain('模式：英雄對抗（你操作英雄；你的副官：電腦；對手的指揮官：Claude）');
+    expect(m.text).toContain('模式：英雄隨軍（你操作英雄；你的副官：電腦；對手的指揮官：Claude）');
     const mine = m.of(0).map((c) => c.type);
     expect(mine).toEqual(expect.arrayContaining(['pickHero', 'steer', 'roll']));
     expect(mine.some((t) => t === 'capture' || t === 'produce')).toBe(true);
@@ -214,6 +217,7 @@ describe('hero versus with Claude (v0.62)', () => {
     // 結束對戰 → the title screen; a game against the computer then plays as it always did.
     await page.click('#llmpanel [data-p=close]');
     await page.waitForSelector('#mainmenu:not([hidden])');
+    await page.click('[data-action=mmPlay]');
     await page.click('[data-action=mmHeroVs]');
     await page.waitForSelector('#mmPanel #hvOpp');
     // The panel kept what was picked.
@@ -232,6 +236,7 @@ describe('hero versus with Claude (v0.62)', () => {
 
   it('outside Claude: the Claude choices are there but cannot be picked, and say where to open the game', async () => {
     const page = await openGame();
+    await page.click('[data-action=mmPlay]');
     await page.click('[data-action=mmHeroVs]');
     await page.waitForSelector('#mmPanel a.btn');
     for (const sel of ['#hvOpp', '#hvAide']) {

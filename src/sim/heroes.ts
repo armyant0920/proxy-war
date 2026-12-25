@@ -9,6 +9,7 @@ import type { Effect } from '../content/types';
 import { castEffects, resolveEffects, stunned } from './effects';
 import { allied, hostile } from './teams';
 import { missionSpawn } from './mission';
+import { laneShielded, laneSpawn } from './lanes';
 
 // Heroes are ordinary units whose numbers come from their player's HeroState:
 // level growth, talents and skill buffs. Everything here reads plain data from
@@ -117,12 +118,14 @@ export function applyDamage(state: GameState, target: Unit | Building, amount: n
   let dealt = amount;
   // Down (a squad hero waiting to be got up): nothing more can hurt it.
   if (!('tx' in target) && (target.downed || (target.guardUntil ?? 0) > state.tick)) return 0;
+  // A lane game's buildings fall in order: one behind a standing one takes nothing yet.
+  if ('tx' in target && state.lanes && laneShielded(state, target)) return 0;
   if (!('tx' in target)) {
     dealt = amount * unitStats(state, target).taken * armourMult(state, target, attacker);
     target.lastCombat = state.tick;
   }
   target.hp -= dealt;
-  if (attacker && !('tx' in target)) target.hurtBy = { x: attacker.x, y: attacker.y, tick: state.tick, by: attacker.owner };
+  if (attacker && !('tx' in target)) target.hurtBy = { x: attacker.x, y: attacker.y, tick: state.tick, by: attacker.owner, id: attacker.id };
   if (attacker && attacker.hp > 0) {
     const ls = unitDef(state, attacker.type).hero ? unitStats(state, attacker).lifesteal : 0;
     if (ls > 0) attacker.hp = Math.min(maxHp(state, attacker), attacker.hp + dealt * ls);
@@ -145,6 +148,7 @@ function spawnHero(state: GameState, pid: PlayerId): boolean {
   let p: { x: number; y: number } | null;
   if (hq) p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
   else if (state.mission) p = missionSpawn(state, pid);
+  else if (state.lanes) p = laneSpawn(state, pid);
   else if (state.sandbox) p = nearestFreeSpot(state, state.map.starts[pid]!.x, state.map.starts[pid]!.y);
   else return false;
   if (!p) return false;
@@ -172,7 +176,7 @@ export function chooseTalent(state: GameState, pid: PlayerId, option: number): b
   const h = state.players[pid]?.hero;
   if (!h) return false;
   const opts = pendingTalents(state, h);
-  if (!opts || (option !== 0 && option !== 1)) return false;
+  if (!opts || !Number.isInteger(option) || option < 0 || option >= opts.length) return false;
   const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
   const before = u ? maxHp(state, u) : 0;
   h.talents.push(opts[option]!);

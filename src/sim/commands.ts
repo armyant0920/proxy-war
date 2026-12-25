@@ -12,6 +12,7 @@ import { allied } from './teams';
 import { beginMission, startInteract } from './mission';
 import { chooseUpgrade } from './growth';
 import { roll } from './roll';
+import { setLock } from './lock';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -23,7 +24,8 @@ export type CommandBody =
   | { type: 'attack'; unitIds: EntityId[]; targetId: EntityId }
   | { type: 'stop'; unitIds: EntityId[] }
   /** Direct control (ARPG style): walk this way until told otherwise; (0, 0) stands still. Shoots what is in range, never chases. */
-  | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
+  /** `pace` (v0.63): a share of its speed, over 0 up to 1 (a stick pushed part of the way; a screen that draws its own hero ahead uses it to land the game exactly where it drew). */
+  | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean; pace?: number }
   /** Squad mission: your hero goes to a mission spot and works it (see Mission). Moving or new orders stop it. */
   | { type: 'interact'; objectiveId: EntityId }
   /** Squad missions: start the mission's clock (waves, the hunter) when the level waits for orders. */
@@ -46,6 +48,8 @@ export type CommandBody =
   | { type: 'reload'; slot: number }
   /** A dodge roll the way given (zero: the way the hero faces); v0.59. */
   | { type: 'roll'; dx: number; dy: number }
+  /** Your hero's attack target (v0.63): its main weapon keeps firing at this enemy unit or building while it is in reach; null lets go. */
+  | { type: 'target'; targetId: EntityId | null }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
   | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
   | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
@@ -185,6 +189,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!isNum(cmd.dx) || !isNum(cmd.dy)) return reject('BAD_ARGS');
       if ((cmd.ax !== undefined && !isNum(cmd.ax)) || (cmd.ay !== undefined && !isNum(cmd.ay))) return reject('BAD_ARGS');
       if (cmd.autoFire !== undefined && typeof cmd.autoFire !== 'boolean') return reject('BAD_ARGS');
+      if (cmd.pace !== undefined && !(isNum(cmd.pace) && cmd.pace > 0 && cmd.pace <= 1)) return reject('BAD_ARGS');
       const al = cmd.ax !== undefined && cmd.ay !== undefined ? Math.sqrt(cmd.ax * cmd.ax + cmd.ay * cmd.ay) : 0;
       const units = ownUnits(state, pid, cmd.unitIds);
       if (!units.length) return reject('NO_UNITS');
@@ -197,7 +202,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
           u.targetId = null;
           resetMotion(u);
         }
-        u.order = { type: 'steer', dx, dy, ...(al > 1e-6 ? { ax: cmd.ax! / al, ay: cmd.ay! / al } : {}), ...(cmd.autoFire === false ? { autoFire: false } : {}) };
+        u.order = { type: 'steer', dx, dy, ...(al > 1e-6 ? { ax: cmd.ax! / al, ay: cmd.ay! / al } : {}), ...(cmd.autoFire === false ? { autoFire: false } : {}), ...(cmd.pace !== undefined && cmd.pace < 1 ? { pace: cmd.pace } : {}) };
         if (al > 1e-6) {
           u.fx = cmd.ax! / al;
           u.fy = cmd.ay! / al;
@@ -355,6 +360,11 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     case 'roll': {
       if (!Number.isFinite(cmd.dx) || !Number.isFinite(cmd.dy)) return reject('BAD_ARGS');
       const err = roll(state, pid, cmd.dx, cmd.dy);
+      return err ? reject(err) : { ok: true };
+    }
+    case 'target': {
+      if (cmd.targetId !== null && !isNum(cmd.targetId)) return reject('BAD_ARGS');
+      const err = setLock(state, pid, cmd.targetId);
       return err ? reject(err) : { ok: true };
     }
     case 'reload': {

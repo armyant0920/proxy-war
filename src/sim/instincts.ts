@@ -9,10 +9,10 @@ import { heroSkills, magazine, maxHp, reloadSkill, shotsLeft, skillNumbers, useS
 import { allied } from './teams';
 import { pointVisibleTo } from './fog';
 import { tileWalkable } from './map';
-import { secsToTicks } from './effects';
+import { clearShot, resolveEffects, secsToTicks } from './effects';
 import { leftToLeader } from './leader-first';
 import type { Effect } from '../content/types';
-import type { EntityId, GameState, Mission, Order, PlayerId, Unit, Vec } from './types';
+import type { EntityId, GameState, MissionObjective, Order, PlayerId, Unit, Vec } from './types';
 
 /** How hurt (share of hp) before falling back behind a teammate. */
 const HURT = 0.35;
@@ -46,22 +46,38 @@ function heroOf(state: GameState, pid: PlayerId): Unit | undefined {
   return u && u.hp > 0 ? u : undefined;
 }
 
+/**
+ * A group of heroes on one side whose instincts work together: a squad mission's four, or one
+ * side of a lane game (v0.63). `skills`: its heroes also use the skills that are not weapons.
+ */
+interface Party { squad: PlayerId[]; humans: PlayerId[]; objectives: MissionObjective[]; skills: boolean; versus: boolean }
+
+function parties(state: GameState): Party[] {
+  const m = state.mission;
+  if (m) return m.phase === 'won' || m.phase === 'lost' ? [] : [{ squad: m.squad, humans: m.humans, objectives: m.objectives, skills: false, versus: false }];
+  const l = state.lanes;
+  return l && !state.over ? l.sides.map((sd) => ({ squad: sd.heroes, humans: l.humans, objectives: [], skills: true, versus: true })) : [];
+}
+
 /** Instincts drive this hero now: not a person's, and idle or on an instinct's own post. */
-function onInstinct(m: Mission, u: Unit): boolean {
+function onInstinct(m: Party, u: Unit): boolean {
   if (m.humans.includes(u.owner)) return false;
   return u.order.type === 'idle' || (u.order.type === 'guard' && u.order.auto === true);
 }
 
 export function updateInstincts(state: GameState): void {
-  const m = state.mission;
-  if (!m || m.phase === 'won' || m.phase === 'lost') return;
+  for (const m of parties(state)) partyInstincts(state, m);
+}
+
+function partyInstincts(state: GameState, m: Party): void {
   const squad = m.squad.map((pid) => heroOf(state, pid)).filter((u): u is Unit => !!u);
   if (!squad.length) return;
   const leader = m.humans.map((pid) => heroOf(state, pid)).find((u) => u) ?? squad[0]!;
   const enemies = state.units.filter((e) => e.hp > 0 && !allied(state, e.owner, squad[0]!.owner));
   const followers = squad.filter((u) => u !== leader && onInstinct(m, u));
   followers.forEach((u, k) => {
-    if (state.tick % THINK_EVERY === (u.id % THINK_EVERY)) place(state, u, leader, squad, enemies, k);
+    // (Two sides against each other: the turn goes by place in the side, the same for both, not by id.)
+    if (state.tick % THINK_EVERY === ((m.versus ? k : u.id) % THINK_EVERY)) place(state, u, leader, squad, enemies, k);
   });
   // Whatever its order, a hero nobody plays steps out of a blast it sees coming (and out of
   // an acid pool), and turns to look for whatever hurts it from out of sight.
@@ -77,7 +93,7 @@ export function updateInstincts(state: GameState): void {
     if (m.humans.includes(u.owner) || u.order.type === 'interact') continue;
     const posted = u.order.type === 'idle' || u.order.type === 'guard';
     // What is in front of the person leading is theirs (a level's `leaderFirst`).
-    const foes = m.leaderFirst ? enemies.filter((e) => !leftToLeader(state, u, e)) : enemies;
+    const foes = state.mission?.leaderFirst ? enemies.filter((e) => !leftToLeader(state, u, e)) : enemies;
     if (posted) protect(state, m, u, squad, foes);
     // Shooting a thing down: at it, unless something alive is close enough to need dealing with first.
     const o = u.order;
@@ -85,7 +101,7 @@ export function updateInstincts(state: GameState): void {
       shootAt(state, u, o);
       continue;
     }
-    shoot(state, u, foes);
+    if (!(m.skills && castSkills(state, u, foes))) shoot(state, u, foes);
     if (posted && u.targetId === null && !u.path) watch(state, u, squad);
   }
 }
@@ -229,7 +245,7 @@ function place(state: GameState, u: Unit, leader: Unit, squad: Unit[], enemies: 
 }
 
 /** Shoot first at what is hurting a teammate: one working a mission spot above all, then the most hurt. */
-function protect(state: GameState, m: Mission, u: Unit, squad: Unit[], enemies: Unit[]): void {
+function protect(state: GameState, m: Party, u: Unit, squad: Unit[], enemies: Unit[]): void {
   const range = 12;
   let best: Unit | undefined;
   let bestScore = 0;
@@ -315,6 +331,46 @@ function shoot(state: GameState, u: Unit, enemies: Unit[]): void {
     u.fx = (t.x - u.x) / (d || 1);
     u.fy = (t.y - u.y) / (d || 1);
   }
+}
+
+/** How many enemies together make a thrown skill worth it, and a blast from the body. */
+const CROWD_THROW = 3;
+const CROWD_BLAST = 2;
+
+/**
+ * The skills that are not weapons (lane heroes; v0.63), by what they are (data, not names): one
+ * thrown at a point goes at an enemy hero or into a crowd; a blast from the body (a cone, a
+ * line) when an enemy hero or a couple of enemies are well inside it; a single long shot at an
+ * enemy hero with nothing in the way. True when one was used (the weapons wait a tick).
+ */
+function castSkills(state: GameState, u: Unit, enemies: Unit[]): boolean {
+  const h = state.players[u.owner]?.hero;
+  if (!h?.id || state.tick < u.busyUntil) return false;
+  const seen = enemies.filter((e) => !e.burrowed && !e.downed && pointVisibleTo(state, e.x, e.y, u.owner));
+  const t = (u.targetId !== null ? seen.find((e) => e.id === u.targetId) : undefined) ?? nearest(seen, u);
+  if (!t) return false;
+  const d = Math.sqrt(d2(t, u));
+  const isHero = (e: Unit) => state.players[e.owner]?.hero?.unitId === e.id;
+  const skills = heroSkills(state, h);
+  for (let slot = 0; slot < skills.length; slot++) {
+    const def = state.content.skills[skills[slot]!];
+    if (!def || def.weapon || def.kind !== 'effects' || h.level < def.unlock || state.tick < (h.readyAt[slot] ?? 0)) continue;
+    const n = skillNumbers(state, h, skills[slot]!);
+    const fx = resolveEffects(def.effects ?? [], n as unknown as Record<string, number | undefined>);
+    const blast = blastOf(fx.flatMap((e) => (e.do === 'lob' ? e.onLand : [e]))).r;
+    let use = false;
+    if (def.target === 'point') {
+      const crowd = seen.filter((e) => d2(e, t) <= blast * blast).length;
+      use = d <= n.range && (isHero(t) || crowd >= CROWD_THROW);
+    } else if (def.target === 'direction' && fx.some((e) => e.do === 'projectile')) {
+      use = isHero(t) && d <= n.range * 0.8 && clearShot(state, u.x, u.y, t.x, t.y, undefined, true);
+    } else if (def.target === 'direction' && blast > 0) {
+      const crowd = seen.filter((e) => d2(e, u) <= blast * blast * 0.72 && (e.x - u.x) * (t.x - u.x) + (e.y - u.y) * (t.y - u.y) > 0).length;
+      use = d <= blast * 0.85 && (isHero(t) || crowd >= CROWD_BLAST);
+    }
+    if (use && useSkill(state, u.owner, slot, { x: t.x, y: t.y }) === null) return true;
+  }
+  return false;
 }
 
 /** Tiles: an enemy this close is dealt with before the thing being shot down. */

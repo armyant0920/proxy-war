@@ -1,0 +1,191 @@
+{
+  "name": "雙線要塞",
+  "brief": "兩條路、每條路一座防禦塔和一座堡壘。跟著我方小兵推進，先拆塔、再拆堡壘，最後打掉對方主堡。",
+  "by": "Claude Fable 5.2",
+  "date": "2026-12-25",
+  "symmetry": "point",
+  "hero": "striker",
+  "heroes": 3,
+  "structures": {
+    "T": {
+      "type": "lane_tower",
+      "role": "tower"
+    },
+    "F": {
+      "type": "lane_fort",
+      "role": "fort"
+    },
+    "B": {
+      "type": "lane_base",
+      "role": "base"
+    }
+  },
+  "lanes": [
+    {
+      "name": "北線",
+      "path": [
+        [
+          8.5,
+          18.5
+        ],
+        [
+          14.5,
+          7.5
+        ],
+        [
+          57.5,
+          7.5
+        ],
+        [
+          63.5,
+          19.5
+        ]
+      ]
+    },
+    {
+      "name": "南線",
+      "path": [
+        [
+          8.5,
+          24.5
+        ],
+        [
+          14.5,
+          36.5
+        ],
+        [
+          57.5,
+          36.5
+        ],
+        [
+          63.5,
+          25.5
+        ]
+      ]
+    }
+  ],
+  "waves": {
+    "first": 8,
+    "every": 24,
+    "troops": [
+      {
+        "type": "lane_blade",
+        "count": 3
+      },
+      {
+        "type": "lane_gunner",
+        "count": 2
+      }
+    ],
+    "siege": {
+      "type": "lane_siege",
+      "count": 1
+    },
+    "siegeEvery": 3,
+    "grow": 0.06,
+    "leash": 6.5
+  },
+  "rules": {
+    "skillGrowth": 0.06,
+    "callForHelp": 2.5
+  },
+  "ground": {
+    "default": "sand",
+    "key": {
+      "m": "metal",
+      "g": "gravel_quarry"
+    },
+    "layout": [
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmmggggggggggggggggggggggggggggggggggggggggmmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
+      "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm"
+    ]
+  },
+  "layout": [
+    "########################################################################",
+    "########################################################################",
+    "########################################################################",
+    "##....................................................................##",
+    "##..................#.........##........##.........#..................##",
+    "##....................................................................##",
+    "##....................................................................##",
+    "##....................................................................##",
+    "##....................................................................##",
+    "##....................TT........................TT....................##",
+    "##....................TT......#..........#......TT....................##",
+    "##...........FFF##################....##################FFF...........##",
+    "##...........FFF##################....##################FFF...........##",
+    "##...........FFF##################....##################FFF...........##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..BBB...1.....##################....##################..............##",
+    "##..BBB...2.....##################....##################.....3...BBB..##",
+    "##..BBB...3.....##################....##################.....2...BBB..##",
+    "##..............##################....##################.....1...BBB..##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##..............##################....##################..............##",
+    "##...........FFF##################....##################FFF...........##",
+    "##...........FFF##################....##################FFF...........##",
+    "##...........FFF##################....##################FFF...........##",
+    "##....................TT......#..........#......TT....................##",
+    "##....................TT........................TT....................##",
+    "##....................................................................##",
+    "##....................................................................##",
+    "##....................................................................##",
+    "##....................................................................##",
+    "##..................#.........##........##.........#..................##",
+    "##....................................................................##",
+    "########################################################################",
+    "########################################################################",
+    "########################################################################"
+  ]
+}

@@ -697,3 +697,10 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 
 /* The key that takes an upgrade (v0.61). */
 #herolab .hl-talent kbd { display: inline-block; min-width: 18px; padding: 0 5px; margin-right: 4px; border: 1px solid #8a8a5a; border-radius: 4px; background: rgba(255,214,90,0.16); color: #ffd65a; font: 700 12px/18px sans-serif; text-align: center; }
+
+/* A lane game (英雄對抗, v0.63) on the hero screen: no control-style switch, and a small map top right. */
+#herolab.lanes .hl-modes { display: none; }
+#herolab .hl-mini { position: absolute; top: 10px; right: 10px; width: 216px; height: 132px; pointer-events: none; border: 1px solid #4b5640; border-radius: 6px; z-index: 3; image-rendering: pixelated; }
+#herolab .hl-mini[hidden] { display: none; }
+@media (pointer: coarse) { #herolab .hl-mini { top: 52px; width: 144px; height: 88px; } }
+#herolab .hl-hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 2; background: radial-gradient(ellipse at center, rgba(255,40,20,0) 55%, rgba(255,40,20,0.55) 100%); }

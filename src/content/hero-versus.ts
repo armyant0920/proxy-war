@@ -14,7 +14,7 @@ const SHARED_XP_RADIUS = 9999;
 export function heroVersusSource(base: ContentSource): ContentSource {
   const s = JSON.parse(JSON.stringify(base)) as ContentSource;
   s.id = `${s.id}_hero_versus`;
-  s.name = `${s.name}（英雄對抗）`;
+  s.name = `${s.name}（英雄隨軍）`;
   s.heroRules.xpRadius = SHARED_XP_RADIUS;
   for (const h of Object.values(s.heroes)) for (const id of h.skills) if (s.skills[id]) s.skills[id]!.unlock = 1;
   return s;
