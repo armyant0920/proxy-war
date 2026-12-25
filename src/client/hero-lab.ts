@@ -36,7 +36,8 @@ import { createLanes, ROLL } from '../sim/index';
 import { HeroAhead } from './hero-ahead';
 import { bodyFits, heroSpeed, inHand } from './hero-feel';
 import { LANES_CONTENT, laneLevel, LANE_LEVELS } from '../content/lanes';
-import { laneOrderText, type LaneBot } from '../bots/lane-orders';
+import { laneOrderText, type LaneBot, type LaneOrder } from '../bots/lane-orders';
+import { laneView } from './lane-probe';
 import { laneMates, laneTalkPrompt, parseLaneTalk } from '../bots/lane-talk';
 import { drawLaneGround, drawLaneMap, drawLaneOver, LANE_COLORS, laneEndHtml, laneFeedback, laneHelpHtml, LaneNews, lanePanelHtml } from './lanes-ui';
 
@@ -1371,9 +1372,10 @@ export class HeroLab {
     const r = this.canvas.getBoundingClientRect();
     const fs = foe ? this.cam.toScreen(foe.x, foe.y) : null;
     this.root.dataset.foe = foe && fs ? [foe.id, Math.round(r.left + fs.x), Math.round(r.top + fs.y), Math.hypot(foe.x - h.x, foe.y - h.y).toFixed(1), Math.round(foe.hp), (foe.x - h.x).toFixed(1), (foe.y - h.y).toFixed(1)].join(',') : '';
-    this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? ''].join(',');
+    this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? '', (this.obs.hero?.skills ?? []).map((k) => (k.unlocked && k.readyIn === 0 ? 1 : 0)).join(''), Math.round(h.maxHp)].join(',');
     const L = this.obs.lanes;
     if (L) this.root.dataset.lane = [L.wave, L.structures.filter((x) => x.side === L.side && !x.standing).length, L.structures.filter((x) => x.side !== L.side && !x.standing).length, L.winner === undefined ? '' : String(L.winner)].join(',');
+    if (L) this.root.dataset.view = laneView(this.obs, (x, y) => { const s = this.cam.toScreen(x, y); return { x: r.left + s.x, y: r.top + s.y }; });
   }
 
   // ---------- the player's own hero drawn ahead of the game (a lane game; hero-ahead.ts) ----------
@@ -1894,6 +1896,11 @@ export class HeroLab {
 
   /** After each game step: what to tell the player, and the end card. */
   private lanesStep(now: number): void {
+    // A picture tool's staging (developer tools only): every scripted hero, both sides, given this one order.
+    if (this.root.dataset.probe && this.root.dataset.stage) {
+      const order = JSON.parse(this.root.dataset.stage) as LaneOrder;
+      for (const a of this.agents?.agents ?? []) (a.bot as LaneBot).order = order;
+    }
     for (const line of this.laneNews.update(this.obs, this.prev, now, this.touch)) this.toast(line);
     // Hits felt: a blink of stillness and a shake for the heavy ones, red at the edges for the ones taken.
     const fb = laneFeedback(this.obs, this.prev);
