@@ -394,6 +394,7 @@ export function validateContent(src: unknown): ContentError[] {
     else for (const [pk, pv] of Object.entries(sk.p)) num(`${p}.p.${pk}`, pv);
     if (sk.weapon !== undefined && typeof sk.weapon !== 'boolean') err(`${p}.weapon`, 'must be true or false');
     if (sk.item !== undefined && typeof sk.item !== 'boolean') err(`${p}.item`, 'must be true or false');
+    str(`${p}.anim`, sk.anim, true);
     if (sk.kind === 'effects') {
       effectsOk(`${p}.effects`, sk.effects, isObj(sk.p) ? sk.p : {}, 0);
       num(`${p}.windup`, sk.windup, 0, 10, true);
@@ -441,11 +442,11 @@ export function validateContent(src: unknown): ContentError[] {
     }
     if (!Array.isArray(h.skills) || !h.skills.length) err(`${p}.skills`, 'must be a non-empty list of skill ids');
     else h.skills.forEach((sk, i) => (typeof sk === 'string' && isObj(skills[sk]) ? undefined : err(`${p}.skills[${i}]`, `unknown skill "${String(sk)}"`)));
-    if (!isObj(h.talents)) err(`${p}.talents`, 'must map levels to two talent ids');
+    if (!isObj(h.talents)) err(`${p}.talents`, 'must map levels to two or three talent ids');
     else
       for (const [lv, pair] of Object.entries(h.talents)) {
         if (!/^\d+$/.test(lv)) err(`${p}.talents.${lv}`, 'keys are levels');
-        if (!Array.isArray(pair) || pair.length !== 2) err(`${p}.talents.${lv}`, 'must be two talent ids');
+        if (!Array.isArray(pair) || pair.length < 2 || pair.length > 3) err(`${p}.talents.${lv}`, 'must be two or three talent ids');
         else pair.forEach((t, i) => (typeof t === 'string' && isObj(talents[t]) ? undefined : err(`${p}.talents.${lv}[${i}]`, `unknown talent "${String(t)}"`)));
       }
   }

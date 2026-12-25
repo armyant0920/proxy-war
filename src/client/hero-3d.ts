@@ -22,7 +22,16 @@ interface Bug { look: string; scale: number; face: number; action: number | null
 /** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
 export function labModels(): Record<string, ModelDef> {
   const h = heroModels();
-  return { ...defaultModels('grim').units, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy! };
+  const grim = defaultModels('grim').units;
+  // Lane games (v0.63) borrow what there is until they have models of their own: the squad's
+  // trooper for the hero, the 未來戰爭 soldiers for the troops (docs/hero-lanes.md lists what is wanted).
+  return { ...grim, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy!, striker: h.trooper!, lane_blade: grim.assault!, lane_gunner: grim.rifleman!, lane_siege: grim.heavy! };
+}
+
+/** Models for the buildings of a lane game, borrowed from the 未來戰爭 set (a tower, a barracks for the fort, the HQ for the base). */
+function laneBuildingModels(): Record<string, ModelDef> {
+  const b = defaultModels('grim').buildings;
+  return { lane_tower: b.tower!, lane_fort: b.barracks!, lane_base: b.hq! };
 }
 
 const PROP_MODELS: Record<string, ModelDef> = {
@@ -118,6 +127,9 @@ export class Hero3D {
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   private bodies = new Map<number, Body>();
   private props = new Map<number, THREE.Group>();
+  /** Buildings standing as 3D bodies (lane games), by id, and their models by building type. */
+  private built = new Map<number, THREE.Group>();
+  private buildingModels = laneBuildingModels();
   private models: Record<string, ModelDef>;
   /** Where the player is aiming their own hero (ARPG): it faces this point. */
   aim: { id: number; x: number; y: number } | null = null;
@@ -292,6 +304,16 @@ export class Hero3D {
     return { h: w.y, side: (w.x - b.root.position.x) * rx + (w.z - b.root.position.z) * rz, x: w.x, y: w.z };
   }
 
+  /** This building's body is drawn here (the 2D renderer leaves it out). */
+  hasBuilding(type: string): boolean {
+    return !!this.buildingModels[type];
+  }
+
+  /** Height of a building's body in tiles (for the bar over it); a guess before it is first drawn. */
+  buildingHeight(id: number): number {
+    return (this.built.get(id)?.userData.height as number | undefined) ?? 2;
+  }
+
   /** Height of an obstacle's model in tiles. */
   propHeight(type: string): number {
     return type === 'cover' ? 0.85 : type === 'crate' ? 0.75 : type === 'gas' ? 0.75 : type === 'hive' ? 1.6 : 0.6;
@@ -327,6 +349,11 @@ export class Hero3D {
       dispose(g);
     }
     this.props.clear();
+    for (const g of this.built.values()) {
+      this.scene.remove(g);
+      dispose(g);
+    }
+    this.built.clear();
     this.bugState.clear();
   }
 
@@ -341,7 +368,9 @@ export class Hero3D {
       const b = this.bodies.get(e.shooterId);
       if (b && b.dead === null) {
         if (e.fx === 'cast') {
-          const clip = e.skill && b.def.anims?.[e.skill] ? e.skill : 'attack';
+          // The skill's own clip: the one its content names (`anim`), else one named after it.
+          const named = e.skill ? obs.content.skills[e.skill]?.anim ?? e.skill : '';
+          const clip = named && b.def.anims?.[named] ? named : 'attack';
           b.action = { clip, at: now };
           b.face = Math.atan2(e.x2 - e.x1, e.y2 - e.y1);
         } else if (!e.fx && !e.blast && (!b.action || now - b.action.at > 350)) {
@@ -351,7 +380,6 @@ export class Hero3D {
       }
       if (e.fx === 'impact' && e.targetId) this.hit(e.targetId, now);
     }
-    void obs;
   }
 
   private hit(id: number, now: number): void {
@@ -431,6 +459,8 @@ export class Hero3D {
       g.rotation.z = (1 - k) * 0.18 + jolt * 0.3;
     }
     for (const [id, g] of this.props) if (!liveProps.has(id)) { this.scene.remove(g); dispose(g); this.props.delete(id); }
+
+    this.buildings(obs, now);
 
     // Units.
     const before = new Map((prev?.units ?? []).map((u) => [u.id, u]));
@@ -532,6 +562,47 @@ export class Hero3D {
     }
     this.tracers.draw(obs, prev, alpha, (owner) => this.muzzle(owner));
     return this.present(cam, dpr, into);
+  }
+
+  /**
+   * Buildings with a model here (lane games): standing bodies in their side's colours, sized to
+   * their footprint; worn down as they lose hp (pieces fall off, as obstacles do), jolted by a hit.
+   * One seen before and now out of sight stays where it was last seen.
+   */
+  private buildings(obs: Observation, now: number): void {
+    const live = new Set<number>();
+    for (const b of obs.buildings) {
+      const def = this.buildingModels[b.type];
+      if (!def) continue;
+      live.add(b.id);
+      let g = this.built.get(b.id);
+      if (!g) {
+        g = new THREE.Group();
+        const merged = mergeStatic(build(def, [playerColor(b.owner), shade(playerColor(b.owner), 0.6)], this.bugs.coarse ? 'lowpoly' : 'toon', this.bugs.coarse));
+        g.add(merged.group);
+        g.userData.merged = merged;
+        // As wide as its footprint, standing on its middle.
+        const box = new THREE.Box3().setFromObject(merged.group);
+        const s = Math.min(b.w / Math.max(0.1, box.max.x - box.min.x), b.h / Math.max(0.1, box.max.z - box.min.z)) * 0.96;
+        g.userData.scale = s;
+        g.userData.height = box.max.y * s;
+        g.position.set(b.tx + b.w / 2, 0, b.ty + b.h / 2);
+        this.scene.add(g);
+        this.built.set(b.id, g);
+      }
+      const s = g.userData.scale as number;
+      const k = b.hp !== undefined && b.maxHp > 0 ? Math.max(0, b.hp / b.maxHp) : 1;
+      const merged = g.userData.merged as ReturnType<typeof mergeStatic>;
+      const keep = Math.max(1, Math.ceil(merged.parts * (0.5 + 0.5 * k)));
+      if (g.userData.keep !== keep) { merged.upTo(keep); g.userData.keep = keep; }
+      const last = g.userData.hp as number | undefined;
+      if (last !== undefined && b.hp !== undefined && b.hp < last) g.userData.hitAt = now;
+      if (b.hp !== undefined) g.userData.hp = b.hp;
+      const since = (now - ((g.userData.hitAt as number | undefined) ?? -1e9)) / 1000;
+      const jolt = since < 0.2 ? Math.sin(since * 70) * (0.2 - since) * 0.25 : 0;
+      g.scale.set(s * (1 + jolt * 0.2), s * (0.9 + 0.1 * k - Math.abs(jolt) * 0.2), s * (1 + jolt * 0.2));
+    }
+    for (const [id, g] of this.built) if (!live.has(id)) { this.scene.remove(g); dispose(g); this.built.delete(id); }
   }
 
   /** One creature into its kind's batch: smoothed facing, its clip and moment. */

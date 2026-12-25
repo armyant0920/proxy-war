@@ -20,6 +20,8 @@ import { dropFrom } from './pickups';
 import { updateBosses } from './boss';
 import { updateStepWaves } from './step-waves';
 import { fallDown } from './downed';
+import { laneFell, laneOutcome, updateLanes } from './lanes';
+import { updateLocks } from './lock';
 
 export interface GameOptions {
   seed: number;
@@ -119,7 +121,9 @@ export function step(state: GameState, commands: QueuedCommand[] = []): CommandR
   updateEffects(state);
   updateCreatures(state);
   updateStepWaves(state);
+  updateLanes(state);
   updateInstincts(state);
+  updateLocks(state);
   updateUnits(state);
   updateStructures(state);
   separateUnits(state);
@@ -135,10 +139,10 @@ function cleanup(state: GameState): void {
   // Squad heroes brought to 0 go down first (if the level says so).
   fallDown(state);
   // Heroes near the fallen earn XP first (a hero that died this tick earns nothing).
-  for (const u of state.units) if (u.hp <= 0) (state.mission?.growth ? creatureXp(state, u) : awardXp(state, u));
+  for (const u of state.units) if (u.hp <= 0) (state.lanes ? laneFell(state, u) : state.mission?.growth ? creatureXp(state, u) : awardXp(state, u));
   for (const u of state.units) if (u.hp <= 0) creditKill(state, u);
   for (const p of state.props) if (p.hp <= 0) { propXp(state, p); dropFrom(state, p); }
-  for (const b of state.buildings) if (b.hp <= 0) awardXp(state, b);
+  for (const b of state.buildings) if (b.hp <= 0) (state.lanes ? laneFell(state, b) : awardXp(state, b));
   for (const u of state.units) if (u.hp <= 0) heroDied(state, u);
   for (const u of state.units) if (u.hp <= 0) creatureFell(state, u);
   state.units = state.units.filter((u) => u.hp > 0);
@@ -158,6 +162,7 @@ function cleanup(state: GameState): void {
     }
   }
   state.buildings = state.buildings.filter((b) => b.hp > 0);
+  if (state.lanes) return laneOutcome(state); // (a lane game ends when a base falls)
   if (state.sandbox || state.mission) return; // (missions are won and lost in mission.ts)
   for (const p of state.players) {
     if (!p.alive) continue;

@@ -59,6 +59,8 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       return `裝填技能 ${fixed(c.slot, 0)}`;
     case 'roll':
       return '翻滾閃避';
+    case 'target':
+      return c.targetId === null ? '放開鎖定的目標' : `鎖定目標 #${fixed(c.targetId, 0)}`;
     case 'breakProp':
       return `打掉障礙物 #${fixed(c.propId, 0)}`;
     case 'useSkill': {

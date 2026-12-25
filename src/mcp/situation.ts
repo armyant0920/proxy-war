@@ -390,7 +390,7 @@ function heroRules(C: Content): string {
       })
       .join('\n');
     const talents = Object.entries(h.talents)
-      .map(([lv, [a, b]]) => `    level ${lv}: ${a} (${TALENTS[a]?.text}) OR ${b} (${TALENTS[b]?.text})`)
+      .map(([lv, opts]) => `    level ${lv}: ${opts.map((t) => `${t} (${TALENTS[t]?.text})`).join(' OR ')}`)
       .join('\n');
     return `  ${id}: hp ${d.hp}, damage ${d.damage} every ${d.cooldown / TICK_RATE}s, range ${d.range}${d.range < 1 ? ' (melee)' : ''}, speed ${d.speed}/s, sight ${d.sight}\n${skills}\n${talents}`;
   }).join('\n');

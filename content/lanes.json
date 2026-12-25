@@ -1,0 +1,520 @@
+{
+  "notes": "英雄對抗（推線）的內容，疊在小隊闖關的內容（content/squad.json）上（docs/hero-lanes.md）。英雄的武器與技能沿用小隊的技能 id（聲音、特效照用），數字在這裡重訂；小兵、防禦塔、堡壘、主堡和天賦是這個模式自己的。數字是第一版，等真人試玩再調。",
+  "heroRules": {
+    "levels": [
+      0,
+      120,
+      300,
+      540,
+      840,
+      1200,
+      1620,
+      2100,
+      2640,
+      3240
+    ],
+    "growth": 0.08,
+    "xpRadius": 12,
+    "xpPerCost": 0.5,
+    "heroBase": 120,
+    "heroPerLevel": 30,
+    "respawnBase": 6,
+    "respawnPerLevel": 2.5,
+    "autoPickAt": 30,
+    "dashMax": 2
+  },
+  "units": {
+    "striker": {
+      "name": "突擊隊長",
+      "hp": 720,
+      "damage": 0,
+      "range": 6.5,
+      "cooldown": 0.5,
+      "speed": 4.0,
+      "sight": 11,
+      "radius": 0.45,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true,
+      "text": "the lane game's hero: a rifle it fires by hand or at a locked target, a grenade, a concussion blast and a railgun shot; its unit attack does nothing (its weapons are skills)"
+    },
+    "lane_blade": {
+      "name": "突擊兵",
+      "hp": 300,
+      "damage": 12,
+      "range": 0.6,
+      "cooldown": 0.8,
+      "speed": 2.8,
+      "sight": 7,
+      "radius": 0.32,
+      "cost": 36,
+      "buildTime": 0,
+      "pop": 0,
+      "text": "lane troop: walks its lane and fights hand to hand",
+      "vsBuildings": 1.5
+    },
+    "lane_gunner": {
+      "name": "步槍兵",
+      "hp": 170,
+      "damage": 13,
+      "range": 5,
+      "cooldown": 1.0,
+      "speed": 2.8,
+      "sight": 7.5,
+      "radius": 0.3,
+      "cost": 44,
+      "buildTime": 0,
+      "pop": 0,
+      "text": "lane troop: walks its lane and shoots from behind the blades",
+      "vsBuildings": 1.5
+    },
+    "lane_siege": {
+      "name": "攻城兵",
+      "hp": 520,
+      "damage": 26,
+      "range": 6.5,
+      "cooldown": 2.0,
+      "speed": 2.3,
+      "sight": 8,
+      "radius": 0.42,
+      "cost": 90,
+      "buildTime": 0,
+      "pop": 0,
+      "vsBuildings": 3.5,
+      "fromTowers": 0.5,
+      "text": "lane troop that comes with every third wave: slow, shrugs off towers, hits buildings hard"
+    }
+  },
+  "buildings": {
+    "lane_tower": {
+      "name": "防禦塔",
+      "hp": 1800,
+      "w": 2,
+      "h": 2,
+      "sight": 10,
+      "cost": 300,
+      "buildTime": 0,
+      "produces": [],
+      "buildable": false,
+      "attack": {
+        "damage": 95,
+        "range": 8.5,
+        "cooldown": 0.9
+      },
+      "text": "guards a lane: shoots troops first, and an enemy hero that hurts one of its own heroes in reach"
+    },
+    "lane_fort": {
+      "name": "堡壘",
+      "hp": 2600,
+      "w": 3,
+      "h": 3,
+      "sight": 10.5,
+      "cost": 500,
+      "buildTime": 0,
+      "produces": [],
+      "buildable": false,
+      "attack": {
+        "damage": 130,
+        "range": 9,
+        "cooldown": 0.9
+      },
+      "text": "the last building of a lane before the base; cannot be hurt while its lane's tower stands"
+    },
+    "lane_base": {
+      "name": "主堡",
+      "hp": 3600,
+      "w": 3,
+      "h": 3,
+      "sight": 10,
+      "cost": 0,
+      "buildTime": 0,
+      "produces": [],
+      "buildable": false,
+      "attack": {
+        "damage": 80,
+        "range": 8.5,
+        "cooldown": 0.8
+      },
+      "heal": {
+        "radius": 5,
+        "perSecond": 90,
+        "calm": 3
+      },
+      "text": "lose it and the game is lost; cannot be hurt while every fort of its side stands; mends its own heroes standing by it"
+    }
+  },
+  "skills": {
+    "assault_rifle": {
+      "name": "突擊步槍",
+      "text": "rapid fire: each shot stops at the first enemy, building or rock in its way; no magazine",
+      "kind": "effects",
+      "target": "direction",
+      "range": 8,
+      "cooldown": 0.25,
+      "unlock": 1,
+      "weapon": true,
+      "anim": "rifle",
+      "p": {
+        "damage": 22,
+        "speed": 36,
+        "pierce": 0
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.14,
+          "pierce": "$pierce",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "frag": {
+      "name": "手榴彈",
+      "text": "thrown over everything to a point; goes off after a short fuse, hurting enemies around it (buildings take much less)",
+      "kind": "effects",
+      "target": "point",
+      "range": 9,
+      "cooldown": 8,
+      "unlock": 1,
+      "anim": "grenade",
+      "p": {
+        "damage": 150,
+        "radius": 2.4,
+        "fuse": 0.45
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 11,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$fuse",
+              "structures": 0.4,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "concussion": {
+      "name": "震盪衝擊",
+      "text": "after a short wind-up, a blast in front pushes enemies far back and stuns them",
+      "kind": "effects",
+      "target": "direction",
+      "range": 3.8,
+      "cooldown": 11,
+      "unlock": 1,
+      "windup": 0.2,
+      "p": {
+        "damage": 60,
+        "distance": 3.5,
+        "stun": 1.0,
+        "length": 3.8,
+        "width": 2.8
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "line",
+          "at": "caster",
+          "radius": "$length",
+          "width": "$width",
+          "structures": 0,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.3
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            }
+          ]
+        }
+      ]
+    },
+    "railgun": {
+      "name": "磁軌砲",
+      "text": "from level 4: after half a second of charging, a slug that goes straight through every unit in a long line and hits very hard; it stops at a building",
+      "kind": "effects",
+      "target": "direction",
+      "range": 16,
+      "cooldown": 32,
+      "unlock": 4,
+      "windup": 0.55,
+      "anim": "shotgun",
+      "p": {
+        "damage": 380,
+        "speed": 60
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.3,
+          "pierce": true,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.5,
+              "time": 0.1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "talents": {
+    "ln_rifle_dmg": {
+      "name": "穿甲彈",
+      "text": "rifle hits harder",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "damage",
+          "add": 5
+        }
+      ]
+    },
+    "ln_rifle_range": {
+      "name": "長槍管",
+      "text": "rifle reaches further",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "range",
+          "add": 1
+        }
+      ]
+    },
+    "ln_light": {
+      "name": "輕裝",
+      "text": "moves faster",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.1
+        }
+      ]
+    },
+    "ln_nade_big": {
+      "name": "加大藥量",
+      "text": "grenade blast is wider and hits harder",
+      "mods": [
+        {
+          "on": "frag",
+          "key": "radius",
+          "add": 0.7
+        },
+        {
+          "on": "frag",
+          "key": "damage",
+          "add": 40
+        }
+      ]
+    },
+    "ln_nade_fast": {
+      "name": "手榴彈補給",
+      "text": "grenades are ready again much sooner",
+      "mods": [
+        {
+          "on": "frag",
+          "key": "cooldown",
+          "mul": 0.65
+        }
+      ]
+    },
+    "ln_nade_stun": {
+      "once": true,
+      "name": "震撼手榴彈",
+      "text": "grenades stun what they hit for a moment",
+      "mods": [],
+      "hits": [
+        {
+          "on": "frag",
+          "effects": [
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": 0.8
+            }
+          ]
+        }
+      ]
+    },
+    "ln_armor": {
+      "name": "強化護甲",
+      "text": "more hp",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "hp",
+          "add": 180
+        }
+      ]
+    },
+    "ln_suit": {
+      "name": "防護服",
+      "text": "takes less damage",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "taken",
+          "mul": 0.85
+        }
+      ]
+    },
+    "ln_leech": {
+      "name": "戰地急救",
+      "text": "gets back a little of the damage it deals as hp",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "lifesteal",
+          "add": 0.08
+        }
+      ]
+    },
+    "ln_conc_long": {
+      "name": "重擊",
+      "text": "concussion stuns longer and is ready sooner",
+      "mods": [
+        {
+          "on": "concussion",
+          "key": "stun",
+          "add": 0.7
+        },
+        {
+          "on": "concussion",
+          "key": "cooldown",
+          "mul": 0.75
+        }
+      ]
+    },
+    "ln_rifle_burn": {
+      "once": true,
+      "name": "燃燒彈頭",
+      "text": "rifle hits set the target alight: it burns for 2 seconds, kept going while you keep hitting it",
+      "mods": [],
+      "hits": [
+        {
+          "on": "assault_rifle",
+          "effects": [
+            {
+              "do": "status",
+              "id": "burning",
+              "duration": 2
+            }
+          ]
+        }
+      ]
+    },
+    "ln_rifle_pierce": {
+      "name": "貫穿彈",
+      "text": "rifle rounds go through units and hit the ones behind",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "pierce",
+          "add": 1
+        }
+      ]
+    },
+    "ln_rail_fast": {
+      "name": "快速充能",
+      "text": "the railgun is ready again much sooner",
+      "mods": [
+        {
+          "on": "railgun",
+          "key": "cooldown",
+          "mul": 0.55
+        }
+      ]
+    },
+    "ln_rail_big": {
+      "name": "超載磁軌",
+      "text": "the railgun hits much harder",
+      "mods": [
+        {
+          "on": "railgun",
+          "key": "damage",
+          "add": 220
+        }
+      ]
+    },
+    "ln_rifle_fast": {
+      "name": "加速槍機",
+      "text": "rifle fires faster",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "cooldown",
+          "mul": 0.75
+        }
+      ]
+    }
+  },
+  "heroes": {
+    "striker": {
+      "skills": [
+        "assault_rifle",
+        "frag",
+        "concussion",
+        "railgun"
+      ],
+      "talents": {
+        "2": [
+          "ln_rifle_dmg",
+          "ln_rifle_range",
+          "ln_light"
+        ],
+        "4": [
+          "ln_nade_big",
+          "ln_nade_fast",
+          "ln_nade_stun"
+        ],
+        "6": [
+          "ln_armor",
+          "ln_suit",
+          "ln_leech"
+        ],
+        "8": [
+          "ln_conc_long",
+          "ln_rifle_burn",
+          "ln_rifle_pierce"
+        ],
+        "10": [
+          "ln_rail_fast",
+          "ln_rail_big",
+          "ln_rifle_fast"
+        ]
+      }
+    }
+  }
+}

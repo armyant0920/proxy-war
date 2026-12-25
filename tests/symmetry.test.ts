@@ -8,6 +8,8 @@ import { LAB_CONTENT } from '../src/content/lab';
 import { createUnit } from '../src/sim/entities';
 import { updateFog, VISIBLE } from '../src/sim/fog';
 import type { GameMap } from '../src/sim/index';
+import { createLanes } from '../src/sim/index';
+import { LANES_CONTENT, LANE_LEVELS } from '../src/content/lanes';
 
 // Fairness between the two seats. The map is point-symmetric, so with the same
 // bot on both sides the game should stay a mirror image of itself. Floating
@@ -64,6 +66,35 @@ describe('seat fairness', () => {
         expect(s.players[0]!.resources).toBe(s.players[1]!.resources);
         expect(s.players[0]!.larvae).toBe(s.players[1]!.larvae);
       }
+    }
+  });
+
+  it('a lane game with the same scripted heroes on both sides stays mirrored through the first waves, their clash and the first tower shots', () => {
+    for (const seed of [1, 2, 3]) {
+      const s = createLanes(LANE_LEVELS[0]!.level, LANES_CONTENT, seed, []);
+      const local = new LocalAgents(s, ['lane', 'lane', 'lane', 'lane', 'lane', 'lane', null, null]);
+      const W = s.map.width;
+      const H = s.map.height;
+      const side = (o: number) => s.players[o]!.team;
+      const key = (x: number, y: number) => Math.round(x * 1e3) * 1e6 + Math.round(y * 1e3);
+      // The layout itself: rock and buildings.
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) expect(s.map.terrain[y * W + x]).toBe(s.map.terrain[(H - 1 - y) * W + (W - 1 - x)]);
+      let fought = false;
+      while (s.tick < 20 * 75) {
+        step(s, local.commands());
+        const a = s.units.filter((u) => side(u.owner) === 0).sort((p, q) => key(p.x, p.y) - key(q.x, q.y));
+        const b = s.units.filter((u) => side(u.owner) === 1).sort((p, q) => key(W - p.x, H - p.y) - key(W - q.x, H - q.y));
+        expect(b.length, `seed ${seed} tick ${s.tick}`).toBe(a.length);
+        a.forEach((u, i) => {
+          const v = b[i]!;
+          expect(Math.abs(u.x - (W - v.x)) + Math.abs(u.y - (H - v.y)) + Math.abs(u.hp - v.hp), `seed ${seed} tick ${s.tick} unit ${u.id}/${v.id}`).toBeLessThan(1e-6);
+        });
+        const hp = (sd: number) => s.buildings.filter((x) => side(x.owner) === sd).map((x) => x.hp).sort((p, q) => p - q);
+        expect(hp(0), `seed ${seed} tick ${s.tick}`).toEqual(hp(1));
+        expect(s.lanes!.sides[0].heroes.map((p) => s.players[p]!.hero!.xp)).toEqual(s.lanes!.sides[1].heroes.map((p) => s.players[p]!.hero!.xp));
+        if (s.lanes!.tally.troops[0]! > 0) fought = true;
+      }
+      expect(fought, `seed ${seed}: the waves met`).toBe(true);
     }
   });
 

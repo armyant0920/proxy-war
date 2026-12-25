@@ -1,4 +1,4 @@
-import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, createMission, hashState, step, type Command, type Content, type GameState, type Level, type MissionStart, type QueuedCommand } from '../sim/index';
+import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, createLanes, createMission, hashState, step, type Command, type Content, type GameState, type LaneLevel, type Level, type MissionStart, type QueuedCommand } from '../sim/index';
 import type { ContentSource } from '../content/types';
 import { mapFromSource, mapRulesFor, validateMap, type MapSource } from '../maps/format';
 import type { GameMap } from '../sim/types';
@@ -46,6 +46,8 @@ export interface ReplayFile {
    * (the others ran on instincts). Absent: an ordinary match.
    */
   mission?: { level: Level; humans: number[]; start?: MissionStart };
+  /** A lane game (v0.63): the level it was played on and the seats people played. Absent: not one. */
+  lanes?: { level: LaneLevel; humans: number[] };
   /** Squad missions: what the captain said and what each teammate was told, by tick. */
   talk?: TalkEntry[];
   /** Client context, to restore the same view. */
@@ -163,7 +165,7 @@ export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
 /** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
   const content = replayContent(r);
-  const state = r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans, r.mission.start) : createGame({ seed: r.seed, content, map: replayMap(r, content), factions: r.factions });
+  const state = r.lanes ? createLanes(r.lanes.level, content, r.seed, r.lanes.humans) : r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans, r.mission.start) : createGame({ seed: r.seed, content, map: replayMap(r, content), factions: r.factions });
   const cursor = new ReplayCursor(r);
   advanceReplay(state, cursor, until);
   if (state.tick >= r.tick) applyTrailing(state, cursor);

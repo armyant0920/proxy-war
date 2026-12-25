@@ -51,6 +51,8 @@ export function hashState(state: GameState): string {
     num(u.owner);
     if (u.downed) { num(u.downed.until); num(u.downed.progress); }
     if (u.guardUntil) num(u.guardUntil);
+    if (u.lane !== undefined) { num(u.lane); num(u.laneAt ?? -1); }
+    if (u.lock) { num(u.lock.id); num(u.lock.own ? 1 : 0); }
     num(u.x);
     num(u.y);
     num(u.hp);
@@ -130,6 +132,8 @@ export function hashState(state: GameState): string {
   }
   // A squad mission's tally (v0.60); head-to-head hashes stay as they were.
   if (state.mission) for (const k of state.mission.tally.kills) num(k);
+  // A lane game's clock and tally (v0.63).
+  if (state.lanes) { num(state.lanes.nextWave); num(state.lanes.wave); for (const k of [...state.lanes.tally.troops, ...state.lanes.tally.heroes, ...state.lanes.tally.structures]) num(k); }
   num(state.winner ?? -1);
   return (h >>> 0).toString(16).padStart(8, '0');
 }

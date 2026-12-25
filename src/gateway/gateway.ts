@@ -117,7 +117,7 @@ interface Controller {
 /** Orders a sub-agent may give, always limited to its own detachment's units. */
 const SUB_ALLOWED = new Set<Command['type']>(['move', 'attackMove', 'attack', 'stop', 'capture', 'guard', 'setStance']);
 /** Commands that are the hero's own (no unit list): only whoever drives the hero sends them. */
-export const HERO_COMMANDS = new Set<Command['type']>(['pickHero', 'chooseTalent', 'useSkill', 'roll', 'reload']);
+export const HERO_COMMANDS = new Set<Command['type']>(['pickHero', 'chooseTalent', 'useSkill', 'roll', 'reload', 'target']);
 /** Unit orders a pilot may give, with the hero as their only unit. */
 const PILOT_ORDERS = new Set<Command['type']>([...SUB_ALLOWED, 'steer']);
 

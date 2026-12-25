@@ -9,6 +9,7 @@ import type { EntityId, GameState, MissionObjective, MissionPhase, Order, Player
 import { allied } from './teams';
 import { objectiveActive } from './mission';
 import { TICK_RATE } from './config';
+import { laneShielded, laneSide } from './lanes';
 
 export interface ObsUnit {
   id: EntityId;
@@ -40,6 +41,8 @@ export interface ObsUnit {
   downed?: { in: number; revive: number };
   /** In a dodge roll (v0.59). */
   rolling?: boolean;
+  /** Your own hero: what its main weapon is locked on (v0.63), and whether you chose it. */
+  lock?: { id: EntityId; own: boolean };
 }
 
 /** A destructible obstacle (always visible: it is part of the map). */
@@ -203,6 +206,47 @@ export interface Observation {
   allies: PlayerId[];
   /** A squad mission: what is to be done and how it goes (public to the squad). */
   mission?: ObsMission;
+  /** A lane game (v0.63): the lanes, both sides, the buildings and the waves' clock. */
+  lanes?: ObsLanes;
+}
+
+/** One building of a lane game: part of the map (where it stands is public), with whether it still stands. */
+export interface ObsLaneStructure {
+  id: EntityId;
+  type: BuildingType;
+  role: 'tower' | 'fort' | 'base';
+  side: number;
+  /** Its lane (-1: the base) and how far out it stands on it (0: the outermost). */
+  lane: number;
+  tier: number;
+  x: number;
+  y: number;
+  standing: boolean;
+  /** It cannot be hurt yet: one further out on its lane (for a base: every fort) still stands. */
+  shielded: boolean;
+}
+
+export interface ObsLanes {
+  name: string;
+  /** Your side (0 or 1), and both sides: their heroes' seats, their troops' seat, where their heroes come back. */
+  side: number;
+  sides: { heroes: PlayerId[]; army: PlayerId; spawn: Vec }[];
+  /** Each lane's waypoints from side 0's base to side 1's, and the lane that is its mirror image. */
+  lanes: { name: string; path: Vec[]; mirror: number }[];
+  structures: ObsLaneStructure[];
+  /** Waves sent so far, and seconds until the next. */
+  wave: number;
+  nextWaveIn: number;
+  /** Seats played by a person. */
+  humans: PlayerId[];
+  /** Your side's fallen heroes: seconds until each comes back. */
+  returning: { player: PlayerId; inSeconds: number }[];
+  /** Every hero's level by seat (seen on the scoreboard, as in such games). */
+  levels: Record<number, number>;
+  /** Per side: enemy troops, heroes and buildings brought down. */
+  tally: { troops: number[]; heroes: number[]; structures: number[] };
+  /** Once it is over: the side that won (null: both bases fell together). */
+  winner?: number | null;
 }
 
 export interface ObsObjective {
@@ -281,6 +325,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (u.owner === pid) {
       o.order = { ...u.order };
       o.targetId = u.targetId;
+      if (u.lock) o.lock = { id: u.lock.id, own: u.lock.own };
       o.stance = u.stance;
       o.detachment = u.detachment;
     }
@@ -381,6 +426,36 @@ export function observe(state: GameState, pid: PlayerId): Observation {
       })),
     allies: state.players.filter((p) => allied(state, p.id, pid)).map((p) => p.id),
     ...(state.mission ? { mission: observeMission(state) } : {}),
+    ...(state.lanes ? { lanes: observeLanes(state, pid) } : {}),
+  };
+}
+
+function observeLanes(state: GameState, pid: PlayerId): ObsLanes {
+  const l = state.lanes!;
+  const side = Math.max(0, laneSide(l, pid));
+  const levels: Record<number, number> = {};
+  for (const s of l.sides) for (const p of s.heroes) levels[p] = state.players[p]?.hero?.level ?? 1;
+  return {
+    name: l.name,
+    side,
+    sides: l.sides.map((s) => ({ heroes: [...s.heroes], army: s.army, spawn: { ...s.spawn } })),
+    lanes: l.lanes.map((ln) => ({ name: ln.name, path: ln.path.map((p) => ({ ...p })), mirror: ln.mirror })),
+    structures: l.structures.map((s) => {
+      const b = state.buildings.find((x) => x.id === s.id && x.hp > 0);
+      const def = b ? buildingDef(state, b.type) : undefined;
+      const at = l.at[s.id]!;
+      return { id: s.id, type: at.type, role: s.role, side: s.side, lane: s.lane, tier: s.tier, x: at.x, y: at.y, standing: !!b, shielded: !!b && !!def && laneShielded(state, b) };
+    }),
+    wave: l.wave,
+    nextWaveIn: Math.max(0, (l.nextWave - state.tick) / TICK_RATE),
+    humans: [...l.humans],
+    returning: l.sides[side]!.heroes
+      .map((p) => ({ p, h: state.players[p]?.hero }))
+      .filter((x) => x.h && x.h.respawnAt !== null)
+      .map((x) => ({ player: x.p, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
+    levels,
+    tally: { troops: [...l.tally.troops], heroes: [...l.tally.heroes], structures: [...l.tally.structures] },
+    ...(l.winner !== undefined ? { winner: l.winner } : {}),
   };
 }
 

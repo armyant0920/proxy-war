@@ -13,6 +13,7 @@ import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, 
 export { cosDeg } from './geometry';
 import { cosDeg } from './geometry';
 import { allied, hostile } from './teams';
+import { laneSkillPower } from './lanes';
 
 export const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
 
@@ -269,6 +270,8 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         let amount = n(e.amount);
         const c = caster(state, ctx);
         if (c) for (const b of c.buffs) amount *= b.p.damageMult ?? 1;
+        // A lane game: a hero's skills hit harder with its level.
+        if (state.lanes) amount *= laneSkillPower(state, c);
         if (isUnit(t)) applyDamage(state, t, amount, caster(state, ctx));
         else if (isProp(state, t)) { if (!state.content.props[t.type]?.unbreakable) t.hp -= amount * (ctx.structures ?? 1); }
         else applyDamage(state, t, amount * (ctx.structures ?? 1), caster(state, ctx));

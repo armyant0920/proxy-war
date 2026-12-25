@@ -8,7 +8,8 @@ import { findPath } from './pathfinding';
 import { applyDamage, dashStep, unitStats } from './heroes';
 import { pushStep, rooted, stunned } from './effects';
 import type { Building, GameState, Unit, Vec } from './types';
-import { allied } from './teams';
+import { allied, mirrored } from './teams';
+import { laneLeash } from './lanes';
 import { leftToLeader } from './leader-first';
 
 /** Tiles from a thing's edge a unit shooting it down stands at (breakProp). */
@@ -162,7 +163,7 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
   const r = def.radius * 0.9;
   const needPath = !u.path || !u.pathGoal || dist(u.pathGoal.x, u.pathGoal.y, goal.x, goal.y) > 1;
   if (needPath && u.repathCooldown === 0) {
-    u.path = findPath(state, u, goal, def.radius, u.owner === 1);
+    u.path = findPath(state, u, goal, def.radius, mirrored(state, u.owner));
     u.pathIndex = 0;
     u.pathGoal = { x: goal.x, y: goal.y };
     u.repathCooldown = REPATH_COOLDOWN;
@@ -193,7 +194,7 @@ function moveToward(state: GameState, u: Unit, goal: Vec): boolean {
     // Re-path around it, keeping the progress counters so a goal the body
     // cannot reach still ends in "arrived" instead of trying forever.
     if (u.repathCooldown === 0) {
-      const p = findPath(state, u, goal, def.radius, u.owner === 1);
+      const p = findPath(state, u, goal, def.radius, mirrored(state, u.owner));
       if (p) {
         u.path = p;
         u.pathIndex = 0;
@@ -410,6 +411,9 @@ export function updateUnits(state: GameState): void {
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && (!visibleTo(state, target, u.owner) || ('burrowed' in target && target.burrowed))) target = undefined;
     if (target && !('tx' in target) && leftToLeader(state, u, target)) target = undefined;
+    // A lane troop lets go of a unit that has drawn it too far from its lane.
+    const leash = laneLeash(state, u);
+    if (target && leash && !('tx' in target) && !leash(target)) target = undefined;
     const guard = u.order.type === 'guard' ? u.order : null;
     const holding = u.order.type === 'idle' || u.order.type === 'capture' || u.order.type === 'retreat' || guard !== null;
     if (target && guard) {
@@ -424,7 +428,7 @@ export function updateUnits(state: GameState): void {
     if (!target && (holding || u.order.type === 'attackMove')) {
       target = guard
         ? acquire(state, u, Math.max(idleAcquireRadius(state, u), guard.radius + st.range), st.range, { x: guard.x, y: guard.y, r: guard.radius + st.range })
-        : acquire(state, u, holding ? idleAcquireRadius(state, u) : def.sight, st.range);
+        : acquire(state, u, holding ? idleAcquireRadius(state, u) : def.sight, st.range, undefined, leash);
       if (target) {
         u.targetId = target.id;
         resetMotion(u);
@@ -437,13 +441,14 @@ export function updateUnits(state: GameState): void {
         u.pathGoal = null;
         if (TACTICS.focusFire && u.cooldown === 0 && u.order.type !== 'attack') {
           // Focus fire: about to shoot, switch to a weaker unit in range (or from a building to a unit).
-          const w = acquire(state, u, st.range, st.range);
+          const w = acquire(state, u, st.range, st.range, undefined, leash);
           if (w && w !== target && !('tx' in w) && ('tx' in target || hpShare(state, w) < hpShare(state, target) - 1e-9)) {
             target = w;
             u.targetId = w.id;
           }
         }
-        if (u.cooldown === 0) {
+        // (A unit with no attack of its own, such as a lane hero whose weapons are all skills, only closes in.)
+        if (u.cooldown === 0 && def.damage > 0) {
           hits.push({ target, damage: 'tx' in target ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
           if (def.splash && !('tx' in target)) splash(state, u, target, st.damage * def.splash.mult, def.splash.radius, hits);
           u.cooldown = st.cooldown;

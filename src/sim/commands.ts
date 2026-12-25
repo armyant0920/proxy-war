@@ -12,6 +12,7 @@ import { allied } from './teams';
 import { beginMission, startInteract } from './mission';
 import { chooseUpgrade } from './growth';
 import { roll } from './roll';
+import { setLock } from './lock';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -46,6 +47,8 @@ export type CommandBody =
   | { type: 'reload'; slot: number }
   /** A dodge roll the way given (zero: the way the hero faces); v0.59. */
   | { type: 'roll'; dx: number; dy: number }
+  /** Your hero's attack target (v0.63): its main weapon keeps firing at this enemy unit or building while it is in reach; null lets go. */
+  | { type: 'target'; targetId: EntityId | null }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
   | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
   | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
@@ -355,6 +358,11 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     case 'roll': {
       if (!Number.isFinite(cmd.dx) || !Number.isFinite(cmd.dy)) return reject('BAD_ARGS');
       const err = roll(state, pid, cmd.dx, cmd.dy);
+      return err ? reject(err) : { ok: true };
+    }
+    case 'target': {
+      if (cmd.targetId !== null && !isNum(cmd.targetId)) return reject('BAD_ARGS');
+      const err = setLock(state, pid, cmd.targetId);
       return err ? reject(err) : { ok: true };
     }
     case 'reload': {

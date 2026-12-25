@@ -207,6 +207,8 @@ export class Renderer {
   readonly fx = new SkillFx();
   /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
   bodies: ((u: ObsUnit) => boolean) | null = null;
+  /** Buildings whose body something else draws (a lane game's, as live 3D models): left out here altogether. */
+  buildingBodies: ((type: string) => boolean) | null = null;
   /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
   fogExplored = 120;
   /**
@@ -713,7 +715,7 @@ export class Renderer {
       for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
     } else {
       ground(() => {
-        for (const b of obs.buildings) this.drawBuilding(r, b, now);
+        for (const b of obs.buildings) if (!this.buildingBodies?.(b.type)) this.drawBuilding(r, b, now);
         for (const b of obs.buildings) if (b.queue?.length && b.complete !== false) this.drawQueue(b);
         for (const it of placed) this.drawUnit(r, it.u, it.p, it.x, it.y, now);
       });
