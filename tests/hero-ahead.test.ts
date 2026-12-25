@@ -99,7 +99,7 @@ describe('steer with a pace (the game\'s side of it)', () => {
     const h = s.units.find((u) => u.id === s.players[0]!.hero!.unitId)!;
     h.x = 36;
     h.y = 20;
-    const full = LANES_CONTENT.units.striker!.speed / TICK_RATE;
+    const full = LANES_CONTENT.units.longshot!.speed / TICK_RATE;
     expect(applyCommand(s, 0, { type: 'steer', unitIds: [h.id], dx: 0, dy: 1, pace: 0.25, autoFire: false }).ok).toBe(true);
     step(s);
     expect(h.y - 20).toBeCloseTo(full * 0.25, 9);
@@ -109,21 +109,17 @@ describe('steer with a pace (the game\'s side of it)', () => {
     for (const pace of [0, -1, 1.5, NaN]) expect(applyCommand(s, 0, { type: 'steer', unitIds: [h.id], dx: 0, dy: 1, pace }).ok, String(pace)).toBe(false);
   });
 
-  it('a roll calls off a skill being wound up (attacks can be cancelled by the roll)', () => {
+  it('a lane hero has no shared roll (v0.64): its own way of moving is a skill, and that moves it at once', () => {
     const s = createLanes(LANE_LEVELS[0]!.level, LANES_CONTENT, 1, [0]);
     s.lanes!.nextWave = 1e9;
-    s.players[0]!.hero!.level = 4;
     const h = s.units.find((u) => u.id === s.players[0]!.hero!.unitId)!;
     h.x = 36;
     h.y = 20;
     applyCommand(s, 0, { type: 'steer', unitIds: [h.id], dx: 0, dy: 0, autoFire: false });
-    const rail = LANES_CONTENT.heroes.striker!.skills.indexOf('railgun');
-    expect(applyCommand(s, 0, { type: 'useSkill', slot: rail, x: 36, y: 30 }).ok).toBe(true);
-    step(s);
-    expect(h.busyUntil).toBeGreaterThan(s.tick);
-    expect(applyCommand(s, 0, { type: 'roll', dx: 0, dy: -1 }).ok).toBe(true);
-    for (let i = 0; i < 20; i++) step(s);
-    expect(s.missiles.length + s.pending.length).toBe(0);
-    expect(h.y).toBeLessThan(20 - 2.5);
+    expect(applyCommand(s, 0, { type: 'roll', dx: 0, dy: -1 })).toEqual({ ok: false, reason: 'SKILL_LOCKED' });
+    const slide = LANES_CONTENT.heroes.longshot!.skills.indexOf('ls_slide');
+    expect(applyCommand(s, 0, { type: 'useSkill', slot: slide, x: 36, y: 10 }).ok).toBe(true);
+    for (let i = 0; i < 10; i++) step(s);
+    expect(h.y).toBeLessThan(20 - 3.5);
   });
 });

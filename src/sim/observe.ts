@@ -228,6 +228,8 @@ export interface ObsLaneStructure {
 
 export interface ObsLanes {
   name: string;
+  /** Each side's heroes by place (v0.64): seat `i` of either side plays `roster[i]`. */
+  roster: string[];
   /** Your side (0 or 1), and both sides: their heroes' seats, their troops' seat, where their heroes come back. */
   side: number;
   sides: { heroes: PlayerId[]; army: PlayerId; spawn: Vec }[];
@@ -439,6 +441,7 @@ function observeLanes(state: GameState, pid: PlayerId): ObsLanes {
     name: l.name,
     side,
     sides: l.sides.map((s) => ({ heroes: [...s.heroes], army: s.army, spawn: { ...s.spawn } })),
+    roster: [...l.roster],
     lanes: l.lanes.map((ln) => ({ name: ln.name, path: ln.path.map((p) => ({ ...p })), mirror: ln.mirror })),
     structures: l.structures.map((s) => {
       const b = state.buildings.find((x) => x.id === s.id && x.hp > 0);

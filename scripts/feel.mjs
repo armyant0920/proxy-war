@@ -1,5 +1,5 @@
 // How soon the hero screen answers a press, and what it looks like moving (developer tool, v0.63):
-//   npm run build:single && node scripts/feel.mjs [--seq <folder>] [--ref <a game's html file>] [--nogl] [--touch]
+//   npm run build:single && node scripts/feel.mjs [--seq <folder> [--hero id] [--melee]] [--ref <a game's html file>] [--nogl] [--touch]
 // A headless page on the built single file, with the page's clock in this script's hands (each
 // drawn frame is stepped by hand, 60 a second), so every number is exact and repeatable:
 //  - frames (and ms) from a key going down to the first frame the own hero is drawn somewhere
@@ -9,12 +9,13 @@
 //  - from the mouse moving to the body turning; how far the picture slides back after letting go.
 // --ref: the same key-to-motion and click-to-swing on another single-file game that keeps its
 //   player in `window.__ew` (the owner's reference for handling).
-// --seq: 60 consecutive frames of walking, turning, firing, each skill, a roll and taking a hit,
-//   saved as contact sheets (PNG) in that folder, to look at (--only a,b: just those sequences).
+// --seq <folder> [--hero id] [--melee]: consecutive frames of walking, turning, the basic attack,
+//   each ability and taking a hit, saved as contact sheets (PNG) in that folder, to look at
+//   (scripts/lane-shots.mjs --seq does it).
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1] ?? ''; };
@@ -131,116 +132,17 @@ async function reference(file) {
   await page.context().close();
 }
 
-/** Contact sheets: 60 consecutive frames of each thing the hero does, cut round the hero. */
-async function sequences(dir) {
-  mkdirSync(dir, { recursive: true });
-  const page = await heroScreen('mmHeroLanes');
-  const key = (type, k) => page.evaluate(([t, kk]) => window.dispatchEvent(new KeyboardEvent(t, { key: kk, bubbles: true })), [type, k]);
-  const box = await page.locator('#hlCanvas').boundingBox();
-  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const near = { x: Math.round(cx - 180), y: Math.round(cy - 150), width: 360, height: 300 };
-  const only = arg('only')?.split(',');
-  /** Run `steps` (frame number → what to do), shooting every frame; then lay the frames out as one picture. */
-  const wide = { x: Math.round(cx - 270), y: Math.round(cy - 170), width: 540, height: 340 };
-  const film = async (name, steps, n = 60, clip = near) => {
-    if (only && !only.includes(name)) { for (let i = 0; i < n; i++) { await steps[i]?.(); await frames(page, 1); } return; }
-    const files = [];
-    for (let i = 0; i < n; i++) {
-      await steps[i]?.();
-      await frames(page, 1);
-      const f = `${dir}/${name}-${String(i).padStart(2, '0')}.jpg`;
-      await page.screenshot({ path: f, clip, type: 'jpeg', quality: 80 });
-      files.push(f);
-    }
-    execFileSync('montage', [...files, '-tile', '10x', '-geometry', clip === near ? '240x200+2+2' : '260x164+2+2', '-background', '#111', `${dir}/${name}.png`]);
-    for (const f of files) execFileSync('rm', [f]);
-    console.log(`  ${dir}/${name}.png`);
-    await frames(page, 20);
-  };
-  const data = (k) => page.evaluate((kk) => document.querySelector('#herolab').dataset[kk] ?? '', k);
-  /** Game time on quickly (three game steps a frame), nothing filmed. */
-  const fast = (seconds) => frames(page, Math.ceil((seconds * 1000) / 150), 150);
-  console.log('\n== frame sequences ==');
-  await page.mouse.move(cx + 220, cy - 30);
-  await frames(page, 20);
-  await film('walk-start-stop', { 5: () => key('keydown', 'd'), 35: () => key('keyup', 'd'), 45: () => key('keydown', 's'), 55: () => key('keyup', 's') });
-  await film('turn', { 5: () => page.mouse.move(cx - 220, cy - 30), 25: () => page.mouse.move(cx, cy + 180), 45: () => page.mouse.move(cx + 220, cy - 30) });
-  await film('fire', { 5: () => page.mouse.down(), 45: () => page.mouse.up() });
-  await film('walk-and-fire', { 3: () => key('keydown', 'w'), 8: () => page.mouse.down(), 40: () => page.mouse.up(), 50: () => key('keyup', 'w') });
-  await film('grenade', { 5: () => key('keydown', 'q'), 6: () => key('keyup', 'q') });
-  await film('concussion', { 5: () => key('keydown', 'e'), 6: () => key('keyup', 'e') });
-  await film('roll', { 3: () => key('keydown', 'a'), 10: () => key('keydown', 'shift'), 11: () => key('keyup', 'shift'), 40: () => key('keyup', 'a') });
-  // Up to the north lane, then toward whatever enemy is nearest, keeping it in reach and firing
-  // at it by the lock (right button), coming back after a fall: until level 4 (the railgun) or some 10 minutes.
-  const held = new Set();
-  const hold = async (want) => { for (const k of 'wasd') { if (want.includes(k) && !held.has(k)) { held.add(k); await key('keydown', k); } else if (!want.includes(k) && held.has(k)) { held.delete(k); await key('keyup', k); } } };
-  const foe = async () => { const f = (await data('foe')).split(',').map(Number); return f[0] ? { id: f[0], x: f[1], y: f[2], d: f[3], dx: f[5], dy: f[6] } : null; };
-  const hero = async () => { const h = (await data('hero')).split(','); return { level: Number(h[0]), hp: Number(h[1]), lock: h[2] }; };
-  /** Walk until the nearest enemy is `near` tiles away or less (east along the lane while none is in sight). */
-  const approach = async (near, maxFrames = 900) => {
-    for (let i = 0; i < maxFrames; i += 6) {
-      const f = await foe();
-      if (f && f.d <= near) break;
-      await hold(!f ? 'd' : `${f.dx > 0.8 ? 'd' : f.dx < -0.8 ? 'a' : ''}${f.dy > 0.8 ? 's' : f.dy < -0.8 ? 'w' : ''}`);
-      await frames(page, 6);
-    }
-    await hold('');
-    await frames(page, 3);
-    return foe();
-  };
-  await hold('w'); await fast(3.4); await hold('');
-  // (While time runs fast the 3D bodies are not drawn: the frame meter's own switch, P.)
-  await key('keydown', 'p'); await key('keyup', 'p');
-  await frames(page, 2);
-  await page.click('#hlPerfOff [data-hl="perfoff:gl"]');
-  /** On its feet (waiting out a fall, then up to the lane again) and within `near` tiles of an enemy. */
-  const ready = async (near) => {
-    for (let i = 0; i < 40; i++) {
-      if (!(await hero()).hp) { await hold(''); while (!(await hero()).hp) await fast(2); await hold('w'); await fast(3.4); await hold(''); }
-      const f = await approach(near, 300);
-      if (f && f.d <= near + 0.5 && (await hero()).hp) return f;
-    }
-    return null;
-  };
-  for (let i = 0; i < 90 && (await hero()).level < 4; i++) {
-    const f = await ready(6.5);
-    if (f && !(await hero()).lock) await page.mouse.click(f.x, f.y - 8, { button: 'right' });
-    await fast(4);
-  }
-  await page.click('#hlPerfOff [data-hl="perfoff:gl"]');
-  await key('keydown', 'p'); await key('keyup', 'p');
-  await frames(page, 30);
-  console.log(`  (hero: level,hp,lock = ${await data('hero')}; nearest enemy: id,x,y,tiles,hp = ${await data('foe')})`);
-  await page.mouse.click(cx, cy + 250, { button: 'right' });
-  let f = await ready(4.5);
-  if (f) {
-    await film('lock-and-hit', { 5: async () => { f = (await foe()) ?? f; await page.mouse.click(f.x, f.y - 8, { button: 'right' }); } }, 80, wide);
-    await page.screenshot({ path: `${dir}/fight.png` }); // the whole screen as it is in a fight
-    await page.mouse.click(cx, cy + 250, { button: 'right' });
-    f = (await ready(5)) ?? f;
-    await page.mouse.move(f.x, f.y);
-    await film('railgun', { 5: () => key('keydown', 'r'), 6: () => key('keyup', 'r') }, 70, wide);
-    f = (await ready(5)) ?? f;
-    await page.mouse.move(f.x, f.y);
-    await film('grenade-hit', { 5: () => key('keydown', 'q'), 6: () => key('keyup', 'q') }, 60, wide);
-    f = (await ready(2.5)) ?? f;
-    await page.mouse.move(f.x, f.y);
-    const before = [await data('casts'), await data('foe'), await data('hero')];
-    await film('concussion-hit', { 5: () => key('keydown', 'e'), 6: () => key('keyup', 'e') }, 60, wide);
-    console.log(`  (the blast: skills used ${before[0] || 0} → ${(await data('casts')) || 0}; refused: ${(await data('refusedWhy')) || 'nothing'}; enemy before ${before[1]}, after ${await data('foe')}; hero before ${before[2]})`);
-    // In among them, hands off: what taking hits looks like (and the hero fighting back by itself).
-    await ready(2);
-    await film('taking-hits', {}, 80, wide);
-    // The whole screen at the moment the hero falls.
-    for (let i = 0; i < 400 && (await hero()).hp; i++) await frames(page, 6);
-    await frames(page, 20);
-    await page.screenshot({ path: `${dir}/fallen.png` });
-  } else console.log('  (no enemy came into reach: the fighting sequences are left out)');
-  console.log(`  (after: hero level,hp,lock = ${await data('hero')})`);
-  await page.context().close();
+/**
+ * Contact sheets of what the hero does (walking and turning, the basic attack, each ability,
+ * being hit): the picture tool's own (scripts/lane-shots.mjs --seq), which plays the lane game
+ * to where each can be filmed. --hero <id> [--melee] picks the hero.
+ */
+function sequences(dir) {
+  const extra = process.argv.slice(2).filter((a, i, all) => a !== '--seq' && all[i - 1] !== '--seq');
+  execFileSync(process.execPath, [resolve('scripts/lane-shots.mjs'), dir, '--seq', '--only', 'a,b', ...extra], { stdio: 'inherit' });
 }
 
-if (arg('seq') !== undefined) await sequences(arg('seq') || 'feel-frames');
+if (arg('seq') !== undefined) sequences(arg('seq') || 'feel-frames');
 else {
   await measure('lane game (英雄對抗)', 'mmHeroLanes');
   await measure('squad screen as it is (蟲海)', 'mmArcade');

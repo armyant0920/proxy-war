@@ -1,7 +1,7 @@
 // How a lane game (v0.63, docs/hero-lanes.md) goes with a stand-in for the person playing
-// (developer tool):  npx tsx scripts/lanes-time.ts [seeds=6] [level=twinpass] [--bots] [--idle]
+// (developer tool):  npx tsx scripts/lanes-time.ts [seeds=6] [level=twinpass] [--bots] [--idle] [--hero id]
 // Seat 0 is "the person" (src/bots/lane-pilot.ts: walks with a wave, fires by hand, locks the
-// tower its troops are under, uses its skills, rolls, goes home when hurt); every other hero is
+// tower its troops are under, uses its skills, goes home when hurt; --hero: which hero it plays); every other hero is
 // the scripted one the game gives you, each through the gateway with its own order budget.
 // --bots: six scripted heroes and nobody playing (a mirror match); --idle: the person's hero
 // stands at its start all game (what the allies and the enemy do without you).
@@ -12,7 +12,9 @@ import { LANES_CONTENT, laneLevel } from '../src/content/lanes';
 import { LocalAgents, type LocalSide } from '../src/bots/local';
 import { lanePilotCommands, type PilotMemory } from '../src/bots/lane-pilot';
 
-const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const pickAt = process.argv.indexOf('--hero');
+const pick = pickAt >= 0 ? process.argv[pickAt + 1] : undefined;
+const args = process.argv.slice(2).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--hero');
 const bots = process.argv.includes('--bots'), idle = process.argv.includes('--idle');
 const seeds = Number(args[0] ?? 6);
 const level = laneLevel(args[1] ?? 'twinpass')?.level;
@@ -23,7 +25,7 @@ const mmss = (t: number | null) => (t === null ? '—' : `${Math.floor(t / TICK_
 const rows: { won: number | null | undefined; ticks: number }[] = [];
 let worstMs = 0;
 for (let seed = 1; seed <= seeds; seed++) {
-  const s = createLanes(level, LANES_CONTENT, seed, bots ? [] : [0]);
+  const s = createLanes(level, LANES_CONTENT, seed, bots ? [] : [0], pick);
   const l = s.lanes!;
   const n = l.sides[0].heroes.length;
   const sides: LocalSide[] = [...Array.from({ length: 2 * n }, (_, i): LocalSide => (i === 0 && !bots ? 'human' : 'lane')), null, null];

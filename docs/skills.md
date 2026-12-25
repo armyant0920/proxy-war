@@ -44,7 +44,7 @@ v0.31 起，技能除了原本的 `buff`、`strike`、`dash` 三種寫死的類�
 | `heal` | 補血 | `amount` |
 | `knockback` | 把「被打到的那個」從效果中心推開 | `distance`（格）、`time`（秒，預設 0.25）；撞牆就停 |
 | `status` | 給「被打到的那個」一個狀態 | `id`（內容包 `statuses` 裡的狀態）、`duration`（秒）；同一種狀態重複給會重新計時 |
-| `dash` | 施放者自己朝瞄準方向衝 | `distance`、`speed`、`onEnd`（衝完的位置） |
+| `dash` | 施放者自己朝瞄準方向衝 | `distance`、`speed`、`onEnd`（衝完的位置）。v0.64：剛好衝 `distance` 格（`speed` 決定花幾個節拍，取整數），畫面標出來的路徑就是終點 |
 
 沒有「被打到的那個」時（例如寫在最外層的 `heal`、`status`），作用在施放者自己身上，所以「給自己加速」就是 `[{ "do": "status", "id": "adrenaline", "duration": 4 }]`。
 

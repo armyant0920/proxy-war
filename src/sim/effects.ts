@@ -348,7 +348,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         const then = e.onEnd?.length
           ? { id: 0, kind: 'then' as const, owner: ctx.owner, casterId: ctx.casterId, skill: ctx.skill, at: 0, x: 0, y: 0, dx: ctx.dx, dy: ctx.dy, px: ctx.px, py: ctx.py, range: ctx.range, born: state.tick, effects: e.onEnd }
           : null;
-        c.push = { vx: (ctx.dx * speed) / TICK_RATE, vy: (ctx.dy * speed) / TICK_RATE, left: ticks, then };
+        c.push = { vx: (ctx.dx * n(e.distance)) / ticks, vy: (ctx.dy * n(e.distance)) / ticks, left: ticks, then }; // exactly the distance, in whole ticks
         c.dash = null;
         c.path = null;
         c.pathGoal = null;

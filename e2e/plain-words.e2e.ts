@@ -91,11 +91,13 @@ describe('plain words on every ordinary screen', () => {
     await page.context().close();
   });
 
-  it('the lane game (v0.63): its card, the game itself and the order buttons', async () => {
+  it('the lane game: its card with each hero on it, the game itself and the order buttons', async () => {
     const page = await openGame();
     await page.click('[data-action=mmHeroLanes]');
     await page.waitForSelector('#hlHelp [data-hl=help]', { timeout: 20_000 });
     await noJargon(page, '英雄對抗（說明卡）');
+    // (v0.64: each hero's own words on the card.)
+    for (const id of ['bulwark', 'emberseer']) { await page.click(`#hlHelp [data-hl="hero:${id}"]`); await page.waitForTimeout(200); await noJargon(page, `英雄對抗（說明卡：${id}）`); }
     await page.click('#hlHelp [data-hl=help]');
     await page.waitForTimeout(1500);
     await noJargon(page, '英雄對抗（對局中）');

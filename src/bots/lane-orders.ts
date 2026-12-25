@@ -67,7 +67,10 @@ function ownFront(L: ObsLanes, lane: number, side: number): ObsLaneStructure | u
   return ours.filter((s) => s.lane === lane).sort((a, b) => a.tier - b.tier)[0] ?? ours.find((s) => s.role === 'base');
 }
 
-interface Plan { x: number; y: number; lock?: number; walk?: boolean }
+/** `fight`: one that fights hand to hand may go for an enemy near this spot (it is pushing or holding a lane, not walking home). */
+interface Plan { x: number; y: number; lock?: number; walk?: boolean; fight?: boolean }
+/** Tiles from its spot a hero that fights hand to hand goes after an enemy. */
+const CHASE = 6;
 
 /**
  * A spot to send a hero to, moved off the tile lines: a coordinate exactly on a line would be
@@ -85,8 +88,17 @@ function reachOf(obs: Observation, s: ObsLaneStructure): number {
   return (def?.attack?.range ?? 0) + Math.max(def?.w ?? 2, def?.h ?? 2) / 2;
 }
 
+/** How far the hero's basic attack reaches (its first weapon skill); a hero whose reach is under `MELEE` fights hand to hand. */
+export function heroReach(obs: Observation): number {
+  const w = obs.hero?.skills.find((k) => obs.content.skills[k.id]?.weapon);
+  return w?.range ?? 8;
+}
+const MELEE = 4;
+
 /** Where a hero pushing a lane should stand now, and the building to fire at when it is safe to. */
 export function pushPlan(obs: Observation, L: ObsLanes, lane: number, me: ObsUnit, k: number): Plan {
+  // One that fights hand to hand stands in its side's front row, and right at the building it brings down.
+  const melee = heroReach(obs) < MELEE;
   const side = L.side;
   const ln = laneFor(L, lane, side);
   const army = L.sides[side]!.army;
@@ -96,7 +108,7 @@ export function pushPlan(obs: Observation, L: ObsLanes, lane: number, me: ObsUni
   const homeAt = home ? ln.at(home).at : 0;
   let front = homeAt;
   for (const t of troops) if (t.a.at > front) front = t.a.at;
-  let want = Math.max(homeAt, front - BEHIND);
+  let want = Math.max(homeAt, front - (melee ? -0.5 : BEHIND));
   const next = nextTarget(L, lane, side);
   let lock: number | undefined;
   if (next) {
@@ -105,14 +117,14 @@ export function pushPlan(obs: Observation, L: ObsLanes, lane: number, me: ObsUni
     if (inside >= TANKS && !next.shielded) {
       // Troops of ours take its shots: in with them, and bring it down.
       lock = next.id;
-      want = Math.min(want, at - 4);
+      want = melee ? at - 1.2 : Math.min(want, at - 4);
     } else want = Math.min(want, at - reach - CLEAR_OF_TOWER);
   }
   const p = ln.point(Math.max(0, want));
   // A little to one side of the lane, each hero its own (the same for both sides, seen from its own end).
   const a = ln.point(Math.max(0, want) + 0.5), dx = a.x - p.x, dy = a.y - p.y, l = Math.sqrt(dx * dx + dy * dy) || 1;
   const off = (k % 3) - 1;
-  return { x: p.x - (dy / l) * off * 1.2, y: p.y + (dx / l) * off * 1.2, ...(lock !== undefined ? { lock } : {}) };
+  return { x: p.x - (dy / l) * off * 1.2, y: p.y + (dx / l) * off * 1.2, ...(lock !== undefined ? { lock } : {}), ...(melee ? { fight: true } : {}) };
 }
 
 /** Where a hero defending a lane stands: by our outermost building there, on the side the enemy comes from. */
@@ -135,6 +147,24 @@ function threatened(obs: Observation, L: ObsLanes, lane: number): boolean {
   return foes >= 3 && foes > ours + 1;
 }
 
+/** The enemy unit a hand-to-hand hero should close with from its spot, if there is one it can safely reach. */
+export function meleePrey(obs: Observation, L: ObsLanes, me: ObsUnit, plan: { x: number; y: number }): ObsUnit | undefined {
+  const army = L.sides[L.side]!.army;
+  const guns = L.structures.filter((s) => s.side !== L.side && s.standing && reachOf(obs, s) > 0);
+  // Under an enemy building's reach is safe only while troops of ours are in it too.
+  const covered = (s: ObsLaneStructure) => { const r = reachOf(obs, s); return obs.units.some((u) => u.owner === army && u.hp > 0 && d2(u, s) <= r * r); };
+  const cx = obs.map.width / 2, cy = obs.map.height / 2;
+  let best: ObsUnit | undefined, bestKey = Infinity;
+  for (const u of obs.units) {
+    if (obs.allies.includes(u.owner) || u.hp <= 0 || d2(u, plan) > CHASE * CHASE) continue;
+    if (guns.some((s) => { const r = reachOf(obs, s) + 1; return d2(u, s) <= r * r && !covered(s); })) continue;
+    // Nearest first; exactly as near: the one nearer the middle of the map (the same choice from either side).
+    const key = d2(u, me) + 1e-6 * ((u.x - cx) * (u.x - cx) + (u.y - cy) * (u.y - cy));
+    if (key < bestKey) { best = u; bestKey = key; }
+  }
+  return best;
+}
+
 /** Commands for the seat to carry out `order` now (nothing if it already is). */
 export function laneCommands(obs: Observation, order: LaneOrder, style = 0, mem: { mending?: boolean } = {}): Command[] {
   const L = obs.lanes;
@@ -146,7 +176,6 @@ export function laneCommands(obs: Observation, order: LaneOrder, style = 0, mem:
   const me = obs.units.find((u) => u.id === H.unitId);
   if (!me) return out;
   if (me.order?.type === 'dodge') return out; // stepping out of a blast: the order waits
-  if (me.stance !== 'hold') out.push({ type: 'setStance', unitIds: [me.id], stance: 'hold' });
   const k = Math.max(0, L.sides[L.side]!.heroes.indexOf(obs.playerId));
   const spawn = L.sides[L.side]!.spawn;
   // Badly hurt: home to mend, whatever it was told (except staying with the captain, who decides that).
@@ -161,6 +190,7 @@ export function laneCommands(obs: Observation, order: LaneOrder, style = 0, mem:
     const lane = ownLane(L, obs.playerId, style);
     plan = threatened(obs, L, lane) ? defendPlan(L, lane, k) : pushPlan(obs, L, lane, me, k);
   }
+  if (me.stance !== 'hold') out.push({ type: 'setStance', unitIds: [me.id], stance: 'hold' });
   if (!plan) {
     // With the captain: back to its instincts, which keep it close.
     const o = me.order;
@@ -169,6 +199,13 @@ export function laneCommands(obs: Observation, order: LaneOrder, style = 0, mem:
   }
   plan = offLines(obs, plan);
   if (plan.lock !== undefined && me.lock?.id !== plan.lock) out.push({ type: 'target', targetId: plan.lock });
+  // One that fights hand to hand walks up to an enemy near its spot (holding the spot, it would
+  // stand and watch): the nearest one that is not under an enemy building with nothing of ours in it.
+  const prey = plan.fight && plan.lock === undefined ? meleePrey(obs, L, me, plan) : undefined;
+  if (prey) {
+    if (!(me.order?.type === 'attack' && me.order.targetId === prey.id)) out.push({ type: 'attack', unitIds: [me.id], targetId: prey.id });
+    return out;
+  }
   const o = me.order;
   // Going home it only walks (no stopping to fight on the way); once there it holds the spot.
   const kind = plan.walk && d2(me, plan) >= 4 ? 'move' : 'guard';

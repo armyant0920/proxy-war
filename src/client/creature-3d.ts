@@ -26,8 +26,11 @@ export class CreatureBatch {
   private kinds = new Map<string, Kind>();
   private cap = 24;
 
-  /** `models`: by unit type (creatureModels(): the shipped ones with the editor's edits). */
-  constructor(private scene: THREE.Scene, private models: Record<string, ModelDef>) {}
+  /**
+   * `models`: by unit type (creatureModels(): the shipped ones with the editor's edits).
+   * `team`: the two colours a model's "team" and "teamDark" are drawn in (a lane game's troops, one batch a side).
+   */
+  constructor(private scene: THREE.Scene, private models: Record<string, ModelDef>, private team: [string, string] = ['#888888', '#555555']) {}
 
   has(look: string): boolean {
     return !!this.models[look];
@@ -54,7 +57,7 @@ export class CreatureBatch {
       const n = def.anims?.[clip] ? FRAMES[clip]! : 1;
       frames[clip] = [];
       for (let i = 0; i < n; i++) {
-        const model = build(def, ['#888888', '#555555'], this.coarse ? 'lowpoly' : 'toon', this.coarse);
+        const model = build(def, this.team, this.coarse ? 'lowpoly' : 'toon', this.coarse);
         const len = def.anims?.[clip]?.length ?? 1;
         pose(model, def, def.anims?.[clip] ? clip : 'idle', (i / n) * len);
         const merged = mergeStatic(model);

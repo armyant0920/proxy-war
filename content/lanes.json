@@ -1,5 +1,5 @@
 {
-  "notes": "英雄對抗（推線）的內容，疊在小隊闖關的內容（content/squad.json）上（docs/hero-lanes.md）。英雄的武器與技能沿用小隊的技能 id（聲音、特效照用），數字在這裡重訂；小兵、防禦塔、堡壘、主堡和天賦是這個模式自己的。數字是第一版，等真人試玩再調。",
+  "notes": "英雄對抗（推線）的內容，疊在小隊闖關的內容（content/squad.json）上（docs/hero-lanes.md）。v0.64：三位英雄各有自己的普通攻擊、三個技能和一個大招（技能欄位順序：普攻、Q、E、Shift、R），各有十五個天賦；小兵是近戰兵、遠程兵、攻城車。技能的 color 只影響畫面。數字等真人試玩再調。",
   "heroRules": {
     "levels": [
       0,
@@ -21,69 +21,100 @@
     "respawnBase": 6,
     "respawnPerLevel": 2.5,
     "autoPickAt": 30,
-    "dashMax": 2
+    "dashMax": 2,
+    "noRoll": true
   },
   "units": {
-    "striker": {
-      "name": "突擊隊長",
-      "hp": 720,
+    "bulwark": {
+      "name": "鋼脊",
+      "hp": 1150,
       "damage": 0,
-      "range": 6.5,
+      "range": 1.1,
       "cooldown": 0.5,
-      "speed": 4.6,
+      "speed": 4.4,
       "sight": 11,
-      "radius": 0.45,
+      "radius": 0.48,
       "cost": 0,
       "buildTime": 0,
       "pop": 0,
       "hero": true,
-      "text": "the lane game's hero: a rifle it fires by hand or at a locked target, a grenade, a concussion blast and a railgun shot; its unit attack does nothing (its weapons are skills)"
+      "text": "lane hero, the bulky one that fights hand to hand: a great hammer swung in an arc, a shockwave along the ground, a stun around itself, a charge, and a huge slam; its unit attack does nothing (its basic attack and abilities are skills)"
+    },
+    "longshot": {
+      "name": "遠望",
+      "hp": 660,
+      "damage": 0,
+      "range": 7,
+      "cooldown": 0.5,
+      "speed": 4.6,
+      "sight": 11.5,
+      "radius": 0.42,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true,
+      "text": "lane hero, the slim one that shoots from far: a long rifle (one aimed shot a second), a piercing shot, a snare thrown to hold enemies in place, a slide, and a sniper shot across the lane; its unit attack does nothing (its basic attack and abilities are skills)"
+    },
+    "emberseer": {
+      "name": "燼語者",
+      "hp": 620,
+      "damage": 0,
+      "range": 7,
+      "cooldown": 0.5,
+      "speed": 4.5,
+      "sight": 11,
+      "radius": 0.42,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "hero": true,
+      "text": "lane hero, the caster: bolts from a floating orb that burst a little, a fireball thrown to a point, a cone of frost that slows, a blink, and a rain of stars on an area; its unit attack does nothing (its basic attack and abilities are skills)"
     },
     "lane_blade": {
-      "name": "突擊兵",
-      "hp": 300,
+      "name": "近戰兵",
+      "hp": 310,
       "damage": 12,
       "range": 0.6,
-      "cooldown": 0.8,
+      "cooldown": 1.0,
       "speed": 2.8,
       "sight": 7,
-      "radius": 0.42,
+      "radius": 0.36,
       "cost": 36,
       "buildTime": 0,
       "pop": 0,
-      "text": "lane troop: walks its lane and fights hand to hand",
-      "vsBuildings": 1.5
+      "vsBuildings": 1.5,
+      "text": "lane troop, front row: walks its lane and fights hand to hand; the most health, the least damage"
     },
     "lane_gunner": {
-      "name": "步槍兵",
-      "hp": 170,
-      "damage": 13,
+      "name": "遠程兵",
+      "hp": 180,
+      "damage": 16,
       "range": 5,
-      "cooldown": 1.0,
+      "cooldown": 1.2,
       "speed": 2.8,
       "sight": 7.5,
-      "radius": 0.38,
-      "cost": 44,
+      "radius": 0.34,
+      "cost": 40,
       "buildTime": 0,
       "pop": 0,
-      "text": "lane troop: walks its lane and shoots from behind the blades",
-      "vsBuildings": 1.5
+      "vsBuildings": 1.5,
+      "text": "lane troop, back row: walks behind the front row and throws bolts over it; less health, more damage"
     },
     "lane_siege": {
-      "name": "攻城兵",
-      "hp": 520,
-      "damage": 26,
-      "range": 6.5,
-      "cooldown": 2.0,
-      "speed": 2.3,
+      "name": "攻城車",
+      "hp": 560,
+      "damage": 28,
+      "range": 7,
+      "cooldown": 2.2,
+      "speed": 2.6,
       "sight": 8,
-      "radius": 0.47,
+      "radius": 0.48,
       "cost": 90,
       "buildTime": 0,
       "pop": 0,
       "vsBuildings": 3.5,
       "fromTowers": 0.5,
-      "text": "lane troop that comes with every third wave: slow, shrugs off towers, hits buildings hard"
+      "text": "lane troop, a machine that comes with every third wave between the rows: long reach, hits buildings hard, towers hurt it half as much"
     }
   },
   "buildings": {
@@ -144,59 +175,516 @@
       "text": "lose it and the game is lost; cannot be hurt while every fort of its side stands; mends its own heroes standing by it"
     }
   },
+  "grounds": {
+    "lane_road": {
+      "name": "兵線的路",
+      "base": "#a69d8a",
+      "patches": [
+        "#a09784",
+        "#aca390"
+      ],
+      "marks": [
+        {
+          "kind": "speck",
+          "color": "#978e7c",
+          "density": 0.3,
+          "size": 0.07
+        }
+      ]
+    },
+    "lane_wild": {
+      "name": "路邊的荒地",
+      "base": "#7f8672",
+      "patches": [
+        "#79806d",
+        "#858c78"
+      ],
+      "marks": [
+        {
+          "kind": "tuft",
+          "color": "#727a62",
+          "density": 0.14,
+          "size": 0.12
+        }
+      ]
+    },
+    "lane_plaza": {
+      "name": "主堡的石板地",
+      "base": "#8f9297",
+      "patches": [
+        "#8a8d92",
+        "#95989d"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 3,
+        "color": "#82858a",
+        "light": "#9a9da2"
+      }
+    }
+  },
+  "statuses": {
+    "ward": {
+      "name": "鐵壁",
+      "text": "takes much less damage",
+      "damageTakenMult": 0.5
+    },
+    "chill": {
+      "name": "冰凍",
+      "text": "moves much slower",
+      "speedMult": 0.5
+    }
+  },
   "skills": {
-    "assault_rifle": {
-      "name": "突擊步槍",
-      "text": "rapid fire: each shot stops at the first enemy, building or rock in its way; no magazine",
+    "bw_hammer": {
+      "name": "重鎚",
+      "text": "basic attack: swings the hammer in an arc in front, hurting every enemy in it and shoving them a little",
+      "kind": "effects",
+      "target": "direction",
+      "range": 2.3,
+      "cooldown": 1.0,
+      "unlock": 1,
+      "color": "#ffd27a",
+      "p": {
+        "damage": 66,
+        "reach": 2.6,
+        "angle": 120,
+        "push": 0.3
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$reach",
+          "angle": "$angle",
+          "delay": 0.15,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$push",
+              "time": 0.12
+            }
+          ]
+        }
+      ],
+      "weapon": true,
+      "anim": "swing"
+    },
+    "bw_rend": {
+      "name": "裂地波",
+      "text": "a shockwave along the ground in a straight line: hurts and slows everything on it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 6.5,
+      "cooldown": 7,
+      "unlock": 1,
+      "color": "#ff9d3c",
+      "p": {
+        "damage": 120,
+        "length": 6.5,
+        "width": 1.7,
+        "slow": 1.5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "line",
+          "at": "caster",
+          "radius": "$length",
+          "width": "$width",
+          "delay": 0.35,
+          "structures": 0.4,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "status",
+              "id": "slow",
+              "duration": "$slow"
+            }
+          ]
+        }
+      ],
+      "windup": 0.2,
+      "anim": "slam"
+    },
+    "bw_quake": {
+      "name": "震懾",
+      "text": "stamps the ground: every enemy around it is stunned for a moment",
+      "kind": "effects",
+      "target": "self",
+      "range": 3.2,
+      "cooldown": 12,
+      "unlock": 1,
+      "color": "#ffe066",
+      "p": {
+        "damage": 50,
+        "radius": 3.2,
+        "stun": 1.1
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": 0.3,
+          "structures": 0,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            }
+          ]
+        }
+      ],
+      "anim": "stomp"
+    },
+    "bw_charge": {
+      "name": "衝鋒",
+      "text": "charges a short way; where it stops, enemies are hurt and thrown back; takes half damage for a few seconds after",
+      "kind": "effects",
+      "target": "direction",
+      "range": 5,
+      "cooldown": 9,
+      "unlock": 1,
+      "color": "#9fd8ff",
+      "p": {
+        "distance": 5,
+        "damage": 60,
+        "push": 1.6,
+        "ward": 2.5
+      },
+      "effects": [
+        {
+          "do": "status",
+          "id": "ward",
+          "duration": "$ward"
+        },
+        {
+          "do": "dash",
+          "distance": "$distance",
+          "speed": 22,
+          "onEnd": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "at": "here",
+              "radius": 1.9,
+              "structures": 0,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                },
+                {
+                  "do": "knockback",
+                  "distance": "$push",
+                  "time": 0.2
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "anim": "charge"
+    },
+    "bw_meteor": {
+      "name": "隕鎚",
+      "text": "from level 4: after a moment, a huge blow on an area: heavy damage and a long stun",
+      "kind": "effects",
+      "target": "point",
+      "range": 6,
+      "cooldown": 55,
+      "unlock": 4,
+      "color": "#ffb020",
+      "p": {
+        "damage": 300,
+        "radius": 3.6,
+        "stun": 1.5,
+        "fuse": 0.8
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "here",
+          "radius": "$radius",
+          "delay": "$fuse",
+          "structures": 0.5,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            },
+            {
+              "do": "knockback",
+              "distance": 1.0,
+              "time": 0.2
+            }
+          ]
+        }
+      ],
+      "windup": 0.25,
+      "anim": "slam"
+    },
+    "ls_rifle": {
+      "name": "長槍",
+      "text": "basic attack: one aimed shot about once a second; stops at the first enemy or building in its way",
       "kind": "effects",
       "target": "direction",
       "range": 8,
-      "cooldown": 0.25,
+      "cooldown": 0.95,
       "unlock": 1,
-      "weapon": true,
-      "anim": "rifle",
+      "color": "#fff2b0",
       "p": {
-        "damage": 22,
-        "speed": 36,
+        "damage": 78,
+        "speed": 44,
         "pierce": 0
       },
       "effects": [
         {
           "do": "projectile",
           "speed": "$speed",
-          "width": 0.14,
+          "width": 0.16,
           "pierce": "$pierce",
           "onHit": [
             {
               "do": "damage",
               "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.15,
+              "time": 0.1
             }
           ]
         }
-      ]
+      ],
+      "weapon": true,
+      "anim": "shoot"
     },
-    "frag": {
-      "name": "手榴彈",
-      "text": "thrown over everything to a point; goes off after a short fuse, hurting enemies around it (buildings take much less)",
+    "ls_pierce": {
+      "name": "貫穿彈",
+      "text": "a heavy round that goes through every unit in a line",
+      "kind": "effects",
+      "target": "direction",
+      "range": 11,
+      "cooldown": 7,
+      "unlock": 1,
+      "color": "#7ff0ff",
+      "p": {
+        "damage": 150,
+        "speed": 70
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.32,
+          "pierce": true,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.5,
+              "time": 0.12
+            }
+          ]
+        }
+      ],
+      "windup": 0.25,
+      "anim": "aim"
+    },
+    "ls_snare": {
+      "name": "絆索雷",
+      "text": "thrown to a point: after a moment enemies there are held in place",
+      "kind": "effects",
+      "target": "point",
+      "range": 8.5,
+      "cooldown": 12,
+      "unlock": 1,
+      "color": "#8be36a",
+      "p": {
+        "damage": 40,
+        "radius": 2.2,
+        "root": 1.4,
+        "fuse": 0.4
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 14,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "at": "here",
+              "radius": "$radius",
+              "delay": "$fuse",
+              "structures": 0,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                },
+                {
+                  "do": "status",
+                  "id": "root",
+                  "duration": "$root"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "anim": "toss"
+    },
+    "ls_slide": {
+      "name": "滑步",
+      "text": "slides a few steps the way it is walking (or aiming)",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4.2,
+      "cooldown": 6,
+      "unlock": 1,
+      "color": "#d8e6ff",
+      "p": {
+        "distance": 4.2
+      },
+      "effects": [
+        {
+          "do": "dash",
+          "distance": "$distance",
+          "speed": 24
+        }
+      ],
+      "anim": "slide"
+    },
+    "ls_snipe": {
+      "name": "狙殺",
+      "text": "from level 4: after charging, one shot across the whole lane that goes through units and hits very hard",
+      "kind": "effects",
+      "target": "direction",
+      "range": 18,
+      "cooldown": 45,
+      "unlock": 4,
+      "color": "#8fe8ff",
+      "p": {
+        "damage": 400,
+        "speed": 160
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.34,
+          "pierce": true,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 1.2,
+              "time": 0.15
+            }
+          ]
+        }
+      ],
+      "windup": 0.7,
+      "anim": "snipe"
+    },
+    "es_bolt": {
+      "name": "燼火",
+      "text": "basic attack: a bolt from the orb that bursts a little where it hits",
+      "kind": "effects",
+      "target": "direction",
+      "range": 7.5,
+      "cooldown": 1.05,
+      "unlock": 1,
+      "color": "#ff8a3c",
+      "p": {
+        "damage": 56,
+        "splash": 16,
+        "radius": 1.0,
+        "speed": 22
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.24,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ],
+          "onEnd": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "at": "here",
+              "radius": "$radius",
+              "structures": 0,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$splash"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "weapon": true,
+      "anim": "bolt"
+    },
+    "es_fireball": {
+      "name": "燼火彈",
+      "text": "a ball of fire thrown to a point: bursts after a moment, hurting everything around",
       "kind": "effects",
       "target": "point",
       "range": 9,
       "cooldown": 8,
       "unlock": 1,
-      "anim": "grenade",
+      "color": "#ff9a2a",
       "p": {
-        "damage": 150,
-        "radius": 2.4,
-        "fuse": 0.45
+        "damage": 140,
+        "radius": 2.3,
+        "fuse": 0.4
       },
       "effects": [
         {
           "do": "lob",
-          "speed": 11,
+          "speed": 13,
           "onLand": [
             {
               "do": "area",
               "shape": "circle",
+              "at": "here",
               "radius": "$radius",
               "delay": "$fuse",
               "structures": 0.4,
@@ -209,31 +697,32 @@
             }
           ]
         }
-      ]
+      ],
+      "anim": "hurl"
     },
-    "concussion": {
-      "name": "震盪衝擊",
-      "text": "after a short wind-up, a blast in front pushes enemies far back and stuns them",
+    "es_frost": {
+      "name": "霜環",
+      "text": "a cone of frost in front: hurts and slows enemies in it",
       "kind": "effects",
       "target": "direction",
-      "range": 3.8,
+      "range": 5.2,
       "cooldown": 11,
       "unlock": 1,
-      "windup": 0.2,
+      "color": "#8fd8ff",
       "p": {
-        "damage": 60,
-        "distance": 3.5,
-        "stun": 1.0,
-        "length": 3.8,
-        "width": 2.8
+        "damage": 55,
+        "length": 5.2,
+        "angle": 80,
+        "chill": 2.2
       },
       "effects": [
         {
           "do": "area",
-          "shape": "line",
+          "shape": "cone",
           "at": "caster",
           "radius": "$length",
-          "width": "$width",
+          "angle": "$angle",
+          "delay": 0.25,
           "structures": 0,
           "onHit": [
             {
@@ -241,78 +730,287 @@
               "amount": "$damage"
             },
             {
-              "do": "knockback",
-              "distance": "$distance",
-              "time": 0.3
-            },
-            {
               "do": "status",
-              "id": "stun",
-              "duration": "$stun"
+              "id": "chill",
+              "duration": "$chill"
             }
           ]
         }
-      ]
+      ],
+      "anim": "sweep"
     },
-    "railgun": {
-      "name": "磁軌砲",
-      "text": "from level 4: after half a second of charging, a slug that goes straight through every unit in a long line and hits very hard; it stops at a building",
+    "es_blink": {
+      "name": "閃現",
+      "text": "moves a few steps at once the way it is walking (or aiming)",
       "kind": "effects",
       "target": "direction",
-      "range": 16,
-      "cooldown": 32,
-      "unlock": 4,
-      "windup": 0.55,
-      "anim": "shotgun",
+      "range": 4.6,
+      "cooldown": 10,
+      "unlock": 1,
+      "color": "#c9a6ff",
       "p": {
-        "damage": 380,
-        "speed": 160
+        "distance": 4.6
       },
       "effects": [
         {
-          "do": "projectile",
-          "speed": "$speed",
-          "width": 0.3,
-          "pierce": true,
+          "do": "dash",
+          "distance": "$distance",
+          "speed": 46
+        }
+      ],
+      "anim": "blink"
+    },
+    "es_starfall": {
+      "name": "星墜",
+      "text": "from level 4: stars rain on an area for a few seconds, hurting everything in it again and again",
+      "kind": "effects",
+      "target": "point",
+      "range": 10,
+      "cooldown": 55,
+      "unlock": 4,
+      "color": "#b48cff",
+      "p": {
+        "damage": 95,
+        "radius": 3.3,
+        "fuse": 0.7,
+        "waves": 5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "here",
+          "radius": "$radius",
+          "delay": "$fuse",
+          "repeat": "$waves",
+          "every": 0.5,
+          "structures": 0.4,
           "onHit": [
             {
               "do": "damage",
               "amount": "$damage"
-            },
-            {
-              "do": "knockback",
-              "distance": 1.4,
-              "time": 0.15
             }
           ]
         }
-      ]
+      ],
+      "windup": 0.3,
+      "anim": "hurl"
     }
   },
   "talents": {
-    "ln_rifle_dmg": {
-      "name": "穿甲彈",
-      "text": "rifle hits harder",
+    "bw_t_heavy": {
+      "name": "加重鎚頭",
+      "text": "hammer hits harder",
       "mods": [
         {
-          "on": "assault_rifle",
+          "on": "bw_hammer",
           "key": "damage",
-          "add": 5
+          "add": 14
         }
       ]
     },
-    "ln_rifle_range": {
-      "name": "長槍管",
-      "text": "rifle reaches further",
+    "bw_t_wide": {
+      "name": "長柄",
+      "text": "hammer reaches further and wider",
       "mods": [
         {
-          "on": "assault_rifle",
+          "on": "bw_hammer",
+          "key": "reach",
+          "add": 0.5
+        },
+        {
+          "on": "bw_hammer",
           "key": "range",
+          "add": 0.4
+        },
+        {
+          "on": "bw_hammer",
+          "key": "angle",
+          "add": 25
+        }
+      ]
+    },
+    "bw_t_stride": {
+      "name": "大步",
+      "text": "moves faster",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.1
+        }
+      ]
+    },
+    "bw_t_rend_long": {
+      "name": "長裂痕",
+      "text": "shockwave is longer and hits harder",
+      "mods": [
+        {
+          "on": "bw_rend",
+          "key": "length",
+          "add": 2
+        },
+        {
+          "on": "bw_rend",
+          "key": "range",
+          "add": 2
+        },
+        {
+          "on": "bw_rend",
+          "key": "damage",
+          "add": 30
+        }
+      ]
+    },
+    "bw_t_rend_fast": {
+      "name": "餘震",
+      "text": "shockwave comes back sooner",
+      "mods": [
+        {
+          "on": "bw_rend",
+          "key": "cooldown",
+          "mul": 0.65
+        }
+      ]
+    },
+    "bw_t_rend_slow": {
+      "name": "泥濘",
+      "text": "shockwave slows for longer",
+      "mods": [
+        {
+          "on": "bw_rend",
+          "key": "slow",
+          "add": 1.2
+        }
+      ]
+    },
+    "bw_t_plate": {
+      "name": "厚甲",
+      "text": "more health",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "hp",
+          "add": 280
+        }
+      ]
+    },
+    "bw_t_guard": {
+      "name": "格擋",
+      "text": "takes less damage",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "taken",
+          "mul": 0.85
+        }
+      ]
+    },
+    "bw_t_leech": {
+      "name": "越戰越勇",
+      "text": "hits give back a little health",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "lifesteal",
+          "add": 0.1
+        }
+      ]
+    },
+    "bw_t_quake_long": {
+      "name": "餘威",
+      "text": "stun lasts longer",
+      "mods": [
+        {
+          "on": "bw_quake",
+          "key": "stun",
+          "add": 0.6
+        }
+      ]
+    },
+    "bw_t_quake_wide": {
+      "name": "震波擴散",
+      "text": "stun reaches further",
+      "mods": [
+        {
+          "on": "bw_quake",
+          "key": "radius",
           "add": 1
         }
       ]
     },
-    "ln_light": {
+    "bw_t_charge_fast": {
+      "name": "連續衝鋒",
+      "text": "charge comes back much sooner",
+      "mods": [
+        {
+          "on": "bw_charge",
+          "key": "cooldown",
+          "mul": 0.6
+        }
+      ]
+    },
+    "bw_t_meteor_fast": {
+      "name": "蓄勢",
+      "text": "the great blow comes back sooner",
+      "mods": [
+        {
+          "on": "bw_meteor",
+          "key": "cooldown",
+          "mul": 0.6
+        }
+      ]
+    },
+    "bw_t_meteor_big": {
+      "name": "天崩",
+      "text": "the great blow is wider and hits harder",
+      "mods": [
+        {
+          "on": "bw_meteor",
+          "key": "radius",
+          "add": 0.8
+        },
+        {
+          "on": "bw_meteor",
+          "key": "damage",
+          "add": 140
+        }
+      ]
+    },
+    "bw_t_swing_fast": {
+      "name": "連擊",
+      "text": "hammer swings faster",
+      "mods": [
+        {
+          "on": "bw_hammer",
+          "key": "cooldown",
+          "mul": 0.78
+        }
+      ]
+    },
+    "ls_t_dmg": {
+      "name": "穿甲彈",
+      "text": "rifle hits harder",
+      "mods": [
+        {
+          "on": "ls_rifle",
+          "key": "damage",
+          "add": 16
+        }
+      ]
+    },
+    "ls_t_range": {
+      "name": "長槍管",
+      "text": "rifle reaches further",
+      "mods": [
+        {
+          "on": "ls_rifle",
+          "key": "range",
+          "add": 1.2
+        }
+      ]
+    },
+    "ls_t_light": {
       "name": "輕裝",
       "text": "moves faster",
       "mods": [
@@ -323,64 +1021,52 @@
         }
       ]
     },
-    "ln_nade_big": {
-      "name": "加大藥量",
-      "text": "grenade blast is wider and hits harder",
+    "ls_t_pierce_dmg": {
+      "name": "重彈頭",
+      "text": "piercing shot hits harder",
       "mods": [
         {
-          "on": "frag",
-          "key": "radius",
-          "add": 0.7
-        },
-        {
-          "on": "frag",
+          "on": "ls_pierce",
           "key": "damage",
-          "add": 40
+          "add": 60
         }
       ]
     },
-    "ln_nade_fast": {
-      "name": "手榴彈補給",
-      "text": "grenades are ready again much sooner",
+    "ls_t_pierce_fast": {
+      "name": "快速裝填",
+      "text": "piercing shot comes back sooner",
       "mods": [
         {
-          "on": "frag",
+          "on": "ls_pierce",
           "key": "cooldown",
           "mul": 0.65
         }
       ]
     },
-    "ln_nade_stun": {
-      "once": true,
-      "name": "震撼手榴彈",
-      "text": "grenades stun what they hit for a moment",
-      "mods": [],
-      "hits": [
+    "ls_t_rifle_pierce": {
+      "name": "貫穿",
+      "text": "rifle shots go through one more enemy",
+      "mods": [
         {
-          "on": "frag",
-          "effects": [
-            {
-              "do": "status",
-              "id": "stun",
-              "duration": 0.8
-            }
-          ]
+          "on": "ls_rifle",
+          "key": "pierce",
+          "add": 1
         }
       ]
     },
-    "ln_armor": {
-      "name": "強化護甲",
-      "text": "more hp",
+    "ls_t_vest": {
+      "name": "防彈背心",
+      "text": "more health",
       "mods": [
         {
           "on": "hero",
           "key": "hp",
-          "add": 180
+          "add": 170
         }
       ]
     },
-    "ln_suit": {
-      "name": "防護服",
+    "ls_t_suit": {
+      "name": "迷彩披風",
       "text": "takes less damage",
       "mods": [
         {
@@ -390,9 +1076,9 @@
         }
       ]
     },
-    "ln_leech": {
+    "ls_t_leech": {
       "name": "戰地急救",
-      "text": "gets back a little of the damage it deals as hp",
+      "text": "hits give back a little health",
       "mods": [
         {
           "on": "hero",
@@ -401,118 +1087,381 @@
         }
       ]
     },
-    "ln_conc_long": {
-      "name": "重擊",
-      "text": "concussion stuns longer and is ready sooner",
+    "ls_t_snare_long": {
+      "name": "強韌絆索",
+      "text": "snare holds longer",
       "mods": [
         {
-          "on": "concussion",
-          "key": "stun",
+          "on": "ls_snare",
+          "key": "root",
           "add": 0.7
+        }
+      ]
+    },
+    "ls_t_snare_wide": {
+      "name": "大範圍",
+      "text": "snare is wider",
+      "mods": [
+        {
+          "on": "ls_snare",
+          "key": "radius",
+          "add": 0.9
+        }
+      ]
+    },
+    "ls_t_slide_fast": {
+      "name": "身手矯健",
+      "text": "slide comes back sooner and goes further",
+      "mods": [
+        {
+          "on": "ls_slide",
+          "key": "cooldown",
+          "mul": 0.6
         },
         {
-          "on": "concussion",
-          "key": "cooldown",
-          "mul": 0.75
-        }
-      ]
-    },
-    "ln_rifle_burn": {
-      "once": true,
-      "name": "燃燒彈頭",
-      "text": "rifle hits set the target alight: it burns for 2 seconds, kept going while you keep hitting it",
-      "mods": [],
-      "hits": [
-        {
-          "on": "assault_rifle",
-          "effects": [
-            {
-              "do": "status",
-              "id": "burning",
-              "duration": 2
-            }
-          ]
-        }
-      ]
-    },
-    "ln_rifle_pierce": {
-      "name": "貫穿彈",
-      "text": "rifle rounds go through units and hit the ones behind",
-      "mods": [
-        {
-          "on": "assault_rifle",
-          "key": "pierce",
+          "on": "ls_slide",
+          "key": "distance",
           "add": 1
         }
       ]
     },
-    "ln_rail_fast": {
+    "ls_t_snipe_fast": {
       "name": "快速充能",
-      "text": "the railgun is ready again much sooner",
+      "text": "sniper shot comes back sooner",
       "mods": [
         {
-          "on": "railgun",
+          "on": "ls_snipe",
           "key": "cooldown",
           "mul": 0.55
         }
       ]
     },
-    "ln_rail_big": {
-      "name": "超載磁軌",
-      "text": "the railgun hits much harder",
+    "ls_t_snipe_big": {
+      "name": "超載",
+      "text": "sniper shot hits much harder",
       "mods": [
         {
-          "on": "railgun",
+          "on": "ls_snipe",
           "key": "damage",
           "add": 220
         }
       ]
     },
-    "ln_rifle_fast": {
+    "ls_t_rifle_fast": {
       "name": "加速槍機",
       "text": "rifle fires faster",
       "mods": [
         {
-          "on": "assault_rifle",
+          "on": "ls_rifle",
           "key": "cooldown",
-          "mul": 0.75
+          "mul": 0.78
+        }
+      ]
+    },
+    "es_t_dmg": {
+      "name": "熾焰",
+      "text": "bolts hit harder",
+      "mods": [
+        {
+          "on": "es_bolt",
+          "key": "damage",
+          "add": 12
+        }
+      ]
+    },
+    "es_t_splash": {
+      "name": "濺射",
+      "text": "bolts burst wider and harder",
+      "mods": [
+        {
+          "on": "es_bolt",
+          "key": "radius",
+          "add": 0.5
+        },
+        {
+          "on": "es_bolt",
+          "key": "splash",
+          "add": 12
+        }
+      ]
+    },
+    "es_t_light": {
+      "name": "輕盈",
+      "text": "moves faster",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.1
+        }
+      ]
+    },
+    "es_t_ball_big": {
+      "name": "大火球",
+      "text": "fireball is wider and hits harder",
+      "mods": [
+        {
+          "on": "es_fireball",
+          "key": "radius",
+          "add": 0.7
+        },
+        {
+          "on": "es_fireball",
+          "key": "damage",
+          "add": 45
+        }
+      ]
+    },
+    "es_t_ball_fast": {
+      "name": "連發",
+      "text": "fireball comes back sooner",
+      "mods": [
+        {
+          "on": "es_fireball",
+          "key": "cooldown",
+          "mul": 0.65
+        }
+      ]
+    },
+    "es_t_ball_burn": {
+      "name": "餘燼",
+      "text": "fireball sets what it hits alight",
+      "mods": [],
+      "hits": [
+        {
+          "on": "es_fireball",
+          "effects": [
+            {
+              "do": "status",
+              "id": "burning",
+              "duration": 3
+            }
+          ]
+        }
+      ],
+      "once": true
+    },
+    "es_t_robe": {
+      "name": "護身符",
+      "text": "more health",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "hp",
+          "add": 170
+        }
+      ]
+    },
+    "es_t_veil": {
+      "name": "光幕",
+      "text": "takes less damage",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "taken",
+          "mul": 0.85
+        }
+      ]
+    },
+    "es_t_leech": {
+      "name": "汲取",
+      "text": "hits give back a little health",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "lifesteal",
+          "add": 0.08
+        }
+      ]
+    },
+    "es_t_frost_long": {
+      "name": "深寒",
+      "text": "frost slows for longer",
+      "mods": [
+        {
+          "on": "es_frost",
+          "key": "chill",
+          "add": 1.2
+        }
+      ]
+    },
+    "es_t_frost_wide": {
+      "name": "寒潮",
+      "text": "frost reaches further and wider",
+      "mods": [
+        {
+          "on": "es_frost",
+          "key": "length",
+          "add": 1.5
+        },
+        {
+          "on": "es_frost",
+          "key": "range",
+          "add": 1.5
+        },
+        {
+          "on": "es_frost",
+          "key": "angle",
+          "add": 20
+        }
+      ]
+    },
+    "es_t_blink_fast": {
+      "name": "相位",
+      "text": "blink comes back sooner",
+      "mods": [
+        {
+          "on": "es_blink",
+          "key": "cooldown",
+          "mul": 0.6
+        }
+      ]
+    },
+    "es_t_star_fast": {
+      "name": "星象",
+      "text": "the rain of stars comes back sooner",
+      "mods": [
+        {
+          "on": "es_starfall",
+          "key": "cooldown",
+          "mul": 0.6
+        }
+      ]
+    },
+    "es_t_star_big": {
+      "name": "流星雨",
+      "text": "the rain of stars lasts longer and is wider",
+      "mods": [
+        {
+          "on": "es_starfall",
+          "key": "waves",
+          "add": 3
+        },
+        {
+          "on": "es_starfall",
+          "key": "radius",
+          "add": 0.6
+        }
+      ]
+    },
+    "es_t_bolt_fast": {
+      "name": "急速詠唱",
+      "text": "bolts come faster",
+      "mods": [
+        {
+          "on": "es_bolt",
+          "key": "cooldown",
+          "mul": 0.78
         }
       ]
     }
   },
   "heroes": {
-    "striker": {
+    "bulwark": {
       "skills": [
-        "assault_rifle",
-        "frag",
-        "concussion",
-        "railgun"
+        "bw_hammer",
+        "bw_rend",
+        "bw_quake",
+        "bw_charge",
+        "bw_meteor"
       ],
       "talents": {
         "2": [
-          "ln_rifle_dmg",
-          "ln_rifle_range",
-          "ln_light"
+          "bw_t_heavy",
+          "bw_t_wide",
+          "bw_t_stride"
         ],
         "4": [
-          "ln_nade_big",
-          "ln_nade_fast",
-          "ln_nade_stun"
+          "bw_t_rend_long",
+          "bw_t_rend_fast",
+          "bw_t_rend_slow"
         ],
         "6": [
-          "ln_armor",
-          "ln_suit",
-          "ln_leech"
+          "bw_t_plate",
+          "bw_t_guard",
+          "bw_t_leech"
         ],
         "8": [
-          "ln_conc_long",
-          "ln_rifle_burn",
-          "ln_rifle_pierce"
+          "bw_t_quake_long",
+          "bw_t_quake_wide",
+          "bw_t_charge_fast"
         ],
         "10": [
-          "ln_rail_fast",
-          "ln_rail_big",
-          "ln_rifle_fast"
+          "bw_t_meteor_fast",
+          "bw_t_meteor_big",
+          "bw_t_swing_fast"
+        ]
+      }
+    },
+    "longshot": {
+      "skills": [
+        "ls_rifle",
+        "ls_pierce",
+        "ls_snare",
+        "ls_slide",
+        "ls_snipe"
+      ],
+      "talents": {
+        "2": [
+          "ls_t_dmg",
+          "ls_t_range",
+          "ls_t_light"
+        ],
+        "4": [
+          "ls_t_pierce_dmg",
+          "ls_t_pierce_fast",
+          "ls_t_rifle_pierce"
+        ],
+        "6": [
+          "ls_t_vest",
+          "ls_t_suit",
+          "ls_t_leech"
+        ],
+        "8": [
+          "ls_t_snare_long",
+          "ls_t_snare_wide",
+          "ls_t_slide_fast"
+        ],
+        "10": [
+          "ls_t_snipe_fast",
+          "ls_t_snipe_big",
+          "ls_t_rifle_fast"
+        ]
+      }
+    },
+    "emberseer": {
+      "skills": [
+        "es_bolt",
+        "es_fireball",
+        "es_frost",
+        "es_blink",
+        "es_starfall"
+      ],
+      "talents": {
+        "2": [
+          "es_t_dmg",
+          "es_t_splash",
+          "es_t_light"
+        ],
+        "4": [
+          "es_t_ball_big",
+          "es_t_ball_fast",
+          "es_t_ball_burn"
+        ],
+        "6": [
+          "es_t_robe",
+          "es_t_veil",
+          "es_t_leech"
+        ],
+        "8": [
+          "es_t_frost_long",
+          "es_t_frost_wide",
+          "es_t_blink_fast"
+        ],
+        "10": [
+          "es_t_star_fast",
+          "es_t_star_big",
+          "es_t_bolt_fast"
         ]
       }
     }

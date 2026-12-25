@@ -435,6 +435,8 @@ export class Renderer {
   }
 
   // ---------- terrain ----------
+  /** Rock in other colours than the usual (a lane game's: darker than its road, so the road reads); null: the usual. */
+  rockLook: RockColours | null = null;
   /** The rocks (walls) and their shadows, on their own see-through layer: built once per map. */
   private rockLayer: HTMLCanvasElement | null = null;
   private rockRef: Uint8Array | null = null;
@@ -487,10 +489,11 @@ export class Renderer {
       const look = (id: string) => obs.content.grounds?.[id] ?? GROUND_LOOKS[id] ?? SAND;
       paintBattlefield(g, look(d.theme.base), d.layers, look, width, height, S, seed);
     } else paintFloor(g, floor.defs, floor.tiles, width, height, S, seed);
-    if (!this.rockLayer || this.rockRef !== obs.map.terrain || this.rockTheme !== (d?.theme.id ?? '') || isLost(this.rockLayer)) {
+    const rockKey = `${d?.theme.id ?? ''}|${this.rockLook?.rock ?? ''}`;
+    if (!this.rockLayer || this.rockRef !== obs.map.terrain || this.rockTheme !== rockKey || isLost(this.rockLayer)) {
       this.rockLayer = this.buildRocks(obs, S, seed, d);
       this.rockRef = obs.map.terrain;
-      this.rockTheme = d?.theme.id ?? '';
+      this.rockTheme = rockKey;
     }
     g.drawImage(this.rockLayer, 0, 0);
     if (d && scene) paintScenery(g, d.items, scene.sprite, S);
@@ -544,7 +547,8 @@ export class Renderer {
     const d = img.data;
     const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
     const shades = (c: RockColours) => ({ body: hex(c.rock), top: hex(c.rockLight), dark: hex(c.rockDark) });
-    const high = shades(dressing?.theme.rock ?? { rock: C.rock, rockLight: C.rockTop, rockDark: C.rockDark }), low = dressing ? shades(dressing.theme.scrap) : high;
+    const plain = this.rockLook ?? { rock: C.rock, rockLight: C.rockTop, rockDark: C.rockDark };
+    const high = shades(dressing?.theme.rock ?? plain), low = dressing ? shades(dressing.theme.scrap) : high;
     // A dressed battlefield's small clusters are low rubble (wrecks and crates stand on it), not outcrops.
     const rubble = (px: number, py: number) => {
       if (!dressing) return false;
@@ -573,8 +577,8 @@ export class Renderer {
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (rock(x, y) || !(rock(x + 1, y) || rock(x - 1, y) || rock(x, y + 1) || rock(x, y - 1)) || r() > 0.25) continue;
       const sx = (x + 0.2 + r() * 0.6) * S, sy = (y + 0.2 + r() * 0.6) * S, rr = (0.1 + r() * 0.12) * S;
-      g.fillStyle = dressing?.theme.rock.rockDark ?? C.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
-      g.fillStyle = dressing?.theme.rock.rock ?? C.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
+      g.fillStyle = dressing?.theme.rock.rockDark ?? plain.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
+      g.fillStyle = dressing?.theme.rock.rock ?? plain.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
     }
     return c;
   }

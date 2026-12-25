@@ -117,6 +117,8 @@ export interface Unit {
   /** A lane troop (lanes.ts): the lane it walks, and the waypoint of that lane it is heading for. */
   lane?: number;
   laneAt?: number;
+  /** Its place in its row: tiles across the lane from the lane's middle (v0.64; it marches keeping it). */
+  laneOff?: number;
   /**
    * A hero's attack target (lock.ts, v0.63): its main weapon fires at this whenever it is ready and
    * in reach. `own`: chosen by a `target` command (kept while walking); otherwise taken by itself
@@ -556,8 +558,12 @@ export interface LaneLevel {
   by?: string;
   date?: string;
   symmetry: 'point';
-  /** The hero every seat plays (all the same for now), and how many each side has (starts `1`..`n`). */
+  /**
+   * The heroes: `roster` gives each side's, by place (the same for both sides; v0.64), `hero` is
+   * what every place without one plays; `heroes` is how many each side has (starts `1`..`n`).
+   */
   hero: string;
+  roster?: string[];
   heroes: number;
   /** Layout character → building type, and what it is on its lane (the base is nobody's lane). */
   structures: Record<string, { type: string; role: 'tower' | 'fort' | 'base' }>;
@@ -568,6 +574,7 @@ export interface LaneLevel {
   lanes: { name: string; path: [number, number][] }[];
   /**
    * Troops: every `every` seconds each side sends `troops` down every lane (the first after
+   * `first`), each kind a row abreast across the lane, the first kind in front (v0.64);
    * `first`); every `siegeEvery`-th wave brings `siege` too. Each wave is `grow` stronger than the
    * last (hp and damage), so a game cannot go on for ever. `leash`: tiles from its lane a troop
    * follows a target before it lets go.
@@ -606,6 +613,8 @@ export interface LaneStructure {
 export interface Lanes {
   name: string;
   hero: string;
+  /** Each side's heroes by place (seat `i` of side 0 and of side 1 play `roster[i]`). */
+  roster: string[];
   sides: [LaneSide, LaneSide];
   /** `mirror`: the lane that is this one's mirror image (side 1's troops on it are side 0's on this one, mirrored). */
   lanes: { name: string; path: Vec[]; mirror: number }[];

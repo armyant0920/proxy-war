@@ -11,19 +11,18 @@ import { updateFog } from './fog';
 import { createGame } from './game';
 import { buildingCenter, dist, distToRect } from './geometry';
 import { applyDamage, gainXp, heroOf, maxHp } from './heroes';
-import { nearestFreeSpot } from './map';
+import { bodyFits, nearestFreeSpot } from './map';
 import { groundOf } from './mission';
-import { randomInt } from './rng';
 import { allied, hostile } from './teams';
 import type { Building, GameMap, GameState, LaneLevel, LaneStructure, Lanes, PlayerId, Unit, Vec } from './types';
 
 /** Tiles: a troop this close to its waypoint heads for the next one. */
 const REACHED = 1.6;
-/**
- * Where the troops of a wave stand when they come out, round the lane's first waypoint: whole
- * tiles, each its own (two on one tile would be pushed apart by id, not the same way for both sides).
- */
-const RANKS: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, -1], [1, -1], [-1, -1], [0, 1], [1, 1], [-1, 1], [0, -2], [1, -2], [-1, -2]];
+/** Tiles between two troops abreast in a row, and between one row and the next. */
+const FILE = 1.15;
+const ROW = 1.5;
+/** Tiles: a troop's march is cut into hops this long at most. */
+const HOP = 5;
 
 interface Rect { ch: string; tx: number; ty: number; w: number; h: number }
 
@@ -110,6 +109,17 @@ function parse(level: LaneLevel, content: Content): Parsed {
   return { map: { width, height, terrain, starts: [], points: [] }, rects, starts: starts.slice(0, level.heroes) };
 }
 
+/** A path with every leg cut into equal pieces no longer than `hop` tiles (the same line, more waypoints). */
+function inHops(path: Vec[], hop: number): Vec[] {
+  const out: Vec[] = [path[0]!];
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i]!, b = path[i + 1]!;
+    const n = Math.max(1, Math.ceil(dist(a.x, a.y, b.x, b.y) / hop));
+    for (let k = 1; k <= n; k++) out.push(k === n ? { x: b.x, y: b.y } : { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  return out;
+}
+
 /** The lanes as points, checked: on open ground, and the set its own mirror image. Returns each lane's mirror partner. */
 function laneSet(level: LaneLevel, map: GameMap): Lanes['lanes'] {
   if (!level.lanes.length) throw new Error('a lane level needs at least one lane');
@@ -127,14 +137,31 @@ function laneSet(level: LaneLevel, map: GameMap): Lanes['lanes'] {
     l.mirror = lanes.findIndex((o) => same(o.path, back));
     if (l.mirror < 0) throw new Error(`lane ${l.name}: its mirror image is not one of the lanes (the lanes must be point-symmetric as a set)`);
   }
+  // Marched in short hops (v0.64): each troop keeps its own place across the lane from one
+  // waypoint to the next, and a row stays a row (over a long leg every troop's path ran along
+  // the same tiles, and a wave arrived as a file). Equal pieces, so a mirrored leg is cut alike.
+  for (const l of lanes) l.path = inHops(l.path, HOP);
   return lanes;
 }
 
-/** A fresh lane game: the map, both sides' buildings, and every hero at its start. */
-export function createLanes(level: LaneLevel, content: Content, seed = 1, humans: PlayerId[] = [0]): GameState {
+/**
+ * Who plays what on each side, by place: the level's roster (every place without one: its
+ * `hero`), with the hero asked for (`pick`, one of the roster) moved to the first place, which
+ * is the seat a person plays. Both sides get the same heroes in the same places.
+ */
+export function laneRoster(level: LaneLevel, pick?: string): string[] {
+  const out = Array.from({ length: level.heroes }, (_, i) => level.roster?.[i] ?? level.hero);
+  const k = pick === undefined ? -1 : out.indexOf(pick);
+  if (k > 0) { out[k] = out[0]!; out[0] = pick!; }
+  return out;
+}
+
+/** A fresh lane game: the map, both sides' buildings, and every hero at its start (`pick`: the hero of the first place). */
+export function createLanes(level: LaneLevel, content: Content, seed = 1, humans: PlayerId[] = [0], pick?: string): GameState {
   if (level.symmetry !== 'point') throw new Error('a lane level must say symmetry: "point"');
-  if (!content.heroes[level.hero]) throw new Error(`unknown hero ${level.hero}`);
   if (!(level.heroes >= 1 && level.heroes <= 4)) throw new Error('heroes: 1 to 4 a side');
+  const roster = laneRoster(level, pick);
+  for (const id of roster) if (!content.heroes[id] || !content.units[id]?.hero) throw new Error(`unknown hero ${id}`);
   for (const t of [...level.waves.troops, ...(level.waves.siege ? [level.waves.siege] : [])]) if (!content.units[t.type]) throw new Error(`waves: unknown troop ${t.type}`);
   const parsed = parse(level, content);
   const { map, rects } = parsed;
@@ -176,7 +203,7 @@ export function createLanes(level: LaneLevel, content: Content, seed = 1, humans
     { heroes: starts[1]!.map((_, i) => n + i), army: 2 * n + 1, spawn: spawn[1]!, starts: starts[1]! },
   ];
   const l: Lanes = {
-    name: level.name, hero: level.hero, sides, lanes,
+    name: level.name, hero: roster[0]!, roster, sides, lanes,
     structures: placeStructures(state, level, rects, sides, lanes, sideOf),
     at: {},
     waves: { every: sec(level.waves.every), troops: level.waves.troops.map((t) => ({ ...t })), siege: level.waves.siege ? { ...level.waves.siege } : null, siegeEvery: Math.max(1, level.waves.siegeEvery ?? 3), grow: level.waves.grow, leash: level.waves.leash },
@@ -189,12 +216,12 @@ export function createLanes(level: LaneLevel, content: Content, seed = 1, humans
   for (const b of state.buildings) l.at[b.id] = { ...buildingCenter(b), type: b.type };
   state.lanes = l;
   // Heroes, one side then the other for each start (so neither side's ids all come first).
-  const h = content.heroes[level.hero]!;
   for (let i = 0; i < n; i++)
     for (const side of sides) {
       const pid = side.heroes[i]!;
-      state.players[pid]!.hero = { id: level.hero, level: 1, xp: 0, talents: [], unitId: null, respawnAt: null, readyAt: h.skills.map(() => 0) };
-      const u = createUnit(state, pid, level.hero, side.starts[i]!.x, side.starts[i]!.y);
+      const id = roster[i]!;
+      state.players[pid]!.hero = { id, level: 1, xp: 0, talents: [], unitId: null, respawnAt: null, readyAt: content.heroes[id]!.skills.map(() => 0) };
+      const u = createUnit(state, pid, id, side.starts[i]!.x, side.starts[i]!.y);
       state.players[pid]!.hero!.unitId = u.id;
       u.hp = maxHp(state, u);
     }
@@ -273,46 +300,69 @@ export function updateLanes(state: GameState): void {
   for (const u of state.units) if (u.lane !== undefined && u.hp > 0) march(state, l, u);
 }
 
+/** Unit vector along a lane at one of its waypoints (toward its far end), and the one across it (sqrt only). */
+function laneAxes(path: Vec[], i: number): { ax: number; ay: number; nx: number; ny: number } {
+  const a = path[Math.max(0, i - 1)]!, b = path[Math.min(path.length - 1, i + 1)]!;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const l = Math.sqrt(dx * dx + dy * dy) || 1;
+  return { ax: dx / l, ay: dy / l, nx: -dy / l, ny: dx / l };
+}
+
 /**
- * One wave: the same troops for both sides down every lane, made in mirrored pairs. Every
- * `siegeEvery`-th wave brings the siege troop; on a lane whose enemy fort has fallen, every wave
- * does (a breach is pressed until the game ends, so no game stands still for ever).
+ * One wave: the same troops for both sides down every lane, made in mirrored pairs and drawn up
+ * in rows across the lane: the first kind in front (hand to hand), each further kind a row
+ * behind, the siege troop between the first two rows. Each keeps its place across the lane as
+ * it marches (`laneOff`), so a wave arrives as a line, not a file. Every `siegeEvery`-th wave
+ * brings the siege troop; on a lane whose enemy fort has fallen, every wave does (a breach is
+ * pressed until the game ends, so no game stands still for ever).
  */
 function sendWave(state: GameState, l: Lanes): void {
   l.nextWave = state.tick + l.waves.every;
   l.wave++;
-  // One roll for the whole wave, both sides alike: which kind (if any) comes one stronger this time.
-  const more = randomInt(state, l.waves.troops.length + 1);
-  const list: string[] = [];
-  l.waves.troops.forEach((t, i) => { for (let k = 0; k < t.count + (i === more ? 1 : 0); k++) list.push(t.type); });
-  const siege: string[] = [];
-  for (let k = 0; k < (l.waves.siege?.count ?? 0); k++) siege.push(l.waves.siege!.type);
   const due = l.wave % l.waves.siegeEvery === 0;
   const breached = (side: number, lane: number): boolean => l.structures.some((x) => x.role === 'fort' && x.side !== side && x.lane === lane && !state.buildings.some((b) => b.id === x.id && b.hp > 0));
   const power = 1 + l.waves.grow * (l.wave - 1);
+  // Where each troop of a wave stands: tiles back from the front row, and tiles across the lane.
+  const places = (siege: boolean): { type: string; back: number; off: number }[] => {
+    const out: { type: string; back: number; off: number }[] = [];
+    l.waves.troops.forEach((t, row) => { for (let k = 0; k < t.count; k++) out.push({ type: t.type, back: row * ROW * (siege && row > 0 ? 1.5 : 1), off: (k - (t.count - 1) / 2) * FILE }); });
+    const s = l.waves.siege;
+    if (siege && s) for (let k = 0; k < s.count; k++) out.push({ type: s.type, back: ROW * 1.25, off: (k - (s.count - 1) / 2) * FILE * 1.6 });
+    return out;
+  };
   l.lanes.forEach((lane, i) => {
-    // Side 0 walks lane i from its start; side 1 walks the lane that is its mirror image from the other end.
-    const ours = [...list, ...(due || breached(0, i) ? siege : [])];
-    const theirs = [...list, ...(due || breached(1, lane.mirror) ? siege : [])];
+    // Side 0 walks lane i from its start; side 1 walks the lane that is its mirror image from the
+    // other end. A pair stands at mirrored spots, so what is left of the lane for one is right for the other.
+    const ours = places(due || breached(0, i)), theirs = places(due || breached(1, lane.mirror));
+    const p0 = lane.path[0]!;
+    const { ax, ay, nx, ny } = laneAxes(lane.path, 0);
     for (let k = 0; k < Math.max(ours.length, theirs.length); k++) {
-      const rank = RANKS[k % RANKS.length]!;
-      const p0 = lane.path[0]!;
-      const spot = nearestFreeSpot(state, p0.x + rank[0], p0.y + rank[1]) ?? p0;
-      if (ours[k]) troop(state, l, 0, i, ours[k]!, spot, power);
-      if (theirs[k]) troop(state, l, 1, lane.mirror, theirs[k]!, mirror(state.map, spot), power);
+      const pl = ours[k] ?? theirs[k]!;
+      const at = { x: p0.x - ax * pl.back + nx * pl.off, y: p0.y - ay * pl.back + ny * pl.off };
+      // (Its own spot when there is room: a tile's middle could be two troops' nearest, and those would be pushed apart by id.)
+      const spot = bodyFits(state, at.x, at.y, 0.45) ? at : nearestFreeSpot(state, at.x, at.y) ?? p0;
+      if (ours[k]) troop(state, l, 0, i, pl.type, spot, power, pl.off);
+      if (theirs[k]) troop(state, l, 1, lane.mirror, pl.type, mirror(state.map, spot), power, -pl.off);
     }
   });
 }
 
-function troop(state: GameState, l: Lanes, side: number, lane: number, type: string, at: Vec, power: number): void {
+/** A lane's waypoint as one troop walks it: moved across the lane by the troop's own place in its row. */
+function waypoint(path: Vec[], i: number, off: number): Vec {
+  const { nx, ny } = laneAxes(path, i);
+  return { x: path[i]!.x + nx * off, y: path[i]!.y + ny * off };
+}
+
+function troop(state: GameState, l: Lanes, side: number, lane: number, type: string, at: Vec, power: number, off: number): void {
   const u = createUnit(state, l.sides[side]!.army, type, at.x, at.y);
   u.stance = 'aggressive';
   u.power = power;
   u.hp = maxHp(state, u);
   u.lane = lane;
+  u.laneOff = off;
   const path = l.lanes[lane]!.path;
   u.laneAt = side === 0 ? 1 : path.length - 2;
-  const to = path[u.laneAt]!;
+  const to = waypoint(path, u.laneAt, off);
   u.order = { type: 'attackMove', x: to.x, y: to.y };
 }
 
@@ -324,11 +374,12 @@ function march(state: GameState, l: Lanes, u: Unit): void {
   if (u.targetId !== null) return; // fighting: the march waits
   const at = u.laneAt ?? 0;
   const done = at < 0 || at >= path.length;
-  const goal = done ? enemyBase(state, l, side) : path[at]!;
+  const off = u.laneOff ?? 0;
+  const goal = done ? enemyBase(state, l, side) : waypoint(path, at, off);
   if (!goal) return;
   if (!done && dist(u.x, u.y, goal.x, goal.y) <= REACHED) {
     u.laneAt = at + dir;
-    const next = u.laneAt < 0 || u.laneAt >= path.length ? enemyBase(state, l, side) : path[u.laneAt]!;
+    const next = u.laneAt < 0 || u.laneAt >= path.length ? enemyBase(state, l, side) : waypoint(path, u.laneAt, off);
     if (next) setMarch(u, next);
     return;
   }

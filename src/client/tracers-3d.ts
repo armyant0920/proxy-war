@@ -17,7 +17,7 @@ const HEAVY = { width: 0.2, tail: 30, color: 0x8fe8ff };
 const SWELL = { ms: 260, from: 1.7, to: 0.3 };
 const AFTER = 160;
 /** The flash of a heavy shot: the whole line it will fly, lit at once the moment it leaves the gun, gone in `ms`. */
-const FLASH = { ms: 200, width: 1.9 };
+const FLASH = { ms: 200, width: 1.0 };
 
 /** How far a shot from (x, y) along (dx, dy) can fly before rock or a building, up to `max` tiles (for the flash only). */
 function reach(obs: Observation, x: number, y: number, dx: number, dy: number, max: number): number {
@@ -30,6 +30,12 @@ function reach(obs: Observation, x: number, y: number, dx: number, dy: number, m
   return max;
 }
 const PLAIN = 0xfff2b0;
+
+/** How thick a skill's bolt is drawn: the width of its first projectile (tiles). */
+function boltWidth(obs: Observation, skill: string): number {
+  const e = (obs.content?.skills[skill]?.effects ?? []).find((x) => x.do === 'projectile');
+  return e && e.do === 'projectile' && typeof e.width === 'number' ? e.width * 0.9 : 0.09;
+}
 
 export interface Muzzle {
   /** Height of the gun's mouth (tiles), and how far to the right of the body's middle it is (tiles, signed). */
@@ -93,7 +99,11 @@ export class Tracers {
         w = HEAVY.width * (SWELL.from + (SWELL.to - SWELL.from) * age);
         this.last.set(b.id, b);
       }
-      this.mesh.setColorAt(n, this.col.setHex(heavy ? HEAVY.color : PLAIN));
+      // A skill with a colour of its own (a lane hero's) flies in it; a slow, fat bolt is drawn fatter.
+      const own = obs.content?.skills[b.skill]?.color;
+      if (own && !heavy) w = Math.max(0.09, boltWidth(obs, b.skill));
+      if (own) this.mesh.setColorAt(n, this.col.set(own));
+      else this.mesh.setColorAt(n, this.col.setHex(heavy ? HEAVY.color : PLAIN));
       this.place(n++, b, before.get(b.id), alpha, f, first, heavy, w);
     }
     for (const [id, b] of this.last) {
@@ -128,8 +138,11 @@ export class Tracers {
     // To the right of the way it flies: a body's right (its model's +x) faces (dy, -dx) on the ground.
     this.v.set(x + b.dy * f.side, f.h, y - b.dx * f.side);
     this.q.setFromUnitVectors(this.z, this.s.set(b.dx, 0, b.dy).normalize());
-    const back = Math.hypot(this.v.x - f.x, this.v.z - f.y);
-    this.s.set(w, w, Math.max(0.05, Math.min(heavy ? HEAVY.tail : first ? 3 : TAIL, back)));
+    // Only what has left the gun is drawn: a long barrel's mouth is well ahead of where the game
+    // starts the shot (at the body), and a streak from there would trail out behind the shooter.
+    const dl = Math.hypot(b.dx, b.dy) || 1;
+    const past = ((this.v.x - f.x) * b.dx + (this.v.z - f.y) * b.dy) / dl;
+    this.s.set(w, w, past <= 0 ? 1e-4 : Math.max(0.05, Math.min(heavy ? HEAVY.tail : first ? 3 : TAIL, past)));
     this.m.compose(this.v, this.q, this.s);
     this.mesh.setMatrixAt(i, this.m);
   }

@@ -7,7 +7,7 @@ import { createUnit } from '../src/sim/entities';
 import { maxHp } from '../src/sim/heroes';
 import { LANES_CONTENT, LANE_LEVELS } from '../src/content/lanes';
 
-const RANGE = LANES_CONTENT.skills.assault_rifle!.range;
+const RANGE = LANES_CONTENT.skills.ls_rifle!.range;
 const hero = (s: GameState, pid: number): Unit => s.units.find((u) => u.id === s.players[pid]!.hero!.unitId)!;
 const run = (s: GameState, ticks: number): void => { for (let i = 0; i < ticks; i++) step(s); };
 
@@ -37,8 +37,8 @@ describe('the target command', () => {
     expect(applyCommand(s, 0, { type: 'target', targetId: foe.id }).ok).toBe(true);
     expect(observe(s, 0).units.find((u) => u.id === h.id)!.lock).toEqual({ id: foe.id, own: true });
     run(s, 2 * TICK_RATE);
-    const shots = (maxHp(s, foe) - foe.hp) / LANES_CONTENT.skills.assault_rifle!.p.damage!;
-    expect(shots).toBeGreaterThanOrEqual(6);
+    const shots = (maxHp(s, foe) - foe.hp) / LANES_CONTENT.skills.ls_rifle!.p.damage!;
+    expect(shots).toBeGreaterThanOrEqual(2); // one aimed shot about once a second (v0.64)
     // The other side does not see whom it is locked on.
     expect(observe(s, 3).units.find((u) => u.id === h.id)?.lock).toBeUndefined();
   });
@@ -83,7 +83,7 @@ describe('the target command', () => {
     foe.order = { type: 'move', x: 40, y: 9.5 };
     applyCommand(s, 0, { type: 'target', targetId: foe.id });
     run(s, 2 * TICK_RATE);
-    expect(maxHp(s, foe) - foe.hp).toBeGreaterThanOrEqual(3 * LANES_CONTENT.skills.assault_rifle!.p.damage!);
+    expect(maxHp(s, foe) - foe.hp).toBeGreaterThanOrEqual(2 * LANES_CONTENT.skills.ls_rifle!.p.damage!);
   });
 
   it('works on a building: the rifle fires at an enemy tower in reach', () => {

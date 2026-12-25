@@ -32,7 +32,8 @@ v0.12 起，單位、建築、英雄、技能、天賦和經濟規則都不在�
 | `talents` | 天賦：一組 `mods`，每個是 `{ on: "hero" 或技能 id, key, add 或 mul }` |
 | `heroes` | 英雄：技能（依欄位順序）、各等級的天賦（二選一；v0.63 起也可以三選一）；key 必須是一個 `hero: true` 的單位 |
 | 技能的 `anim` | 選填（v0.63）：只影響畫面，施放時播放施放者模型的哪一段動作（沒寫就用和技能同名的那一段） |
-| `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間 |
+| 技能的 `color` | 選填（v0.64）：只影響畫面，這個技能的子彈、爆炸、瞄準標記的顏色（`#rrggbb`）。推線的英雄每個技能一種顏色；避開紅色（紅色留給「敵人的危險範圍」） |
+| `heroRules` | 等級經驗表、成長率、經驗規則、復活時間、自動選英雄時間；`noRoll: true`（v0.64，推線）：沒有共用的翻滾，`roll` 指令回 `SKILL_LOCKED` |
 | `factions` | 選填（v0.60）：陣營。見下方「陣營」 |
 | `units.*.splash` | 選填（v0.60）：`{ radius, mult }`，濺射：打中目標時，目標周圍 `radius` 格內的其他敵方單位也受 `mult` 倍傷害（建築不受影響） |
 | `buildings.*.income` | 選填（v0.60）：每秒收入。主堡寫了就取代 `economy.baseIncomePerSec`；採集點寫了就取代 `economy.pointIncomePerSec` |

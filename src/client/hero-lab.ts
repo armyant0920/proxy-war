@@ -32,13 +32,18 @@ import { makeReplay, type LoggedCommand, type TalkEntry } from '../bots/replay';
 import { saveFile } from './save-file';
 import { orderText, type SquadBot } from '../bots/squad-orders';
 import { SQUAD_NAMES } from '../bots/squad-talk';
-import { createLanes, ROLL } from '../sim/index';
+import { createLanes, laneRoster, ROLL } from '../sim/index';
 import { HeroAhead } from './hero-ahead';
 import { bodyFits, heroSpeed, inHand } from './hero-feel';
 import { LANES_CONTENT, laneLevel, LANE_LEVELS } from '../content/lanes';
-import { laneOrderText, type LaneBot } from '../bots/lane-orders';
+import { laneOrderText, type LaneBot, type LaneOrder } from '../bots/lane-orders';
+import { laneView } from './lane-probe';
+import { heroPortrait } from './lane-portrait';
+import { LANE_HEROES } from '../art/lane-models';
+import { drawLaneGlows, laneScoreHtml, LaneShots, laneXpFor } from './lane-draw';
+import { aimShape, ATTACK_KEY, drawAim, keyOf, kitSlots, LANE_KEYS, skillColor } from './lane-kit';
 import { laneMates, laneTalkPrompt, parseLaneTalk } from '../bots/lane-talk';
-import { drawLaneGround, drawLaneMap, drawLaneOver, LANE_COLORS, laneEndHtml, laneFeedback, laneHelpHtml, LaneNews, lanePanelHtml } from './lanes-ui';
+import { drawLaneGround, drawLaneMap, drawLaneOver, LANE_COLORS, LANE_ROCK, laneEndHtml, laneFeedback, laneHelpHtml, LaneNews, lanePanelHtml } from './lanes-ui';
 
 type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
@@ -126,6 +131,12 @@ export class HeroLab {
   /** A lane game (英雄對抗, v0.63) is being played on this screen: its level id (null: a squad mission or the test area). */
   private laneId: string | null = null;
   private laneNews = new LaneNews();
+  private laneShots = new LaneShots();
+  /** The hero the player last picked for a lane game (kept in this browser); null: the level's first. */
+  private lanePick: string | null = (() => { try { return localStorage.getItem('proxy-war:lane-hero'); } catch { return null; } })();
+  /** A lane game's layer above the 3D bodies (bars, names, bolts, numbers): a tower must not hide a health bar. */
+  private over!: HTMLCanvasElement;
+  private scoreHtml = '';
   /**
    * The player's own hero drawn ahead of the game (a lane game; hero-ahead.ts): the screen's own
    * position for it, the input it walks by, where it expected the game to put it at the step
@@ -137,7 +148,9 @@ export class HeroLab {
   private inAim: { x: number; y: number } | null = null;
   private aheadWant: { x: number; y: number } | null = null;
   private aheadKey = '';
-  private localRoll: { x: number; y: number; at: number; seen: boolean } | null = null;
+  private localRoll: { x: number; y: number; at: number; seen: boolean; speed: number; dist: number; dash?: boolean } | null = null;
+  /** A lane game: the skill whose key is held down, being aimed (its mark is on the ground; letting go casts it). */
+  private laneAim: { slot: number; key: string } | null = null;
   private castHold = 0;
   /** The view's recoil from the hero's own shots (pixels, fading), and the red at the edges when it is hurt (0..1, fading). */
   private kick = { x: 0, y: 0 };
@@ -243,6 +256,8 @@ export class HeroLab {
       </div>
       <div class="hl-stage">
         <canvas id="hlCanvas"></canvas>
+        <canvas class="hl-over" id="hlOver" hidden></canvas>
+        <div class="lk-score" id="hlScore" hidden></div>
         <button class="hl-menu" data-hl="menu" aria-expanded="false" title="操作、視角、聲音、匯出、說明、返回">☰ 選單</button>
         <div class="hl-hud" id="hlHud"></div>
         <div class="hl-talent" id="hlTalent" hidden></div>
@@ -330,7 +345,7 @@ export class HeroLab {
   /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
   private async exportMatch(): Promise<void> {
     if (this.scene !== 'squad' || !(this.state.mission || this.state.lanes)) return;
-    const what = this.state.lanes ? { lanes: { level: this.laneLevel().level, humans: [0] } } : { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) } };
+    const what = this.state.lanes ? { lanes: { level: this.laneLevel().level, humans: [0], pick: this.state.lanes.roster[0] } } : { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) } };
     const r = { ...makeReplay(this.state, this.matchLog, { ...what, talk: this.talkLog, pid: 0 }), client: { ...this.dlog.log, gl: this.h3d.report() } };
     const secs = Math.floor(this.state.tick / TICK_RATE);
     const name = `proxy-war ${this.state.lanes ? '英雄對抗' : '小隊闖關'} ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
@@ -395,6 +410,7 @@ export class HeroLab {
     this.root.classList.toggle('lanes', !!this.laneId);
     (this.root.querySelector('.hl-title') as HTMLElement).textContent = this.laneId ? '英雄對抗' : scene === 'squad' ? '小隊闖關' : '英雄測試區';
     setPalette(this.laneId ? LANE_COLORS : scene === 'squad' ? SQUAD_COLORS : null);
+    this.renderer.rockLook = this.laneId ? LANE_ROCK : null;
     if (scene === 'squad' && !MANUAL(this.mode)) this.mode = 'twin';
     // A lane game is played with the fixed view (aim with the mouse or the right thumb).
     if (this.laneId) this.mode = 'twin';
@@ -439,15 +455,21 @@ export class HeroLab {
     this.holdUntil = 0;
     (this.root.querySelector('#hlEnd') as HTMLElement).hidden = true;
     this.laneNews.reset();
+    this.laneShots.reset();
+    this.laneAim = null;
     this.aheadOn = false;
     this.aheadKey = '';
     this.localRoll = null;
     this.h3d.own = null;
     this.hurt = 0;
     (this.root.querySelector('#hlMini') as HTMLElement).hidden = !this.laneId;
+    this.over = this.root.querySelector('#hlOver') as HTMLCanvasElement;
+    this.over.hidden = !this.laneId;
+    (this.root.querySelector('#hlScore') as HTMLElement).hidden = !this.laneId;
+    this.renderer.fx.ichor = !this.laneId;
     if (this.laneId) {
       // Seat 0 is you; the other five heroes are scripted, each through the gateway; the last two seats are the sides' troops.
-      this.state = createLanes(this.laneLevel().level, LANES_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
+      this.state = createLanes(this.laneLevel().level, LANES_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0], this.lanePick ?? undefined);
       radio(this.root, '');
       const n = this.state.lanes!.sides[0].heroes.length;
       this.agents = new LocalAgents(this.state, [...Array.from({ length: 2 * n }, (_, i) => (i === 0 ? 'human' as const : 'lane' as const)), null, null]);
@@ -492,7 +514,7 @@ export class HeroLab {
     // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
     this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
     // A lane game is seen from closer (one hero's fight, not a squad's): things cross the screen faster.
-    if (this.laneId) this.cam.zoom = this.touch ? 30 : 50;
+    if (this.laneId) this.cam.zoom = this.touch ? 32 : 52;
     this.setEl(this.el);
   }
 
@@ -679,7 +701,8 @@ export class HeroLab {
     this.arcadeStep(now, me);
     this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
     if (this.scene === 'squad') this.music.update(this.obs, me ? { x: me.x, y: me.y } : null);
-    this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
+    // (A lane game draws its troops' and towers' shots itself, as bolts in their side's colour: lane-draw.ts.)
+    this.renderer.addShots(this.laneId ? this.obs.events.filter((e) => !LaneShots.owns(e, this.obs)) : this.obs.events, this.obs, now, this.prev);
     this.h3d.events(this.obs.events, this.obs, now);
     for (const e of this.obs.events) if (e.fx === 'area' && e.shape === 'circle') this.shake = Math.max(this.shake, 9);
     for (const e of this.obs.events) if (e.fx === 'cast' && me && e.shooterId === me.id && heavyShot(this.obs, e.skill)) this.shake = Math.max(this.shake, 7);
@@ -734,9 +757,9 @@ export class HeroLab {
       if (this.talentOpen && this.obs.hero?.talentChoice && (k === '1' || k === '2' || k === '3')) { this.pickTalent(Number(k) - 1); return; }
       // A lane game: Q E R are the hero's skills (at the mouse), the space bar rolls like Shift.
       if (this.laneId) {
-        const i = ['q', 'e', 'r'].indexOf(k);
-        if (i >= 0) { this.castSkill(i); return; }
-        if (k === ' ') { e.preventDefault(); this.held.delete(k); this.roll(); return; }
+        const i = LANE_KEY_INDEX[k];
+        if (i !== undefined) { if (k === ' ') { e.preventDefault(); this.held.delete(k); } this.laneKey(i, k); return; }
+        if (k === 'escape' && this.laneAim) { this.laneAim = null; return; }
       }
       if (MANUAL(this.mode)) {
         if (k === 'r') { this.reload(); return; }
@@ -758,6 +781,8 @@ export class HeroLab {
       if (!this.isOpen) return;
       const k = e.key.toLowerCase();
       this.held.delete(k);
+      // A lane game: letting go of a skill's key casts it where the mouse is.
+      if (this.laneAim?.key === k) { const slot = this.laneAim.slot; this.laneAim = null; this.castSlot(slot); return; }
       if (this.scene === 'squad' && k === 'v' && this.talk.listening) void this.talk.stopListening();
       const slot = KEYS[this.mode].indexOf(k);
       if (slot >= 0 && this.armed?.slot === slot && !this.armed.touch) {
@@ -1115,16 +1140,52 @@ export class HeroLab {
     if (at) this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y });
   }
 
-  /** A lane game's skill key (Q, E, R: the hero's skills that are not its weapon, in order): at the mouse. */
-  private castSkill(i: number): void {
+  /**
+   * A lane game's skill key going down (Q, E, Shift or space, R: the hero's skills that are not
+   * its basic attack, in order). Its own way of moving goes off at once, the way it walks; the
+   * others are aimed while the key is held (the mark on the ground) and cast when it is let go.
+   */
+  private laneKey(i: number, key: string): void {
     const H = this.obs.hero;
+    const slot = kitSlots(this.obs)[i];
+    const sk = slot === undefined ? undefined : H?.skills[slot];
+    if (!H || !sk || slot === undefined || !this.hero()) return;
+    if (!sk.unlocked) { this.toast(`${sk.name}要 ${this.obs.content.skills[sk.id]?.unlock ?? 2} 級才能用`); return; }
+    if (sk.readyIn > 0) { this.toast(`${sk.name}還要等 ${Math.ceil(sk.readyIn / TICK_RATE)} 秒`); return; }
+    if (i === 2 || aimShape(this.obs, slot)?.shape === 'dash') this.castMove(slot);
+    else this.laneAim = { slot, key };
+  }
+
+  /** A lane hero's skill cast where the mouse is (a phone: the way it aims). */
+  private castSlot(slot: number): void {
     const h = this.hero();
-    if (!H || !h) return;
-    const slots = H.skills.map((s, k) => (this.obs.content.skills[s.id]?.weapon ? -1 : k)).filter((k) => k >= 0);
-    const slot = slots[i];
-    if (slot === undefined) return;
-    const at = this.mouse.in && !this.touch ? this.cam.toWorld(this.mouse.x, this.mouse.y) : this.ahead(slot);
+    if (!h || !this.obs.hero?.skills[slot]) return;
+    const from = this.aheadOn ? this.lead.pos() : h;
+    const at = this.obs.content.skills[this.obs.hero.skills[slot]!.id]?.target === 'self' ? { x: from.x, y: from.y } : this.mouse.in && !this.touch ? this.cam.toWorld(this.mouse.x, this.mouse.y) : this.ahead(slot);
     if (at) { this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y }); this.actNow(slot, at); }
+  }
+
+  /**
+   * A lane hero's own way of moving (Shift or space): the way it walks; standing, the way it
+   * aims. A dash is drawn from the press (aheadFrame), like everything the own hero does.
+   */
+  private castMove(slot: number): void {
+    const h = this.hero(), sk = this.obs.hero?.skills[slot];
+    if (!h || !sk || !inHand(this.obs, h) || this.localRoll) return;
+    const from = this.aheadOn ? this.lead.pos() : h;
+    const aim = this.mouse.in && !this.touch ? this.cam.toWorld(this.mouse.x, this.mouse.y) : null;
+    const al = aim ? Math.hypot(aim.x - from.x, aim.y - from.y) || 1 : 1;
+    const d = this.inDir.x || this.inDir.y ? this.inDir : aim ? { x: (aim.x - from.x) / al, y: (aim.y - from.y) / al } : { x: Math.cos(this.heading), y: Math.sin(this.heading) };
+    const at = { x: from.x + d.x * sk.range, y: from.y + d.y * sk.range };
+    this.queue.push({ type: 'useSkill', slot, x: at.x, y: at.y });
+    this.actNow(slot, at);
+    const dash = (this.obs.content.skills[sk.id]?.effects ?? []).find((e) => e.do === 'dash');
+    const shape = aimShape(this.obs, slot);
+    if (dash && dash.do === 'dash' && shape) {
+      const speed = typeof dash.speed === 'number' ? dash.speed : 20;
+      this.localRoll = { x: d.x, y: d.y, at: performance.now(), seen: false, speed, dist: shape.radius, dash: true };
+      this.castHold = 0;
+    }
   }
 
   /** A skill button let go (two sticks): that skill, the way it was aimed. */
@@ -1371,9 +1432,10 @@ export class HeroLab {
     const r = this.canvas.getBoundingClientRect();
     const fs = foe ? this.cam.toScreen(foe.x, foe.y) : null;
     this.root.dataset.foe = foe && fs ? [foe.id, Math.round(r.left + fs.x), Math.round(r.top + fs.y), Math.hypot(foe.x - h.x, foe.y - h.y).toFixed(1), Math.round(foe.hp), (foe.x - h.x).toFixed(1), (foe.y - h.y).toFixed(1)].join(',') : '';
-    this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? ''].join(',');
+    this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? '', (this.obs.hero?.skills ?? []).map((k) => (k.unlocked && k.readyIn === 0 ? 1 : 0)).join(''), Math.round(h.maxHp)].join(',');
     const L = this.obs.lanes;
     if (L) this.root.dataset.lane = [L.wave, L.structures.filter((x) => x.side === L.side && !x.standing).length, L.structures.filter((x) => x.side !== L.side && !x.standing).length, L.winner === undefined ? '' : String(L.winner)].join(',');
+    if (L) this.root.dataset.view = laneView(this.obs, (x, y) => { const s = this.cam.toScreen(x, y); return { x: r.left + s.x, y: r.top + s.y }; });
   }
 
   // ---------- the player's own hero drawn ahead of the game (a lane game; hero-ahead.ts) ----------
@@ -1403,10 +1465,10 @@ export class HeroLab {
     const roll = this.localRoll;
     if (roll) {
       // A roll begun at the press: the picture dives now; the game's own roll starts at its next step and ends at the same spot.
-      const left = ROLL.distance / ROLL.speed * 1000 - (now - roll.at);
-      if (left > 0) this.lead.frame(Math.min(dt, left), roll, ROLL.speed, fits);
+      const left = roll.dist / roll.speed * 1000 - (now - roll.at);
+      if (left > 0) this.lead.frame(Math.min(dt, left), roll, roll.speed, fits);
       else this.lead.frame(dt, { x: 0, y: 0 }, 0, fits);
-      if (h.rolling) roll.seen = true;
+      if (h.rolling || (roll.dash && h.pushed)) roll.seen = true;
       // Over once the game's roll has come and gone (or never came: it was refused).
       if ((roll.seen && !h.rolling && !h.pushed) || now - roll.at > 600 || (!roll.seen && now - roll.at > 180)) { this.localRoll = null; this.lead.afterStep(h, this.lead.pos()); this.aheadKey = ''; }
     } else if (!inHand(this.obs, h)) {
@@ -1420,7 +1482,7 @@ export class HeroLab {
       this.lead.frame(dt, still ? { x: 0, y: 0 } : this.inDir, still ? 0 : heroSpeed(this.obs, h), fits);
     }
     const at = this.lead.pos();
-    this.h3d.own = { id: h.id, x: at.x, y: at.y, moving: !roll && inHand(this.obs, h) && (this.inDir.x !== 0 || this.inDir.y !== 0) && now >= this.castHold, ...(roll ? { rollAt: roll.at } : {}) };
+    this.h3d.own = { id: h.id, x: at.x, y: at.y, moving: !roll && inHand(this.obs, h) && (this.inDir.x !== 0 || this.inDir.y !== 0) && now >= this.castHold, ...(roll && !roll.dash ? { rollAt: roll.at } : {}) };
     // Walking and not aiming (a phone with the right thumb up): it faces the way it walks, at once.
     if (!this.inAim && (this.inDir.x || this.inDir.y)) this.heading = Math.atan2(this.inDir.y, this.inDir.x);
   }
@@ -1894,6 +1956,11 @@ export class HeroLab {
 
   /** After each game step: what to tell the player, and the end card. */
   private lanesStep(now: number): void {
+    // A picture tool's staging (developer tools only): every scripted hero, both sides, given this one order.
+    if (this.root.dataset.probe && this.root.dataset.stage) {
+      const order = JSON.parse(this.root.dataset.stage) as LaneOrder;
+      for (const a of this.agents?.agents ?? []) (a.bot as LaneBot).order = order;
+    }
     for (const line of this.laneNews.update(this.obs, this.prev, now, this.touch)) this.toast(line);
     // Hits felt: a blink of stillness and a shake for the heavy ones, red at the edges for the ones taken.
     const fb = laneFeedback(this.obs, this.prev);
@@ -1901,6 +1968,9 @@ export class HeroLab {
     if (fb.shake) this.shake = Math.max(this.shake, fb.shake);
     if (fb.hurt) this.hurt = Math.max(this.hurt, fb.hurt);
     for (const f of fb.says) this.floaters.push({ ...f, born: now });
+    this.laneShots.add(this.obs, this.prev, now, (id) => this.h3d.buildingHeight(id));
+    // An enemy troop down near the hero: what it was worth floats up from where it fell.
+    for (const k of laneXpFor(this.obs, this.prev)) this.floaters.push({ x: k.x, y: k.y - 0.2, text: `+${k.xp} 經驗`, born: now, color: '#9fe8ff' });
     // A building the player's hero hits shows what it takes too (the numbers over units are the screen's own).
     const hit = this.ownHits(this.hero());
     const hpWas = new Map((this.prev?.buildings ?? []).map((b) => [b.id, b.hp]));
@@ -1917,11 +1987,29 @@ export class HeroLab {
     }
   }
 
+  /** Damage numbers (and other words) floating up from where they happened; `lift`: tiles above the ground they start at. */
+  private drawFloaters(ctx: CanvasRenderingContext2D, z: number, cosE: number, now: number, lift: number): void {
+    this.floaters = this.floaters.filter((f) => now - f.born < 900);
+    for (const f of this.floaters) {
+      const a = (now - f.born) / 900;
+      const s = this.toScreen(f.x, f.y);
+      ctx.globalAlpha = 1 - a * a;
+      ctx.font = `800 ${Math.round(z * 0.48 + (a < 0.15 ? (0.15 - a) * 40 : 0))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      const y = s.y - z * (lift * cosE + 0.6) - a * z * 1.1;
+      ctx.strokeText(f.text, s.x, y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, s.x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   private mapAt = 0;
   /** Each frame: marks on the field, bars and names over it, the panel, and (a few times a second) the small map. */
   private drawLanes(alpha: number, now: number): void {
     if (!this.obs.lanes) return;
-    const ctx = this.renderer.ctx;
     const z = this.cam.zoom;
     const cosE = this.el >= 89.9 ? 0 : Math.cos((this.el * Math.PI) / 180);
     const view = {
@@ -1932,13 +2020,28 @@ export class HeroLab {
       buildingHeight: (id: number) => this.h3d.buildingHeight(id),
       own: this.h3d.own,
     };
-    this.ground((g) => drawLaneGround(g, this.obs, { ...view, toScreen: (x, y) => this.cam.toScreen(x, y) }, 0.5 + 0.5 * Math.sin(now / 260)));
+    const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+    this.ground((g) => {
+      drawLaneGround(g, this.obs, { ...view, toScreen: (x, y) => this.cam.toScreen(x, y) }, pulse);
+      this.drawLaneAim(g, pulse);
+    });
     const dpr = window.devicePixelRatio || 1;
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawLaneOver(ctx, this.obs, this.prev, alpha, view);
-    this.drawBubbles(ctx, alpha, z, cosE);
-    ctx.restore();
+    // Everything over the bodies goes on its own layer above the 3D one.
+    const over = this.over;
+    if (over.width !== this.canvas.width || over.height !== this.canvas.height) { over.width = this.canvas.width; over.height = this.canvas.height; }
+    const oc = over.getContext('2d');
+    if (oc) {
+      oc.setTransform(1, 0, 0, 1, 0, 0);
+      oc.clearRect(0, 0, over.width, over.height);
+      oc.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawLaneGlows(oc, this.obs, view, now);
+      this.laneShots.draw(oc, this.obs, view, now);
+      drawLaneOver(oc, this.obs, this.prev, alpha, view);
+      this.drawBubbles(oc, alpha, z, cosE);
+      this.drawFloaters(oc, z, cosE, now, 2.6);
+    }
+    const score = laneScoreHtml(this.obs);
+    if (score !== this.scoreHtml) { this.scoreHtml = score; (this.root.querySelector('#hlScore') as HTMLElement).innerHTML = score; }
     const panel = this.root.querySelector('#hlMission') as HTMLElement;
     panel.hidden = false;
     (this.root.querySelector('#hlAct') as HTMLElement).hidden = true;
@@ -1947,6 +2050,18 @@ export class HeroLab {
       this.mapAt = now;
       drawLaneMap(this.root.querySelector('#hlMini') as HTMLCanvasElement, this.obs, { x: this.cam.x, y: this.cam.y, w: this.cam.viewW / z, h: this.cam.viewH / (z * this.cam.tilt) });
     }
+  }
+
+  /** The mark on the ground of the skill being aimed (its key held down; on a phone, its button dragged). */
+  private drawLaneAim(g: CanvasRenderingContext2D, pulse: number): void {
+    const h = this.hero();
+    const slot = this.laneAim?.slot ?? (this.aimStick?.from === 'skill' ? this.aimStick.slot : undefined);
+    if (!h || slot === undefined) return;
+    const shape = aimShape(this.obs, slot);
+    if (!shape) return;
+    const from = this.aheadOn ? this.lead.pos() : h;
+    const to = this.laneAim && this.mouse.in && !this.touch ? this.cam.toWorld(this.mouse.x, this.mouse.y) : this.ahead(slot) ?? from;
+    drawAim(g, this.cam, shape, from, to, pulse);
   }
 
   /**
@@ -2105,7 +2220,8 @@ export class HeroLab {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Health bars over heads.
     const cosE = this.el >= 89.9 ? 0 : Math.cos((this.el * Math.PI) / 180);
-    for (const u of this.obs.units) {
+    // (A lane game draws its own bars, on the layer above the bodies: lane-draw.ts.)
+    for (const u of this.laneId ? [] : this.obs.units) {
       const p = lerp(u);
       const s = this.toScreen(p.x, p.y);
       const top = s.y - this.h3d.heightOf(u) * z * cosE - z * 0.35;
@@ -2133,21 +2249,7 @@ export class HeroLab {
       ctx.fillStyle = '#d8c9a0';
       ctx.fillRect(s.x - w / 2, top, w * Math.max(0, p.hp / p.maxHp), 3);
     }
-    // Damage numbers float up.
-    this.floaters = this.floaters.filter((f) => now - f.born < 900);
-    for (const f of this.floaters) {
-      const a = (now - f.born) / 900;
-      const s = this.toScreen(f.x, f.y);
-      ctx.globalAlpha = 1 - a * a;
-      ctx.font = `800 ${Math.round(z * 0.48 + (a < 0.15 ? (0.15 - a) * 40 : 0))}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-      const y = s.y - z * (1.6 * cosE + 0.6) - a * z * 1.1;
-      ctx.strokeText(f.text, s.x, y);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, s.x, y);
-    }
+    if (!this.laneId) this.drawFloaters(ctx, z, cosE, now, 1.6);
     ctx.globalAlpha = 1;
     if (this.aimStick) {
       const r = this.canvas.getBoundingClientRect();
@@ -2217,16 +2319,8 @@ export class HeroLab {
   private roll(): void {
     const H = this.obs.hero;
     if (!H || H.rollIn > 0 || this.heroId() < 0) return;
-    if (this.laneId) {
-      // The way it walks; standing, the way it aims. The picture dives at the press (aheadFrame).
-      const h = this.hero();
-      const d = this.inDir.x || this.inDir.y ? this.inDir : this.inAim ?? { x: Math.cos(this.heading), y: Math.sin(this.heading) };
-      if (!h || !inHand(this.obs, h) || this.localRoll) return;
-      this.queue.push({ type: 'roll', dx: d.x, dy: d.y });
-      this.localRoll = { x: d.x, y: d.y, at: performance.now(), seen: false };
-      this.castHold = 0;
-      return;
-    }
+    // (A lane hero has no shared roll: its own way of moving is one of its skills, castMove.)
+    if (this.laneId) return;
     this.queue.push({ type: 'roll', dx: this.steerSent.dx, dy: this.steerSent.dy });
   }
 
@@ -2255,8 +2349,7 @@ export class HeroLab {
       const left = item?.special ?? 0;
       if (left > 0 && left < this.itemLeft && this.isItem(this.weapons()[this.weapon] ?? -1)) this.weapon = Math.min(this.gunBefore, this.weapons().length - 1);
       this.itemLeft = left;
-      const laneKeys = ['Q', 'E', 'R'];
-      const keys = this.touch ? ['', '', '', ''] : this.laneId ? H.skills.map((_, i) => (weapons.includes(i) ? '左鍵' : laneKeys.shift() ?? '')) : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
+      const keys = this.touch ? H.skills.map(() => '') : this.laneId ? H.skills.map((_, i) => keyOf(this.obs, i)) : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
       hud.innerHTML = `
         <div class="hl-hero">
           <div class="hl-name"><span data-h="name"></span> <span data-h="lv"></span> <span class="hl-st" data-h="st"></span></div>
@@ -2264,10 +2357,10 @@ export class HeroLab {
           <div class="hl-xp"><i data-h="xp"></i></div>
         </div>
         <div class="hl-skills">${own.map((s, i) => `
-          <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}" data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
+          <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}${this.laneId && keyOf(this.obs, i) === 'R' ? ' ult' : ''}" ${this.laneId ? `style="--sk:${skillColor(this.obs, s.id)}" ` : ''}data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
             <span class="hl-k">${keys[i] ?? ''}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
             <span class="hl-cd"></span><span class="hl-cdn"></span>${s.mag || s.special !== undefined ? '<span class="hl-ammo"></span>' : ''}
-          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}<div class="hl-extra"><span data-h="sp"></span>${MANUAL(this.mode) ? rollButton(this.touch) : ''}</div></div>`;
+          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}<div class="hl-extra"><span data-h="sp"></span>${MANUAL(this.mode) && !this.laneId ? rollButton(this.touch) : ''}</div></div>`;
       this.spKey = '';
     }
     this.renderExtra(hud);
@@ -2288,6 +2381,7 @@ export class HeroLab {
       const k = s.readyIn > 0 && def.cooldown > 0 ? Math.min(1, s.readyIn / def.cooldown) : 0;
       b.classList.toggle('on', MANUAL(this.mode) ? this.weapons()[this.weapon] === i : this.armed?.slot === i);
       b.classList.toggle('locked', !s.unlocked);
+      b.classList.toggle('aiming', this.laneAim?.slot === i);
       b.classList.toggle('cooling', k > 0);
       const cd = b.querySelector('.hl-cd') as HTMLElement;
       // Scaled rather than resized: a change of size makes the browser lay the page out again.
@@ -2347,7 +2441,16 @@ export class HeroLab {
       return;
     }
     this.helpWas = true;
-    if (this.laneId) { el.innerHTML = laneHelpHtml(this.obs, this.touch); return; }
+    if (this.laneId) {
+      const roster = [...new Set(laneRoster(this.laneLevel().level))];
+      const html = laneHelpHtml(this.obs, this.touch, { roster, chosen: this.obs.lanes?.roster[0] ?? roster[0]!, portrait: (id) => (LANE_HEROES[id] ? heroPortrait(id, LANE_HEROES[id]!, [LANE_COLORS[0]!, '#2f6299']) : '') });
+      // (Rewritten only when it changed: the card is long, and a button replaced under a finger loses its tap.)
+      if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+      el.classList.add('lk-card');
+      return;
+    }
+    el.classList.remove('lk-card');
+    delete el.dataset.html;
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
         ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準；「翻滾」閃開攻擊' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>Shift</b> 翻滾、<b>右鍵</b>放開丟手榴彈')
@@ -2478,6 +2581,17 @@ export class HeroLab {
       }
       case 'music': setMusicOff(!isMusicOff()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
+      case 'hero': {
+        // A lane game's card, before the game starts: another hero. The game is set up again with it in the player's seat.
+        if (!this.laneId || this.state.tick > 0 || !v || v === this.state.lanes?.roster[0]) return;
+        this.lanePick = v;
+        try { localStorage.setItem('proxy-war:lane-hero', v); } catch { /* not kept: fine */ }
+        this.newField();
+        this.helpOpen = true;
+        this.renderHelp();
+        this.renderTop();
+        return;
+      }
       case 'perfoff': {
         if (v === 'fog' || v === 'fx') this.renderer.off[v] = !this.renderer.off[v];
         else if (v === 'gl' || v === 'glhide' || v === 'aa') this.diag[v] = !this.diag[v];
@@ -2584,6 +2698,9 @@ const STEP_TOAST: Partial<Record<ObsMission['phase'], (m: ObsMission) => string>
   hunt: () => '打倒標記的目標',
   collect: () => '撿起所有樣本',
 };
+
+/** A lane game's skill keys: which of the hero's skills that are not its basic attack each one is (lane-kit.ts LANE_KEYS). */
+const LANE_KEY_INDEX: Record<string, number> = { q: 0, e: 1, shift: 2, ' ': 2, r: 3 };
 
 const SKILL_NO: Record<string, string> = {
   ON_COOLDOWN: '技能還在冷卻',

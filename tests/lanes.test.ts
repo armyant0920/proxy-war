@@ -277,7 +277,7 @@ describe('heroes', () => {
       return maxHp(s, foe) - foe.hp;
     };
     const one = hit(1);
-    expect(one).toBeCloseTo(C.skills.assault_rifle!.p.damage!, 6);
+    expect(one).toBeCloseTo(C.skills.ls_rifle!.p.damage!, 6);
     expect(hit(5)).toBeCloseTo(one * (1 + LEVEL.rules.skillGrowth * 4), 6);
   });
 
