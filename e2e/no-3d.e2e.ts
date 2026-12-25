@@ -12,13 +12,16 @@ const start = async (page: Awaited<ReturnType<typeof openGame>>) => {
 };
 
 describe('no 3D', () => {
-  it('none from the start: the squad plays on with flat pictures and says so; asked again once the browser can, the models are back', async () => {
+  it('none from the start: the squad is painted the plain way and the game says so; asked again once the browser can, the fine way is back', async () => {
     const page = await openGame({ noGl: true });
     await start(page);
     await page.waitForSelector('#hlGlNote');
     const text = await page.$eval('#hlGlNote', (e) => e.textContent ?? '');
-    expect(text).toContain('沒辦法顯示 3D 角色');
+    expect(text).toContain('簡化畫法');
     expect(text).toContain('重新整理頁面');
+    // The bodies are painted without the graphics card (not left as discs), and the menu says which way is in use.
+    await page.waitForSelector('#herolab[data-bodies=plain]');
+    expect(await page.textContent('[data-hl=bodies]')).toBe('角色畫法：簡化');
     // The game runs: the mission clock moves.
     const clock = () => page.$eval('#hlMission', (e) => e.textContent ?? '');
     const a = await clock();
@@ -30,6 +33,24 @@ describe('no 3D', () => {
     await page.click('#hlGlNote [data-hl="glnote:retry"]');
     await page.waitForSelector('#hlGlNote', { state: 'detached' });
     expect(await page.$eval('#herolab canvas.hl-3d', (c) => !(c as HTMLCanvasElement).hidden)).toBe(true);
+    await page.waitForSelector('#herolab[data-bodies=fine]');
+    expect(await page.textContent('[data-hl=bodies]')).toBe('角色畫法：精細');
+    await page.context().close();
+  });
+
+  it('the player can switch to the plain way and back (something wrong with the fine one on this device)', async () => {
+    const page = await openGame();
+    await start(page);
+    await page.waitForSelector('#herolab[data-bodies=fine]');
+    await page.click('[data-hl=bodies]');
+    await page.waitForSelector('#herolab[data-bodies=plain]');
+    expect(await page.textContent('[data-hl=bodies]')).toBe('角色畫法：簡化');
+    expect(await page.$('#hlGlNote')).toBeNull(); // chosen, not a fault: nothing to explain
+    expect(await page.$eval('#herolab canvas.hl-3d', (c) => (c as HTMLCanvasElement).hidden)).toBe(true);
+    // Kept for the next game on this device.
+    expect(await page.evaluate(() => localStorage.getItem('proxy-war:plain-bodies'))).toBe('1');
+    await page.click('[data-hl=bodies]');
+    await page.waitForSelector('#herolab[data-bodies=fine]');
     await page.context().close();
   });
 
@@ -48,17 +69,28 @@ describe('no 3D', () => {
     await lose(false);
     await page.waitForSelector('#hlGlNote');
     expect(await page.$eval('#hlGlNote', (e) => e.textContent ?? '')).toContain('暫時收走');
+    await page.waitForSelector('#herolab[data-bodies=plain]');
     await lose(true);
     await page.waitForSelector('#hlGlNote', { state: 'detached' });
     await page.context().close();
   });
 
-  it('the character editor says so where the preview would be', async () => {
+  it('the character editor says so and paints its preview the plain way', async () => {
     const page = await openGame({ noGl: true });
     await page.click('[data-action=mmMore]');
     await page.click('#mmPanel [data-action=mmCharEditor]');
     await page.waitForSelector('#chNoGl:not([hidden])');
-    expect(await page.$eval('#chNoGl', (e) => e.textContent ?? '')).toContain('沒辦法顯示 3D 畫面');
+    expect(await page.$eval('#chNoGl', (e) => e.textContent ?? '')).toContain('簡化畫法');
+    // The preview is painted all the same: its middle is not the bare background.
+    await page.waitForFunction(() => {
+      const cv = document.querySelector('#chCanvas') as HTMLCanvasElement;
+      const g = cv.getContext('2d');
+      if (!g || !cv.width) return false;
+      const d = g.getImageData(0, 0, cv.width, cv.height).data;
+      let other = 0;
+      for (let i = 0; i < d.length; i += 4 * 7) if (Math.abs(d[i]! - 0x2a) + Math.abs(d[i + 1]! - 0x30) + Math.abs(d[i + 2]! - 0x22) > 24) other++;
+      return other > 200;
+    }, undefined, { timeout: 10_000 });
     await page.context().close();
   });
 });

@@ -139,7 +139,8 @@ export function arcadeHelpHtml(name: string, touch: boolean, bestScore: number |
     <p>蟲從四面八方來。<b>撐過六波，再殺到運輸機撤離</b>；一局大約六分鐘，輸贏都算分數。</p>
     <ul><li>${move}</li>
     <li>打倒蟲就升級，升級時上方出現「可以選強化」，點開挑一個（選的時候遊戲會停下來等你）</li>
-    <li>遠處的蟲留給你打，隊員顧你的兩側和背後、倒下會來救你。綠色武器箱只有你能撿</li></ul>
+    <li>遠處的蟲留給你打，隊員顧你的兩側和背後、倒下會來救你</li>
+    <li>地上的<b>綠色十字</b>是急救包：受傷時走過去補血。<b>橘色閃電</b>是武器箱，只有你能撿</li></ul>
     <p class="dim">${bestScore !== null ? `這台裝置的最高分：${num(bestScore)}` : '這台裝置還沒有紀錄'}。</p>
     <p><button data-hl="help" class="hl-again">開始</button> <button data-hl="levels">其他關卡</button></p>`;
 }

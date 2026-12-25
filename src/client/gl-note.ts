@@ -1,11 +1,11 @@
-// The 3D layer is not there (v0.60.1): the browser would not give the page a 3D surface, or took
-// it away. The game goes on with flat pictures; this says so in plain words, with what to try,
-// instead of leaving the player to wonder where the models went.
+// The graphics card's 3D surface is not there (v0.60.1): the browser would not give the page
+// one, or took it away. The bodies are painted the plain way meanwhile (v0.60.2, `soft-3d.ts`);
+// this says so in plain words, with what to try.
 import { esc } from './html';
 
 const TEXT = {
-  none: '這個瀏覽器現在沒辦法顯示 3D 角色，先用平面圖示代替，玩法不受影響。',
-  lost: '3D 畫面被瀏覽器暫時收走了，先用平面圖示代替；通常幾秒內會自己回來。',
+  none: '這個瀏覽器現在不讓遊戲用顯示卡畫角色，先改用簡化畫法（比較粗、可能比較慢），玩法不受影響。',
+  lost: '顯示卡畫面被瀏覽器暫時收走了，先改用簡化畫法；通常幾秒內會自己回來。',
 };
 const TRY = '按「再試一次」；還是不行就重新整理頁面，或把瀏覽器整個關掉再開。一直這樣的話，看看瀏覽器設定裡的「硬體加速」（或「圖形加速」）有沒有打開。';
 

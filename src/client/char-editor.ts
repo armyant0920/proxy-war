@@ -9,6 +9,9 @@ import { parseSpec, type ParsedSpec } from '../art/spec';
 import { claudeApp, isSampleError, sampleErrorText } from '../llm/claude-app';
 import { CREATURE_INTRO, FORMAT, HERO_INTRO, PROMPT_INTRO } from '../art/format';
 import { esc } from './html';
+import { Soft3D } from './soft-3d';
+
+const SUN = new THREE.Vector3(-4, 10, 6).normalize();
 
 const STORE = 'pw-art-models-v2';
 type ArtKind = 'units' | 'buildings';
@@ -237,7 +240,7 @@ export class CharEditor {
       }
       note('');
     } catch {
-      note('這個瀏覽器現在沒辦法顯示 3D 畫面，所以看不到預覽（零件和顏色還是可以改）。重新整理頁面，或把瀏覽器整個關掉再開，通常就會回來；一直這樣的話，看看瀏覽器設定裡的「硬體加速」有沒有打開。');
+      note('這個瀏覽器現在不讓遊戲用顯示卡畫 3D，預覽改用簡化畫法（比較粗）。重新整理頁面，或把瀏覽器整個關掉再開，通常就會回來；一直這樣的話，看看瀏覽器設定裡的「硬體加速」有沒有打開。');
     }
     void claudeApp().then(async (s) => {
       this.canSee = !!s && !!(await s.limits().catch(() => null))?.images;
@@ -390,6 +393,23 @@ export class CharEditor {
   private box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1));
   private lastSmall = 0;
 
+  /** No 3D surface: the same model painted the plain way (coarser; the small battlefield-size view is left out). */
+  private drawPlain(cv: HTMLCanvasElement, w: number, h: number): void {
+    const g = cv.getContext('2d');
+    if (!g) return;
+    const t = (performance.now() - this.t0) / 1000;
+    const len = this.def.anims?.[this.clip]?.length ?? 1;
+    pose(this.model!, this.def, this.clip, this.def.anims?.[this.clip]?.loop === false ? t % (len + 0.6) : t);
+    this.soft ??= new Soft3D();
+    const size = Soft3D.size(w, h);
+    this.soft.render(this.scene, this.camera(w, h, this.az, this.el, this.zoom), size.w, size.h, SUN);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    g.fillStyle = '#2a3022';
+    g.fillRect(0, 0, w, h);
+    g.drawImage(this.soft.canvas, 0, 0, w, h);
+  }
+  private soft: Soft3D | null = null;
+
   private camera(w: number, h: number, az: number, el: number, zoom: number): THREE.OrthographicCamera {
     const box = this.box;
     const c = box.getCenter(new THREE.Vector3());
@@ -407,10 +427,11 @@ export class CharEditor {
 
   private draw(): void {
     const gl = this.gl;
-    if (!gl || !this.model) return;
+    if (!this.model) return;
     const cv = this.q<HTMLCanvasElement>('chCanvas');
     const w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
+    if (!gl) { this.drawPlain(cv, w, h); return; }
     // Phones report 3x pixels; 2x looks the same here and draws less than half as much.
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) gl.setSize(w * dpr, h * dpr, false);

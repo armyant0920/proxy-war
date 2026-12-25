@@ -54,6 +54,29 @@ describe('蟲海（單局）', () => {
     await page.context().close();
   }, 240_000);
 
+  it('phone held upright: the mission panel opens and folds again while the clock runs (v0.60.2)', async () => {
+    const phone = await openGame({ viewport: { width: 384, height: 822 }, touch: true });
+    await phone.tap('[data-action=mmArcade]');
+    await phone.waitForSelector('#herolab.squad:not([hidden])');
+    await phone.tap('#hlHelp [data-hl=help]');
+    await phone.waitForFunction(() => (document.querySelector('#hlMission')?.textContent ?? '').includes('撐住'));
+    const folded = () => phone.evaluate(() => document.querySelector('#hlMission')!.classList.contains('folded'));
+    expect(await folded()).toBe(true);
+    await phone.tap('#hlMission [data-hl=mission]');
+    expect(await folded()).toBe(false);
+    // The button is the same one a second later (its text beside it has been rewritten meanwhile):
+    // a button replaced under the finger never gets the tap.
+    await phone.evaluate(() => { (window as unknown as { __tog: Element | null }).__tog = document.querySelector('#hlMission [data-hl=mission]'); });
+    const c = await clock(phone);
+    await phone.waitForFunction((c0) => /還有\s*(\d+:\d+)/.exec(document.querySelector('#hlMission')?.textContent ?? '')?.[1] !== c0, c, { timeout: 10_000 });
+    expect(await phone.evaluate(() => (window as unknown as { __tog: Element | null }).__tog === document.querySelector('#hlMission [data-hl=mission]'))).toBe(true);
+    await phone.tap('#hlMission [data-hl=mission]', { timeout: 5_000 });
+    expect(await folded()).toBe(true);
+    await phone.tap('#hlMission [data-hl=mission]', { timeout: 5_000 });
+    await phone.tap('#hlMission [data-hl=mission]', { timeout: 5_000 });
+    expect(await folded()).toBe(true);
+  }, 90_000);
+
   it('phone: the counter and the upgrade button do not sit on each other or on the sticks', async () => {
     const phone = await openGame({ viewport: { width: 844, height: 390 }, touch: true });
     await toArcade(phone, true);

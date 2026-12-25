@@ -156,7 +156,9 @@ export function squadPlan(obs: Observation, humans: number[] = []): Map<number, 
   helpers.forEach((p, i) => {
     const h0 = hs.get(p)!;
     let near = -1;
-    loot.forEach((x, j) => { if (d2(h0, x) <= LOOT * LOOT && (near < 0 || d2(h0, x) < d2(h0, loot[near]!) - 1e-9)) near = j; });
+    // (Not a first-aid kit while unhurt: it would stand on it without taking it.)
+    const useful = (x: { kind: string }) => { const d = obs.content.props[x.kind]?.drop; return !(d?.heal && !d.upgrade && !d.weapons?.length && h0.hp >= h0.maxHp); };
+    loot.forEach((x, j) => { if (useful(x) && d2(h0, x) <= LOOT * LOOT && (near < 0 || d2(h0, x) < d2(h0, loot[near]!) - 1e-9)) near = j; });
     if (near >= 0) { const x = loot.splice(near, 1)[0]!; plan.set(p, { go: { x: x.x, y: x.y } }); return; }
     const o = jobs[i % Math.max(1, jobs.length)];
     if (!o) return;
