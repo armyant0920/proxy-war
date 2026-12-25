@@ -9,6 +9,7 @@ import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
 import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
+import { glDraws, Soft3D } from './soft-3d';
 import { creatureModels } from '../art/heroes';
 import { Tracers, type Muzzle } from './tracers-3d';
 
@@ -109,6 +110,10 @@ function shade(hex: string, k: number): string {
 export class Hero3D {
   canvas = document.createElement('canvas');
   private gl: THREE.WebGLRenderer | null = null;
+  private soft = new Soft3D();
+  private sun = new THREE.Vector3(-4, 10, 6).normalize();
+  /** The player asked for the plain way of drawing (something is wrong with the 3D one on this device). */
+  plain = false;
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   private bodies = new Map<number, Body>();
@@ -151,6 +156,9 @@ export class Hero3D {
   private makeRenderer(antialias: boolean): THREE.WebGLRenderer {
     const gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     gl.setClearColor(0x000000, 0);
+    // A surface that is there but draws nothing counts as none (the bodies would be invisible).
+    this.blank = !glDraws(gl);
+    if (this.blank) { gl.dispose(); throw new Error('blank'); }
     // The browser can take the drawing surface away mid-game (the graphics driver restarted, too
     // many 3D pages open) and give it back later. While it is gone the bodies are drawn flat (as
     // when there is no 3D at all), not left invisible; when it is back, three.js sets itself up again.
@@ -164,14 +172,38 @@ export class Hero3D {
   /** How many times it was taken away (for problem reports). */
   private losses = 0;
 
-  /** Bodies are drawn here now: there is a 3D surface and the browser has not taken it away. */
-  get usable(): boolean {
-    return !this.failed && !this.lost && !!this.gl;
+  /** The surface was there but drew nothing when tried. */
+  private blank = false;
+
+  /** Bodies are drawn here: by the graphics card, or (without it) painted the plain way. */
+  readonly usable = true;
+
+  /** The graphics card draws them now: there is a 3D surface, it works, and the browser has not taken it away. */
+  get hardware(): boolean {
+    return !this.plain && !this.failed && !this.lost && !!this.gl;
+  }
+
+  /**
+   * This frame's picture, by whichever way works now: on the 3D surface (returned, shown as its
+   * own layer), or painted the plain way straight onto the field's picture `into` (null returned).
+   */
+  private present(cam: Camera, dpr: number, into?: CanvasRenderingContext2D): HTMLCanvasElement | null {
+    if (this.hardware) {
+      const w = Math.round(cam.viewW * dpr), h = Math.round(cam.viewH * dpr);
+      if (this.canvas.width !== w || this.canvas.height !== h) this.gl!.setSize(w, h, false);
+      this.gl!.render(this.scene, this.cam);
+      return this.canvas;
+    }
+    if (!into) return null;
+    const { w, h } = Soft3D.size(cam.viewW, cam.viewH);
+    this.soft.render(this.scene, this.cam, w, h, this.sun);
+    this.soft.blit(into, into.canvas.width, into.canvas.height);
+    return null;
   }
 
   /** No 3D surface: ask the browser again (it refuses while its graphics process is down, and gives one later). True: there is one now. */
   retry(): boolean {
-    if (!this.failed) return this.usable;
+    if (!this.failed) return this.hardware;
     const old = this.canvas;
     this.canvas = document.createElement('canvas');
     this.canvas.className = old.className;
@@ -183,18 +215,24 @@ export class Hero3D {
     } catch {
       this.failed = true;
     }
-    return this.usable;
+    return this.hardware;
+  }
+
+  /** Something was painted the plain way in the last frame (it is the way in use, and it works). */
+  get painted(): boolean {
+    return !this.hardware && this.soft.tris > 0;
   }
 
   /** For problem reports: is there 3D, was it lost, and what draws it. */
-  report(): { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string } {
+  report(): { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string; blank?: boolean; plain?: boolean; softMs?: number; softTris?: number } {
     let gpu: string | undefined;
     try {
       const c = this.gl?.getContext();
       const ext = c?.getExtension('WEBGL_debug_renderer_info');
       gpu = c ? String(c.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : c.RENDERER)) : undefined;
     } catch { /* not told: fine */ }
-    return { state: this.failed ? 'none' : this.lost ? 'lost' : 'ok', losses: this.losses, ...(gpu ? { gpu } : {}) };
+    const soft = this.hardware ? {} : { softMs: Math.round(this.soft.ms * 10) / 10, softTris: this.soft.tris };
+    return { state: this.failed ? 'none' : this.lost ? 'lost' : 'ok', losses: this.losses, ...(gpu ? { gpu } : {}), ...(this.blank ? { blank: true } : {}), ...(this.plain ? { plain: true } : {}), ...soft };
   }
 
   /**
@@ -202,13 +240,13 @@ export class Hero3D {
    * was made with, so this makes a new one in the old one's place.
    */
   setAntialias(on: boolean): void {
-    if (this.failed || !this.gl) return;
+    if (!this.hardware) return;
     const old = this.canvas;
-    this.gl.dispose();
+    this.gl!.dispose();
     this.canvas = document.createElement('canvas');
     this.canvas.className = old.className;
     old.replaceWith(this.canvas);
-    this.gl = this.makeRenderer(on);
+    try { this.gl = this.makeRenderer(on); } catch { this.gl = null; this.failed = true; }
   }
 
   /** How many batches the graphics card was given for the last frame (the frame meter). */
@@ -228,7 +266,7 @@ export class Hero3D {
 
   /** Bullets are drawn here (the 2D layer leaves them out) while this layer draws. */
   get drawsShots(): boolean {
-    return this.usable && !this.canvas.hidden;
+    return this.hardware && !this.canvas.hidden;
   }
 
   /** Does this unit's model show its own flash at the gun (the 2D flash at its feet is left out)? */
@@ -320,13 +358,12 @@ export class Hero3D {
    * `follow`: the follow view — the camera stands behind (hx, hy) looking the way (fx, fy), and
    * that ground point shows at screen pixel (sx, sy). Without it: north up, as the 2D camera.
    */
-  render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number, follow?: { hx: number; hy: number; fx: number; fy: number; sx: number; sy: number }): HTMLCanvasElement | null {
-    if (!this.gl || this.lost) return null;
+  render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number, follow?: { hx: number; hy: number; fx: number; fy: number; sx: number; sy: number }, into?: CanvasRenderingContext2D): HTMLCanvasElement | null {
     // Turning goes by time, not frames: a phone drawing 30 frames a second turns as fast as a PC at 144.
     const dt = Math.min(0.1, Math.max(0, (now - (this.lastNow || now)) / 1000));
     this.lastNow = now;
-    const w = Math.round(cam.viewW * dpr), h = Math.round(cam.viewH * dpr);
-    if (this.canvas.width !== w || this.canvas.height !== h) this.gl.setSize(w, h, false);
+    // Painted without the graphics card: new bodies are built with far fewer triangles (they are painted in flat facets anyway).
+    this.bugs.coarse = !this.hardware;
     const sinE = Math.sin(this.el * DEG), cosE = Math.cos(this.el * DEG);
     const z = cam.zoom;
     // A ground point at the screen's centre, and the camera looking at it from the tilt.
@@ -364,7 +401,7 @@ export class Hero3D {
         g = new THREE.Group();
         // Obstacles never bend: two meshes each instead of two per part (far fewer batches for
         // the graphics card each frame), pieces still falling off in the same order.
-        const merged = mergeStatic(build(def, ['#888888', '#555555'], 'toon'));
+        const merged = mergeStatic(build(def, ['#888888', '#555555'], this.bugs.coarse ? 'lowpoly' : 'toon', this.bugs.coarse));
         g.add(merged.group);
         g.userData.merged = merged;
         g.position.set(p.tx + p.w / 2, 0, p.ty + p.h / 2);
@@ -404,7 +441,7 @@ export class Hero3D {
       live.add(u.id);
       let b = this.bodies.get(u.id);
       if (!b) {
-        const model = build(def, [playerColor(u.owner), shade(playerColor(u.owner), 0.6)], 'toon');
+        const model = build(def, [playerColor(u.owner), shade(playerColor(u.owner), 0.6)], this.bugs.coarse ? 'lowpoly' : 'toon', this.bugs.coarse);
         mergeByBone(model); // far fewer meshes for the graphics card; the bones move them as before
         const root = new THREE.Group();
         root.add(model);
@@ -488,8 +525,7 @@ export class Hero3D {
       }
     }
     this.tracers.draw(obs, prev, alpha, (owner) => this.muzzle(owner));
-    this.gl.render(this.scene, this.cam);
-    return this.canvas;
+    return this.present(cam, dpr, into);
   }
 
   /** One creature into its kind's batch: smoothed facing, its clip and moment. */
@@ -545,7 +581,6 @@ export class Hero3D {
 
   /** Pose the batches for these creature types now (a level's start), not when the first one shows up. */
   prewarm(types: string[]): void {
-    if (this.failed) return;
     for (const t of types) if (this.creatureDefs[t]) this.bugs.prepare(t);
   }
 

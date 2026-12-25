@@ -63,12 +63,16 @@ export type Look = 'toon' | 'lowpoly' | 'pixel';
 
 const DEG = Math.PI / 180;
 
-function shapeGeometry(p: PartDef, low: boolean): THREE.BufferGeometry {
+function shapeGeometry(p: PartDef, low: boolean, coarse = false): THREE.BufferGeometry {
   const s = p.size ?? [1, 1, 1];
   const n = (i: number, d: number) => s[i] ?? d;
-  const seg = p.seg ?? (low ? { sphere: 7, cyl: 7, cone: 6, capsule: 6, torus: 10, lathe: 7 }[p.shape as string] : undefined);
+  // Coarse (painted without the graphics card, `soft-3d.ts`): as few triangles as still read as the shape.
+  const seg = coarse
+    ? Math.min(p.seg ?? 99, { sphere: 6, cyl: 6, cone: 5, capsule: 5, torus: 8, lathe: 6 }[p.shape as string] ?? 6)
+    : p.seg ?? (low ? { sphere: 7, cyl: 7, cone: 6, capsule: 6, torus: 10, lathe: 7 }[p.shape as string] : undefined);
   switch (p.shape) {
     case 'box':
+      if (coarse) return new THREE.BoxGeometry(n(0, 1), n(1, 1), n(2, 1));
       return new RoundedBoxGeometry(n(0, 1), n(1, 1), n(2, 1), 1, Math.min(p.round ?? 0.02, Math.min(n(0, 1), n(1, 1), n(2, 1)) / 2.01));
     case 'sphere': {
       const k = seg ?? 14;
@@ -81,7 +85,7 @@ function shapeGeometry(p: PartDef, low: boolean): THREE.BufferGeometry {
     case 'cone':
       return new THREE.ConeGeometry(n(0, 0.5), n(1, 1), seg ?? 16);
     case 'capsule':
-      return new THREE.CapsuleGeometry(n(0, 0.2), n(1, 0.5), 3, seg ?? 10);
+      return new THREE.CapsuleGeometry(n(0, 0.2), n(1, 0.5), coarse ? 1 : 3, seg ?? 10);
     case 'torus':
       return new THREE.TorusGeometry(n(0, 0.5), n(1, 0.1), 6, seg ?? 16, (p.arc ?? 360) * DEG);
     case 'lathe':
@@ -146,7 +150,7 @@ function colourOf(def: ModelDef, slot: string, team: [string, string]): string {
 }
 
 /** Build the model for one team colour: bones are groups, parts are meshes under their bone. */
-export function build(def: ModelDef, team: [string, string], look: Look = 'toon'): THREE.Group {
+export function build(def: ModelDef, team: [string, string], look: Look = 'toon', coarse = false): THREE.Group {
   ramps ??= { toon: ramp([70, 160, 255]), low: ramp([95, 150, 205, 255]) };
   const low = look === 'lowpoly';
   const root = new THREE.Group();
@@ -182,7 +186,7 @@ export function build(def: ModelDef, team: [string, string], look: Look = 'toon'
   def.parts.forEach((p, index) => {
     const bone = bones[p.bone ?? 'root'];
     if (!bone) throw new Error(`零件掛在不存在的骨架「${p.bone}」上`);
-    const geo = shapeGeometry(p, low);
+    const geo = shapeGeometry(p, low, coarse);
     // Two-tone: each corner gets a colour from the bottom (shade) to the top (colour) of the part.
     if (p.shade) paint(geo, colourOf(def, p.shade, team), colourOf(def, p.color ?? 'team', team));
     // Low-poly: one normal per face, so every facet reads as a flat plane (the ink line keeps

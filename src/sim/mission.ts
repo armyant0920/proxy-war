@@ -38,6 +38,9 @@ export function levelSteps(level: Level): LevelStep[] {
   return [...(sw ? [{ do: 'switches' as const }] : []), { do: 'bomb' as const }, { do: 'extract' as const }];
 }
 
+/** Supplies on the ground from the start: layout character → prop type (weapon crates on W unless the level says otherwise). */
+const supplies = (level: Level): Record<string, string> => level.supplies ?? { W: 'arms' };
+
 /** Layout characters that mark mission spots (not walls, props or creatures). */
 const MARKS = new Set(['S', 'B', 'X', 'Z', 'K', 'Y', 'Q', 'W']);
 
@@ -47,7 +50,7 @@ function parse(level: Level): Parsed {
   const terrain = new Uint8Array(width * height);
   const steps = levelSteps(level);
   const doorChars = new Set(['D', ...steps.filter((s) => s.do === 'switches' && s.opens).map((s) => s.opens!)]);
-  const markChars = new Set([...MARKS, ...steps.flatMap((s) => [s.at, s.to]).filter((c): c is string => !!c)]);
+  const markChars = new Set([...MARKS, ...Object.keys(supplies(level)), ...steps.flatMap((s) => [s.at, s.to]).filter((c): c is string => !!c)]);
   const starts: { x: number; y: number }[] = [];
   const marks: Record<string, Vec[]> = {};
   const props: Parsed['props'] = [];
@@ -129,6 +132,10 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
   }
   const steps = levelSteps(level);
   for (const st of steps) for (const k of st.waves?.kinds ?? []) if (!content.units[k]) throw new Error(`step ${st.do}: unknown creature ${k} in its waves`);
+  for (const [mark, kind] of Object.entries(level.supplies ?? {})) {
+    if (mark.length !== 1) throw new Error(`supplies: '${mark}' must be one character of the layout`);
+    if (!content.props[kind]?.drop) throw new Error(`supplies: '${mark}' lays ${kind}, which is not a prop with a drop`);
+  }
   const mission: Mission = {
     phase: PHASE[steps[0]!.do],
     steps: steps.map((st) => ({ do: st.do, text: st.text ?? '', ...(st.opens ? { opens: st.opens } : {}), ...(st.waves ? { waves: { ...st.waves, kinds: [...st.waves.kinds] } } : {}) })),
@@ -166,8 +173,8 @@ export function createMission(level: Level, content: Content, seed = 1, humans: 
     ...(level.leaderFirst ? { leaderFirst: true } : {}),
   };
   state.mission = mission;
-  // Weapon crates the level lays out (W): supplies of the 'arms' kind from the start.
-  layPickups(state, 'arms', parsed.marks.W ?? []);
+  // Supplies the level lays out (weapon crates, first-aid kits): on the ground from the start.
+  for (const [mark, kind] of Object.entries(supplies(level)).sort(([a], [b]) => (a < b ? -1 : 1))) layPickups(state, kind, parsed.marks[mark] ?? []);
   // Carried in (a campaign's kit): every seat the same, none favoured.
   const carried = (start.talents ?? []).filter((t) => typeof t === 'string' && !!content.talents[t]);
   SQUAD_SEATS.forEach((pid, i) => {

@@ -32,7 +32,10 @@ export function updatePickups(state: GameState, heroes: Unit[]): void {
   m.pickups = m.pickups.filter((k) => {
     // With a person leading and `leaderFirst`, weapons on the ground are the people's: teammates walk past them.
     const forPeople = !!m.leaderFirst && m.humans.length > 0 && !!state.content.props[k.kind]?.drop?.weapons?.length;
-    const u = heroes.find((h) => (h.x - k.x) * (h.x - k.x) + (h.y - k.y) * (h.y - k.y) <= REACH * REACH && !(forPeople && !m.humans.includes(h.owner)));
+    // Something that only heals stays on the ground for whoever needs it: nobody unhurt uses it up by walking past.
+    const d = state.content.props[k.kind]?.drop;
+    const healOnly = !!d?.heal && !d.upgrade && !d.weapons?.length;
+    const u = heroes.find((h) => (h.x - k.x) * (h.x - k.x) + (h.y - k.y) * (h.y - k.y) <= REACH * REACH && !(forPeople && !m.humans.includes(h.owner)) && !(healOnly && h.hp >= maxHp(state, h)));
     if (!u) return true;
     take(state, u, k.kind);
     m.taken = { by: u.owner, kind: k.kind, tick: state.tick };

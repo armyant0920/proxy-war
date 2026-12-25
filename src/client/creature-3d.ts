@@ -21,6 +21,8 @@ const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3
 const C = new THREE.Color();
 
 export class CreatureBatch {
+  /** New batches are built with far fewer triangles (for painting without the graphics card). */
+  coarse = false;
   private kinds = new Map<string, Kind>();
   private cap = 24;
 
@@ -52,7 +54,7 @@ export class CreatureBatch {
       const n = def.anims?.[clip] ? FRAMES[clip]! : 1;
       frames[clip] = [];
       for (let i = 0; i < n; i++) {
-        const model = build(def, ['#888888', '#555555'], 'toon');
+        const model = build(def, ['#888888', '#555555'], this.coarse ? 'lowpoly' : 'toon', this.coarse);
         const len = def.anims?.[clip]?.length ?? 1;
         pose(model, def, def.anims?.[clip] ? clip : 'idle', (i / n) * len);
         const merged = mergeStatic(model);

@@ -472,6 +472,11 @@ export interface LevelStep {
 }
 
 export interface Level {
+  /**
+   * Supplies lying on the ground from the start: a layout character → the prop type whose `drop`
+   * says what they give (v0.60.2). Not given: `{ W: 'arms' }`, as before.
+   */
+  supplies?: Record<string, string>;
   name: string;
   /** The mission, step by step (v0.55). Absent: switches (if any), the bomb, then the way out. */
   steps?: LevelStep[];

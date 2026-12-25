@@ -22,6 +22,7 @@ import { Renderer } from './render';
 import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
 import { GlNote } from './gl-note';
+import { drawPickup } from './pickup-icon';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
 import { CampaignUi, radio } from './campaign';
@@ -202,6 +203,7 @@ export class HeroLab {
         <button class="sq-only" data-hl="restart">重新開始</button>
         <button class="sq-only" data-hl="export" title="把這一局存成檔案，拖進和 Claude 的對話就能一起查發生了什麼">匯出這一局</button>
         <span class="grow"></span>
+        <button data-hl="bodies" title="角色看不到、怪怪的或畫面很卡時換一種畫法：「精細」用顯示卡畫，「簡化」不用">角色畫法：精細</button>
         <button data-hl="mute" title="遊戲音效（在「更多 → 音效編輯器」可以改）">聲音：開</button>
         <button class="sq-only" data-hl="music" title="背景音樂（在「更多 → 音效編輯器」的「音樂」可以改）">音樂：開</button>
         <button data-hl="help" title="快捷鍵 H">操作說明</button>
@@ -224,7 +226,8 @@ export class HeroLab {
     this.renderer = new Renderer(this.canvas, this.cam);
     this.h3d = new Hero3D();
     this.renderer.bodies = (u) => this.h3d.has(u);
-    this.renderer.fx.propBodies = this.h3d.failed;
+    this.renderer.fx.propBodies = false; // (obstacles are bodies too: drawn by the 3D layer, with or without the graphics card)
+    this.h3d.plain = (() => { try { return localStorage.getItem(PLAIN_KEY) === '1'; } catch { return false; } })();
     this.renderer.fx.headLift = (u, z) => this.h3d.headLift(u, z);
     // Bullets and gun flashes come from the 3D model's gun, not the shooter's feet.
     this.renderer.fx.drawShots = () => !this.h3d.drawsShots;
@@ -237,17 +240,19 @@ export class HeroLab {
     const dpr = () => Math.min(1.5, window.devicePixelRatio || 1);
     this.h3d.canvas.className = 'hl-3d';
     this.canvas.after(this.h3d.canvas);
-    this.renderer.midLayer = (_ctx, r) => {
-      // No 3D surface (never given, or taken away): props and bodies are drawn flat, and the player is told.
-      this.renderer.fx.propBodies = !this.h3d.usable;
+    this.renderer.midLayer = (ctx, r) => {
+      // No 3D surface (never given, or taken away): the bodies are painted the plain way onto this picture, and the player is told.
       this.glNote.render(this.root, this.h3d.report().state);
       if (this.diag.gl) { this.h3d.canvas.hidden = true; return; }
       const t0 = performance.now();
       const pv = this.pivot;
       const c = this.h3d.render(r.obs, r.prev, r.alpha, this.cam, r.now, dpr(), this.mode === 'follow'
         ? { hx: pv.hx, hy: pv.hy, fx: Math.cos(this.heading), fy: Math.sin(this.heading), sx: pv.x, sy: pv.y }
-        : undefined);
+        : undefined, ctx);
       this.h3d.canvas.hidden = !c;
+      // (Which way the bodies are drawn, readable from outside: tests, and anyone looking at the page.)
+      const way = this.h3d.hardware ? 'fine' : this.h3d.painted ? 'plain' : 'plain-empty';
+      if (this.root.dataset.bodies !== way) { this.root.dataset.bodies = way; this.renderTop(); }
       // Drawn but not shown: the layer stays out of the picture without being dropped from it.
       this.h3d.canvas.style.visibility = this.diag.glhide ? 'hidden' : '';
       this.perf.gl += performance.now() - t0;
@@ -1387,13 +1392,25 @@ export class HeroLab {
       : '';
     // Folded (the default): just what to do now, on one line; tap 「任務」 for the rest.
     const open = this.missionOpen;
-    const head = `<button class="hl-mtog" data-hl="mission" aria-expanded="${open}">任務 ${open ? '▾' : '▸'}</button> `;
     const short = line.split('<br>')[0]!;
     const html = open
-      ? `${head}${line}${m.step.text && m.phase !== 'won' && m.phase !== 'lost' ? `<br><span class="dim">${esc(m.step.text)}</span>` : ''}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
-      : `${head}${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
+      ? `${line}${m.step.text && m.phase !== 'won' && m.phase !== 'lost' ? `<br><span class="dim">${esc(m.step.text)}</span>` : ''}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
+      : `${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
     panel.classList.toggle('folded', !open);
-    if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
+    // The fold button is made once and stays: the text beside it is rewritten many times a second
+    // (timers, bars), and a button replaced between finger down and finger up never gets its tap
+    // (v0.60.2: on a phone the panel opened, then could not be folded again).
+    let tog = panel.querySelector('.hl-mtog') as HTMLButtonElement | null;
+    let body = panel.querySelector('.hl-mbody') as HTMLElement | null;
+    if (!tog || !body) {
+      panel.innerHTML = '<button class="hl-mtog" data-hl="mission"></button> <span class="hl-mbody"></span>';
+      tog = panel.querySelector('.hl-mtog') as HTMLButtonElement;
+      body = panel.querySelector('.hl-mbody') as HTMLElement;
+      panel.dataset.html = '';
+    }
+    const label = `任務 ${open ? '▾' : '▸'}`;
+    if (tog.textContent !== label) { tog.textContent = label; tog.setAttribute('aria-expanded', String(open)); }
+    if (panel.dataset.html !== html) { body.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
     const show = !!job && (!this.working() || !!job.carrier);
     act.hidden = !show;
@@ -1451,19 +1468,8 @@ export class HeroLab {
       g.textAlign = 'center';
       g.fillText(u.downed.revive > 0 ? '救援中' : `倒下 ${Math.ceil(u.downed.in / TICK_RATE)} 秒`, c.x, c.y - r - 4);
     }
-    // Supplies on the ground: a green crate that pulses (walk over it to take it).
-    for (const k of this.obs.mission?.pickups ?? []) {
-      const c = this.cam.toScreen(k.x, k.y);
-      const r = 0.35 * z;
-      g.fillStyle = `rgba(120,230,140,${0.55 + 0.35 * pulse})`;
-      g.strokeStyle = 'rgba(230,255,230,0.95)';
-      g.lineWidth = 2;
-      g.fillRect(c.x - r, c.y - r, r * 2, r * 2);
-      g.strokeRect(c.x - r, c.y - r, r * 2, r * 2);
-      g.fillStyle = 'rgba(255,255,255,0.95)';
-      g.fillRect(c.x - r * 0.15, c.y - r * 0.6, r * 0.3, r * 1.2);
-      g.fillRect(c.x - r * 0.6, c.y - r * 0.15, r * 1.2, r * 0.3);
-    }
+    // Supplies on the ground (walk over one to take it).
+    for (const k of this.obs.mission?.pickups ?? []) drawPickup(g, this.cam.toScreen(k.x, k.y), 0.35 * z, pulse, !!this.obs.content.props[k.kind]?.drop?.weapons?.length);
   }
 
   /** Mission spots on the field, and what teammates say. */
@@ -1901,6 +1907,8 @@ export class HeroLab {
   private renderTop(): void {
     const mute = this.root.querySelector('[data-hl="mute"]');
     if (mute) mute.textContent = isMuted() ? '聲音：關' : '聲音：開';
+    const bodies = this.root.querySelector('[data-hl="bodies"]');
+    if (bodies) bodies.textContent = this.h3d.hardware ? '角色畫法：精細' : '角色畫法：簡化';
     const music = this.root.querySelector('[data-hl="music"]');
     if (music) music.textContent = isMusicOff() ? '音樂：關' : '音樂：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
@@ -2039,6 +2047,15 @@ export class HeroLab {
       case 'tab': case 'keep': case 'drop': case 'pick': case 'levels': this.campClick(k, v); return;
       case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
+      case 'bodies': {
+        // Fine ↔ plain. Asking for fine when the browser has no 3D surface asks the browser again.
+        const plain = this.h3d.hardware;
+        this.h3d.plain = plain;
+        try { localStorage.setItem(PLAIN_KEY, plain ? '1' : '0'); } catch { /* not kept: fine */ }
+        if (!plain && !this.h3d.retry()) this.toast('這個瀏覽器現在沒辦法用顯示卡畫角色，先維持簡化畫法');
+        this.renderTop();
+        return;
+      }
       case 'music': setMusicOff(!isMusicOff()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
       case 'perfoff': {
@@ -2091,7 +2108,7 @@ export class HeroLab {
         this.talentOpen = false;
         return;
       case 'glnote':
-        if (v === 'retry') this.toast(this.h3d.retry() ? '3D 角色回來了' : '還是沒辦法：重新整理頁面，或把瀏覽器整個關掉再開');
+        if (v === 'retry') { this.toast(this.h3d.retry() ? '精細畫法回來了' : '還是沒辦法：重新整理頁面，或把瀏覽器整個關掉再開'); this.renderTop(); }
         else this.glNote.close(this.h3d.report().state);
         return;
       case 'talentopen':
@@ -2104,6 +2121,7 @@ export class HeroLab {
 
 /** Whether the mission panel is unfolded (kept between visits; folded unless the player opened it). */
 const MISSION_OPEN_KEY = 'proxy-war:mission-open';
+const PLAIN_KEY = 'proxy-war:plain-bodies';
 
 /** About where shots fly (tiles up): a hit flashes there, not on the ground. */
 const GUN_HEIGHT = 0.9;
