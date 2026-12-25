@@ -53,6 +53,14 @@ export function describeCommand(c: Command, state?: GameState, pid?: number): st
       return `選英雄：${C.content.units[c.hero]?.name ?? c.hero}`;
     case 'interact':
       return `執行任務 #${fixed(c.objectiveId, 0)}`;
+    case 'startMission':
+      return '開始任務';
+    case 'reload':
+      return `裝填技能 ${fixed(c.slot, 0)}`;
+    case 'roll':
+      return '翻滾閃避';
+    case 'breakProp':
+      return `打掉障礙物 #${fixed(c.propId, 0)}`;
     case 'useSkill': {
       const h = state?.players[pid ?? -1]?.hero;
       const skill = h ? C.content.heroes[h.id]?.skills[c.slot] : undefined;

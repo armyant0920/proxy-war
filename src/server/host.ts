@@ -35,7 +35,7 @@ else {
     if (e.code === 'EADDRINUSE') fail(`埠號 ${port} 已經被佔用（可能已經開了一個主機）。改用別的埠號：proxy-war-host --port ${port + 1}`);
     else fail(`主機發生錯誤：${e.message}`);
   });
-  serve({ port, kind: 'host', clientHtml: __CLIENT_HTML__, maxRooms: arg('max-rooms') ? Number(arg('max-rooms')) : undefined }).then(({ port: p }) => {
+  serve({ port, kind: 'host', clientHtml: __CLIENT_HTML__, maxRooms: arg('max-rooms') ? Number(arg('max-rooms')) : undefined, allowOrigins: arg('allow-origin')?.split(',').map((s) => s.trim()).filter(Boolean) }).then(({ port: p }) => {
     const local = `http://localhost:${p}`;
     const lan = lanAddresses();
     console.log(`proxy-war 主機 ${BUILD} 已啟動`);

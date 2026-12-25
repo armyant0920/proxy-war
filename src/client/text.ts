@@ -1,4 +1,4 @@
-import type { Order, RejectReason } from '../sim/index';
+import { TICK_RATE, type Order, type RejectReason } from '../sim/index';
 
 export const REASON_TEXT: Record<RejectReason, string> = {
   GAME_OVER: '遊戲已結束',
@@ -9,6 +9,7 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   BUILDING_NOT_READY: '建築尚未完成',
   CANNOT_PRODUCE: '這棟建築不能生產該單位',
   QUEUE_FULL: '排隊生產的已經滿了',
+  NO_LARVAE: '幼體不夠：等一下就會長出來，多佔有收入的據點長得更快',
   NOT_ENOUGH_RESOURCES: '資源不足',
   POP_CAP: '人口已達上限',
   QUEUE_EMPTY: '沒有排隊中的生產',
@@ -36,6 +37,7 @@ export const REASON_TEXT: Record<RejectReason, string> = {
   FORTIFIED: '敵方在這個據點範圍內還有建築，要全部打掉才能佔',
   NO_MISSION: '這裡沒有這個任務',
   NOT_NOW: '現在還不能做這件事',
+  CARRYING: '手上搬著東西，不能開火（再按一次那個東西就放下）',
 };
 
 const GATEWAY_TEXT: Record<string, string> = {
@@ -78,6 +80,10 @@ export function orderText(o: Order | undefined, hasTarget: boolean): string {
       return '撤退回血';
     case 'interact':
       return '執行任務';
+    case 'dodge':
+      return '閃避';
+    case 'breakProp':
+      return '打掉障礙物';
   }
 }
 
@@ -100,7 +106,8 @@ export const HELP_HTML = `
 <tr><td>E / R</td><td>英雄技能 1／2（指定地點或敵人的技能：按下後左鍵點目標）</td></tr>
 <tr><td>F</td><td>選取英雄並移動鏡頭</td></tr>
 <tr><td>C / T / B</td><td>蓋採集點／防禦塔／兵營（左鍵放置；採集點要蓋在己方據點範圍內，塔和兵營也可以蓋在主堡附近）</td></tr>
-<tr><td>Q / W</td><td>選中建築時生產第 1 / 2 種單位；Shift＋Q／W 或 Shift＋點按鈕一次排滿（最多 5 個，看錢和人口）。建築右上角的數字是排隊中的數量</td></tr>
+<tr><td>Q / W / Z / X</td><td>選中建築時生產第 1～4 種單位；Shift＋按鍵或 Shift＋點按鈕一次排滿（最多 5 個，看錢和人口）。建築右上角的數字是排隊中的數量</td></tr>
+<tr><td>蟲族</td><td>沒有兵營：單位都從主巢孵化，要用「幼體」（頂部列看得到數量），所有的卵同時孵化。有收入的據點越多，幼體長得越快、能存得越多</td></tr>
 <tr><td>Ctrl＋1~9 / 1~9</td><td>編隊 / 選取編隊</td></tr>
 <tr><td>方向鍵、滑鼠推到螢幕邊緣、中鍵拖曳</td><td>移動鏡頭（上下邊緣在頂部列和底部面板上也有效）</td></tr>
 <tr><td>滾輪</td><td>縮放</td></tr>
@@ -157,3 +164,9 @@ export const TALENT_TEXT: Record<string, string> = {
   van_hp: '生命上限 +25%',
   van_leech: '攻擊時吸血 20%',
 };
+
+/** Game time as m:ss. */
+export function fmtTime(tick: number): string {
+  const s = Math.floor(tick / TICK_RATE);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

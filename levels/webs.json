@@ -1,0 +1,194 @@
+{
+  "name": "研究所中庭",
+  "hero": "trooper_follow",
+  "brief": "研究員留下四份樣本，每一份都要站在旁邊採集十秒，再守住中庭的分析儀。刺針蟲會先瞄準（紅線）再射出直直飛的刺：採集的人躲在掩體後面，其他人去把牠打掉。",
+  "creatures": {
+    "m": "swarmer",
+    "p": "spitter",
+    "k": "stinger"
+  },
+  "waitForOrders": true,
+  "respawn": 15,
+  "downed": {
+    "bleed": 20,
+    "revive": 3
+  },
+  "switchHold": 8,
+  "bombHold": 22,
+  "bombTimer": 55,
+  "reach": {
+    "switch": 1.3,
+    "bomb": 1.6,
+    "extract": 3
+  },
+  "growth": {
+    "levels": [
+      0,
+      80,
+      190,
+      300,
+      430,
+      600,
+      850
+    ],
+    "step": 40,
+    "pool": [
+      "up_rifle_dmg",
+      "up_rifle_fast",
+      "up_rifle_long",
+      "up_shot_dmg",
+      "up_shot_wide",
+      "up_nade_big",
+      "up_nade_fast",
+      "up_conc",
+      "up_armor",
+      "up_suit",
+      "up_light",
+      "up_mag",
+      "up_reload",
+      "up_burn",
+      "up_mark",
+      "up_pierce",
+      "up_slug",
+      "up_nade_stun",
+      "up_nade_fire"
+    ]
+  },
+  "waves": {
+    "first": 45,
+    "every": 30,
+    "size": 8,
+    "cap": 22,
+    "perNest": 8,
+    "kinds": [
+      "swarmer",
+      "swarmer",
+      "swarmer",
+      "stinger",
+      "spitter"
+    ],
+    "extractEvery": 15,
+    "rallyAt": 4
+  },
+  "crevices": {
+    "first": 40,
+    "every": 45,
+    "size": 3,
+    "cap": 4,
+    "kinds": [
+      "swarmer",
+      "stinger"
+    ]
+  },
+  "layout": [
+    "################################################",
+    "#n.....................##.....................n#",
+    "#..cc..............g...##.....p................#",
+    "#.....Q.........m......##....m.................#",
+    "#......m....x..........##.....m.......Q........#",
+    "#.......m........k..x..##......................#",
+    "#......................##......................#",
+    "###########....##################....###########",
+    "#..............................................#",
+    "#.H.......k....r...........v.....k..........r..#",
+    "#.....cc............cr.....r........p........H.#",
+    "#..................................cc..........#",
+    "#........Q..cc....k............................#",
+    "#.....................###..cc..................#",
+    "#..r..................###................cc....#",
+    "#.......................p.....Z................#",
+    "#................cc....................k..Q....#",
+    "#.......cc.....................cc..............#",
+    "#........................k.....k......cc.......#",
+    "#................k.............................#",
+    "#n............................................n#",
+    "###############....##########....###############",
+    "#..............................................#",
+    "#..............................................#",
+    "#.........r....................................#",
+    "#....................1.2.......r...............#",
+    "#.......................................X......#",
+    "#....................3.4.....................g.#",
+    "#..............................................#",
+    "################################################"
+  ],
+  "ground": {
+    "default": "sand",
+    "key": {
+      "c": "cracked_concrete",
+      "l": "lab_tiles",
+      "h": "hazard_bay",
+      "i": "light_infestation"
+    },
+    "layout": [
+      "................................................",
+      ".hhhhhhhhhhhhlllllllllllllllllllllllliiiiiiiiii.",
+      ".hhhhhhhhhhhhlllllllllllllllllllllllliiiiiiiiii.",
+      ".hhhhhhhhhhhhlllllllllllllllllllllllliiiiiiiiii.",
+      ".hhhhhhhhhhhhlllllllllllllllllllllllliiiiiiiiii.",
+      ".hhhhhhhhhhhhlllllllllllllllllllllllliiiiiiiiii.",
+      ".hhhhhhhhhhhhlllllllllllllllllllllllliiiiiiiiii.",
+      "................................................",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      ".cccccccccccccccccccccccccccccccccccccccccccccc.",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................",
+      "................................................"
+    ]
+  },
+  "steps": [
+    {
+      "do": "collect",
+      "seconds": 10,
+      "text": "四份樣本都要站在旁邊按「採集」十秒。看到紅線就是刺針蟲在瞄準：躲到掩體後面，或叫隊員先去打掉牠。",
+      "waves": {
+        "every": 20,
+        "size": 5,
+        "cap": 12,
+        "kinds": [
+          "swarmer",
+          "swarmer",
+          "stinger"
+        ]
+      }
+    },
+    {
+      "do": "hold",
+      "seconds": 40,
+      "radius": 3.5,
+      "text": "把樣本放進中庭的分析儀，守住它 40 秒。中庭很空曠，刺針蟲從四面瞄過來：站在掩體後面守。",
+      "waves": {
+        "every": 12,
+        "size": 5,
+        "cap": 14,
+        "kinds": [
+          "swarmer",
+          "swarmer",
+          "stinger",
+          "spitter"
+        ]
+      }
+    },
+    {
+      "do": "extract",
+      "text": "分析完成，全員回到降落區。"
+    }
+  ]
+}

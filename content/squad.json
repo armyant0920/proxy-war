@@ -7,13 +7,84 @@
       "h": 1,
       "hp": 1000,
       "unbreakable": true
+    },
+    "gas": {
+      "name": "燃氣瓶",
+      "w": 1,
+      "h": 1,
+      "hp": 40,
+      "onBreak": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "here",
+          "radius": 2.8,
+          "who": "all",
+          "structures": 3,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": 220
+            }
+          ]
+        }
+      ]
+    },
+    "hive": {
+      "name": "蟲巢",
+      "w": 2,
+      "h": 2,
+      "hp": 900,
+      "nest": true,
+      "creep": {
+        "ground": "flesh",
+        "radius": 3.5
+      },
+      "xp": 100,
+      "drop": {
+        "name": "補給箱",
+        "upgrade": 1,
+        "heal": 0.5
+      }
+    },
+"aid": {
+      "name": "急救包",
+      "w": 1,
+      "h": 1,
+      "hp": 1,
+      "low": true,
+      "drop": {
+        "name": "急救包",
+        "heal": 0.4
+      }
+    },
+    "gear": { "name": "靜滯電場", "w": 1, "h": 1, "hp": 1, "low": true, "drop": { "name": "靜滯電場", "weapons": [{ "skill": "stasis_field", "shots": 2 }] } },
+    "arms": {
+      "name": "武器箱",
+      "w": 1,
+      "h": 1,
+      "hp": 1,
+      "low": true,
+      "drop": {
+        "name": "特殊武器",
+        "weapons": [
+          {
+            "skill": "flamer",
+            "shots": 80
+          },
+          {
+            "skill": "railgun",
+            "shots": 10
+          }
+        ]
+      }
     }
   },
   "units": {
     "swarmer": {
       "name": "突擊蟲",
-      "hp": 110,
-      "damage": 16,
+      "hp": 70,
+      "damage": 13,
       "range": 0.6,
       "cooldown": 0.6,
       "speed": 5.8,
@@ -24,8 +95,29 @@
       "pop": 0,
       "creature": {
         "kind": "swarm",
+        "tip": "落單時會先退，湊成一群才一起衝過來；一隻不耐打，別讓牠們圍上來。",
         "gather": 4,
-        "near": 5
+        "near": 5,
+        "xp": 5
+      }
+    },
+    "swarmling": {
+      "name": "突擊幼蟲",
+      "hp": 40,
+      "damage": 10,
+      "range": 0.6,
+      "cooldown": 0.6,
+      "speed": 5.0,
+      "sight": 9,
+      "radius": 0.28,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "swarm",
+        "gather": 1,
+        "near": 5,
+        "xp": 5
       }
     },
     "spitter": {
@@ -42,8 +134,10 @@
       "pop": 0,
       "creature": {
         "kind": "spitter",
+        "tip": "躲得遠遠的丟酸液：地上出現圈就走開，酸池會留一下子。",
         "ability": "acid_spit",
-        "keep": 7
+        "keep": 7,
+        "xp": 14
       }
     },
     "burrower": {
@@ -60,15 +154,17 @@
       "pop": 0,
       "creature": {
         "kind": "lurker",
+        "tip": "埋在地下，走近才看得到會動的土堆；沒先打掉就會突然鑽出來咬一大口。",
         "ability": "burrow_burst",
         "trigger": 3.2,
-        "sense": 9
+        "sense": 9,
+        "xp": 20
       }
     },
     "hunter": {
       "name": "獵殺者",
       "hp": 3200,
-      "damage": 70,
+      "damage": 22,
       "range": 1,
       "cooldown": 1.1,
       "speed": 3.1,
@@ -77,15 +173,172 @@
       "cost": 0,
       "buildTime": 0,
       "pop": 0,
+      "creature": { "sturdy": 0.5,
+        "kind": "hunter",
+        "tip": "不管你在哪裡都會找上來；重擊前地上會出現紅圈。打倒後過一會兒會更強地回來，別跟牠耗。",
+        "ability": "rend",
+        "xp": 120
+      }
+    },
+    "stinger": {
+      "name": "刺針蟲",
+      "hp": 140,
+      "damage": 6,
+      "range": 0.7,
+      "cooldown": 1,
+      "speed": 2.4,
+      "sight": 12,
+      "radius": 0.4,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
       "creature": {
-        "kind": "hunter"
+        "kind": "spitter",
+        "tip": "先瞄準（一條紅線）再射出直直飛的刺；躲到掩體後面就打不到你。",
+        "ability": "spine",
+        "keep": 8,
+        "line": true,
+        "look": "stinger",
+        "xp": 12
+      }
+    },
+    "bloater": {
+      "name": "爆囊蟲",
+      "hp": 70,
+      "damage": 5,
+      "range": 0.6,
+      "cooldown": 1,
+      "speed": 4.2,
+      "sight": 9,
+      "radius": 0.36,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "bloater",
+        "tip": "圓滾滾、肚子透著橘光，衝到身邊就膨脹自爆，敵我都炸；在遠處打爆牠，或讓牠炸在蟲群和燃氣瓶旁邊。",
+        "ability": "bloat_pop",
+        "onDeath": "bloat_burst",
+        "trigger": 1.8,
+        "xp": 8
+      }
+    },
+    "webber": {
+      "name": "縛網蟲",
+      "hp": 120,
+      "damage": 6,
+      "range": 0.7,
+      "cooldown": 1,
+      "speed": 3,
+      "sight": 12,
+      "radius": 0.38,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": {
+        "kind": "spitter",
+        "tip": "把黏網拋到你腳下，踩在網裡走不動（還能轉身開槍）；先打拋網的那隻。",
+        "ability": "web_lob",
+        "keep": 9,
+        "look": "webber",
+        "xp": 14
+      }
+    },
+    "brute": {
+      "name": "重鎚獸",
+      "hp": 6000,
+      "damage": 25,
+      "range": 1.2,
+      "cooldown": 1.4,
+      "speed": 2.3,
+      "sight": 10,
+      "radius": 0.48,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": { "sturdy": 0.7,
+        "kind": "brute",
+        "tip": "守在自己的房間，只打進去的人；舉鎚時前方出現扇形就往旁邊翻滾，貼太近牠會重踏。",
+        "ability": "maul_slam",
+        "close": {
+          "skill": "maul_stomp",
+          "within": 1.8
+        },
+        "guard": 6,
+        "xp": 150
+      }
+    },
+    "mortar": {
+      "name": "腐炮蟲",
+      "hp": 3000,
+      "damage": 10,
+      "range": 1,
+      "cooldown": 1.5,
+      "speed": 0,
+      "sight": 14,
+      "radius": 0.48,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": { "sturdy": 0.6,
+        "kind": "turret",
+        "tip": "不會動，一輪連發三枚砲彈，每枚都瞄準你當下的位置；一直移動，或躲出牠的視線。",
+        "ability": "rot_shell",
+        "volley": 3,
+        "gap": 0.5,
+        "xp": 120
+      }
+    },
+    "titan": {
+      "name": "甲殼巨獸",
+      "hp": 20000,
+      "damage": 30,
+      "range": 1.4,
+      "cooldown": 1.6,
+      "speed": 1.6,
+      "sight": 12,
+      "radius": 0.48,
+      "cost": 0,
+      "buildTime": 0,
+      "pop": 0,
+      "creature": { "sturdy": 0.9,
+        "kind": "brute",
+        "tip": "正面的硬殼幾乎打不動，背後才是弱點；一個人在正面吸引，其他人繞到背後，用震盪暈住牠就轉不過身。",
+        "ability": "titan_slam",
+        "close": {
+          "skill": "maul_stomp",
+          "within": 2.2
+        },
+        "guard": 14,
+        "xp": 400,
+        "armor": {
+          "front": 0.15,
+          "back": 1.75,
+          "turn": 2.5
+        },
+        "phases": [
+          {
+            "below": 0.66,
+            "summon": {
+              "type": "swarmer",
+              "count": 6
+            }
+          },
+          {
+            "below": 0.33,
+            "summon": {
+              "type": "spitter",
+              "count": 3
+            }
+          }
+        ]
       }
     }
   },
   "skills": {
     "acid_spit": {
       "name": "酸液",
-      "text": "a lob of acid: after a warning it splashes and leaves a pool that keeps hurting and slowing for a while",
+      "text": "a lob of acid: after a warning it splashes and leaves a pool that keeps hurting and slowing for a while; cover between the blast and a hero shields them",
       "kind": "effects",
       "target": "point",
       "range": 9,
@@ -121,7 +374,8 @@
                   "id": "slow",
                   "duration": "$slow"
                 }
-              ]
+              ],
+              "blocked": true
             }
           ]
         }
@@ -167,6 +421,1142 @@
           ]
         }
       ]
+    },
+    "spine": {
+      "name": "刺針",
+      "text": "aims for a moment (a line shows where it will go), then fires a fast spine straight ahead; it stops at the first thing in its way, so cover blocks it",
+      "kind": "effects",
+      "target": "direction",
+      "range": 13,
+      "cooldown": 3.5,
+      "unlock": 1,
+      "windup": 0.8,
+      "p": {
+        "damage": 60,
+        "speed": 22
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.25,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "rend": {
+      "name": "重擊",
+      "text": "the hunter rears up: after a warning, everything around it is hit hard and thrown back (step out of the circle)",
+      "kind": "effects",
+      "target": "point",
+      "range": 2.2,
+      "cooldown": 3,
+      "unlock": 1,
+      "p": {
+        "damage": 130,
+        "radius": 2.4,
+        "delay": 0.7,
+        "distance": 2.5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "bloat_pop": {
+      "name": "膨脹自爆",
+      "text": "stops and swells (a warning circle round it), then bursts: everything inside is hurt and thrown back, other bugs and gas canisters too; it is gone after",
+      "kind": "effects",
+      "target": "point",
+      "range": 3,
+      "cooldown": 10,
+      "unlock": 1,
+      "p": {
+        "damage": 85,
+        "radius": 2.2,
+        "delay": 0.9,
+        "distance": 1.8
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": "$delay",
+          "who": "all",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "bloat_burst": {
+      "name": "爆囊破裂",
+      "text": "killed before it swells, it still bursts where it fell after a short warning: shoot it away from the squad, or next to other bugs and gas canisters",
+      "kind": "effects",
+      "target": "point",
+      "range": 1,
+      "cooldown": 1,
+      "unlock": 1,
+      "p": {
+        "damage": 70,
+        "radius": 2,
+        "delay": 0.35,
+        "distance": 1.5
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "radius": "$radius",
+          "delay": "$delay",
+          "who": "all",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "web_lob": {
+      "name": "黏網",
+      "text": "lobs a web over walls: after a warning it sticks to the ground a few seconds; a hero in it cannot walk (can still shoot and turn)",
+      "kind": "effects",
+      "target": "point",
+      "range": 11,
+      "cooldown": 6,
+      "unlock": 1,
+      "p": {
+        "radius": 1.4,
+        "delay": 0.7,
+        "hold": 5,
+        "every": 0.5,
+        "root": 0.6,
+        "damage": 4
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 8,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$delay",
+              "repeat": "$hold",
+              "every": "$every",
+              "onHit": [
+                {
+                  "do": "status",
+                  "id": "root",
+                  "duration": "$root"
+                },
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "maul_slam": {
+      "name": "重鎚",
+      "text": "raises both hammers (a wide warning wedge in front of it), then slams: heroes inside are hit hard, thrown back and dazed; crates and cover there break",
+      "kind": "effects",
+      "target": "point",
+      "range": 3.4,
+      "cooldown": 4,
+      "unlock": 1,
+      "p": {
+        "damage": 120,
+        "radius": 3.6,
+        "angle": 100,
+        "delay": 0.9,
+        "distance": 2.2,
+        "stun": 0.6
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            }
+          ]
+        }
+      ]
+    },
+    "maul_stomp": {
+      "name": "震地",
+      "text": "with a hero right by it (beside or behind), it stamps: after a warning circle round it, everyone close is hurt and pushed off",
+      "kind": "effects",
+      "target": "point",
+      "range": 2.2,
+      "cooldown": 5,
+      "unlock": 1,
+      "p": {
+        "damage": 60,
+        "radius": 2.6,
+        "delay": 1,
+        "distance": 2.8
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "circle",
+          "at": "caster",
+          "radius": "$radius",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            }
+          ]
+        }
+      ]
+    },
+    "rot_shell": {
+      "name": "腐液砲彈",
+      "text": "lobs a shell over walls at where a hero is now: after a warning circle it bursts; three in a row, each at where that hero is by then (keep moving); cover between the blast and a hero shields them",
+      "kind": "effects",
+      "target": "point",
+      "range": 14,
+      "cooldown": 7,
+      "unlock": 1,
+      "p": {
+        "damage": 70,
+        "radius": 1.8,
+        "delay": 0.8
+      },
+      "effects": [
+        {
+          "do": "lob",
+          "speed": 9,
+          "onLand": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "delay": "$delay",
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": "$damage"
+                }
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      ]
+    },
+    "titan_slam": {
+      "name": "巨鉗橫掃",
+      "text": "rears up (a wide warning wedge in front of it), then sweeps: heroes in front are hit hard, thrown back and dazed; its back is open while it does",
+      "kind": "effects",
+      "target": "point",
+      "range": 3.8,
+      "cooldown": 3.5,
+      "unlock": 1,
+      "p": {
+        "damage": 150,
+        "radius": 4,
+        "angle": 120,
+        "delay": 1,
+        "distance": 2.6,
+        "stun": 0.7
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "delay": "$delay",
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": "$distance",
+              "time": 0.25
+            },
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": "$stun"
+            }
+          ]
+        }
+      ]
+    },
+    "flamer": {
+      "name": "火焰噴射器",
+      "text": "a special weapon picked up: a short cone of fire that burns hard; 80 bursts, then it is gone",
+      "kind": "effects",
+      "target": "direction",
+      "range": 4,
+      "cooldown": 0.1,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 20,
+        "radius": 4,
+        "angle": 40
+      },
+      "effects": [
+        {
+          "do": "area",
+          "shape": "cone",
+          "at": "caster",
+          "radius": "$radius",
+          "angle": "$angle",
+          "blocked": true,
+          "structures": 0.3,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            }
+          ]
+        }
+      ]
+    },
+    "stasis_field": {"name": "靜滯電場", "text": "a consumable picked up: thrown to a point, a wide field that slows every bug in it to a crawl for 8 seconds; 2 uses", "kind": "effects", "target": "point", "range": 10, "cooldown": 1.5, "unlock": 1, "p": {"radius": 5.5, "hold": 16, "every": 0.5, "slow": 0.8}, "effects": [{"do": "lob", "speed": 12, "onLand": [{"do": "area", "shape": "circle", "radius": "$radius", "repeat": "$hold", "every": "$every", "structures": 0, "onHit": [{"do": "status", "id": "stasis", "duration": "$slow"}]}]}], "weapon": true, "item": true},
+    "railgun": {
+      "name": "磁軌砲",
+      "text": "a special weapon picked up: a slug that goes straight through everything in a long line, hitting very hard; 10 shots, then it is gone",
+      "kind": "effects",
+      "target": "direction",
+      "range": 18,
+      "cooldown": 0.9,
+      "unlock": 1,
+      "weapon": true,
+      "p": {
+        "damage": 420,
+        "speed": 60
+      },
+      "effects": [
+        {
+          "do": "projectile",
+          "speed": "$speed",
+          "width": 0.3,
+          "pierce": true,
+          "onHit": [
+            {
+              "do": "damage",
+              "amount": "$damage"
+            },
+            {
+              "do": "knockback",
+              "distance": 0.5,
+              "time": 0.1
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "grounds": {
+    "sand": {
+      "name": "沙地",
+      "base": "#cbbb91",
+      "patches": [
+        "#c0ae84",
+        "#d6c8a0"
+      ],
+      "marks": [
+        {
+          "kind": "speck",
+          "color": "#b0a078",
+          "density": 0.42,
+          "size": 0.12
+        },
+        {
+          "kind": "tuft",
+          "color": "#9a9a5e",
+          "density": 0.18,
+          "size": 0.12
+        },
+        {
+          "kind": "pebble",
+          "color": "#a39985",
+          "density": 0.05,
+          "size": 0.1
+        }
+      ]
+    },
+    "metal": {
+      "name": "金屬地板",
+      "base": "#737880",
+      "patches": [
+        "#6a6f77",
+        "#7e838a"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#50555c",
+        "light": "#8f959c"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#3d4248",
+          "density": 0.04,
+          "size": 0.45
+        },
+        {
+          "kind": "scratch",
+          "color": "#a3a9b0",
+          "density": 0.3,
+          "size": 0.15
+        }
+      ]
+    },
+    "grate": {
+      "name": "格柵地板",
+      "base": "#545a60",
+      "patches": [
+        "#4b5056"
+      ],
+      "pattern": {
+        "kind": "grate",
+        "size": 0.3,
+        "color": "#2e3236",
+        "light": "#6e747a"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#2a2d30",
+          "density": 0.1,
+          "size": 0.5
+        }
+      ]
+    },
+    "flesh": {
+      "name": "蟲巢肉質",
+      "base": "#5d3652",
+      "patches": [
+        "#6d3f60",
+        "#4d2b44"
+      ],
+      "pattern": {
+        "kind": "cells",
+        "size": 0.9,
+        "color": "#3b1f34",
+        "light": "#a0608a"
+      },
+      "marks": [
+        {
+          "kind": "vein",
+          "color": "#2e1529",
+          "density": 0.35,
+          "size": 0.2
+        },
+        {
+          "kind": "bubble",
+          "color": "#b86e9c",
+          "density": 0.3,
+          "size": 0.12
+        }
+      ]
+    },
+    "cracked_concrete": {
+      "name": "龜裂水泥",
+      "base": "#6e6c68",
+      "patches": [
+        "#62605c",
+        "#7a7772",
+        "#67645e"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#4e4c49"
+      },
+      "marks": [
+        {
+          "kind": "crack",
+          "color": "#3d3b38",
+          "density": 0.55,
+          "size": 0.28
+        },
+        {
+          "kind": "pebble",
+          "color": "#585652",
+          "density": 0.45,
+          "size": 0.08
+        },
+        {
+          "kind": "speck",
+          "color": "#484642",
+          "density": 0.9,
+          "size": 0.04
+        }
+      ]
+    },
+    "lab_tiles": {
+      "name": "實驗室地磚",
+      "base": "#8d9293",
+      "patches": [
+        "#838889",
+        "#959a9b"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 1,
+        "color": "#6b7073"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#6c706b",
+          "density": 0.04,
+          "size": 0.35
+        },
+        {
+          "kind": "scratch",
+          "color": "#a2a7a8",
+          "density": 0.2,
+          "size": 0.14
+        },
+        {
+          "kind": "crack",
+          "color": "#585d60",
+          "density": 0.14,
+          "size": 0.2
+        }
+      ]
+    },
+    "hazard_bay": {
+      "name": "警示機房",
+      "base": "#646560",
+      "patches": [
+        "#5a5b56",
+        "#6f706a"
+      ],
+      "pattern": {
+        "kind": "stripes",
+        "size": 0.65,
+        "color": "#524f41"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#3d3d39",
+          "density": 0.08,
+          "size": 0.48
+        },
+        {
+          "kind": "scratch",
+          "color": "#8a8a82",
+          "density": 0.25,
+          "size": 0.16
+        },
+        {
+          "kind": "rivet",
+          "color": "#464743",
+          "density": 0.4,
+          "size": 0.05
+        }
+      ]
+    },
+    "flooded_corridor": {
+      "name": "積水走廊",
+      "base": "#59636a",
+      "patches": [
+        "#4f5961",
+        "#636e75",
+        "#4b565e"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#40494f",
+        "light": "#6f7b82"
+      },
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#3e4a52",
+          "density": 0.09,
+          "size": 0.55
+        },
+        {
+          "kind": "bubble",
+          "color": "#8897a1",
+          "density": 0.16,
+          "size": 0.08
+        },
+        {
+          "kind": "crack",
+          "color": "#384046",
+          "density": 0.18,
+          "size": 0.22
+        }
+      ]
+    },
+    "gravel_quarry": {
+      "name": "碎石礦坑",
+      "base": "#7c7469",
+      "patches": [
+        "#6f675d",
+        "#898074",
+        "#746d63"
+      ],
+      "marks": [
+        {
+          "kind": "pebble",
+          "color": "#5e574e",
+          "density": 1.6,
+          "size": 0.09
+        },
+        {
+          "kind": "speck",
+          "color": "#4f4941",
+          "density": 2.2,
+          "size": 0.04
+        },
+        {
+          "kind": "crack",
+          "color": "#4d4740",
+          "density": 0.22,
+          "size": 0.25
+        }
+      ]
+    },
+    "burned_ground": {
+      "name": "焦土",
+      "base": "#625b55",
+      "patches": [
+        "#57514c",
+        "#6b625a",
+        "#665d56"
+      ],
+      "marks": [
+        {
+          "kind": "stain",
+          "color": "#373432",
+          "density": 0.075,
+          "size": 0.8
+        },
+        {
+          "kind": "pebble",
+          "color": "#84796b",
+          "density": 0.3,
+          "size": 0.16
+        },
+        {
+          "kind": "speck",
+          "color": "#a0927e",
+          "density": 0.2,
+          "size": 0.07
+        },
+        {
+          "kind": "crack",
+          "color": "#393532",
+          "density": 0.12,
+          "size": 0.38
+        }
+      ]
+    },
+    "frost_ground": {
+      "name": "結霜地面",
+      "base": "#858d91",
+      "patches": [
+        "#7e888d",
+        "#90999c",
+        "#858f93"
+      ],
+      "marks": [
+        {
+          "kind": "speck",
+          "color": "#b1b9b9",
+          "density": 0.55,
+          "size": 0.08
+        },
+        {
+          "kind": "scratch",
+          "color": "#aab3b5",
+          "density": 0.2,
+          "size": 0.22
+        },
+        {
+          "kind": "stain",
+          "color": "#687579",
+          "density": 0.035,
+          "size": 0.5
+        },
+        {
+          "kind": "crack",
+          "color": "#626e73",
+          "density": 0.06,
+          "size": 0.25
+        }
+      ]
+    },
+    "light_infestation": {
+      "name": "輕微感染",
+      "base": "#68666b",
+      "patches": [
+        "#5b525e",
+        "#727378"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 2,
+        "color": "#4d4951"
+      },
+      "marks": [
+        {
+          "kind": "vein",
+          "color": "#5f4756",
+          "density": 0.35,
+          "size": 0.32
+        },
+        {
+          "kind": "stain",
+          "color": "#4c3b48",
+          "density": 0.06,
+          "size": 0.42
+        },
+        {
+          "kind": "bubble",
+          "color": "#7b6273",
+          "density": 0.14,
+          "size": 0.08
+        },
+        {
+          "kind": "scratch",
+          "color": "#8a878f",
+          "density": 0.2,
+          "size": 0.16
+        }
+      ]
+    }
+  },
+  "talents": {
+    "up_rifle_dmg": {
+      "name": "穿甲彈",
+      "text": "assault rifle hits harder",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "damage",
+          "add": 5
+        }
+      ]
+    },
+    "up_rifle_fast": {
+      "name": "加速槍機",
+      "text": "assault rifle fires faster",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "cooldown",
+          "mul": 0.8
+        }
+      ]
+    },
+    "up_rifle_long": {
+      "name": "長槍管",
+      "text": "assault rifle reaches further",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "range",
+          "add": 3
+        }
+      ]
+    },
+    "up_shot_dmg": {
+      "name": "重型霰彈",
+      "text": "shotgun hits harder",
+      "mods": [
+        {
+          "on": "pump_shotgun",
+          "key": "damage",
+          "add": 20
+        }
+      ]
+    },
+    "up_shot_wide": {
+      "name": "廣角噴口",
+      "text": "shotgun cone is wider and reaches further",
+      "mods": [
+        {
+          "on": "pump_shotgun",
+          "key": "angle",
+          "add": 20
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "radius",
+          "add": 0.8
+        }
+      ]
+    },
+    "up_nade_big": {
+      "name": "加大藥量",
+      "text": "grenade blast is wider and hits harder",
+      "mods": [
+        {
+          "on": "frag",
+          "key": "radius",
+          "add": 0.7
+        },
+        {
+          "on": "frag",
+          "key": "damage",
+          "add": 30
+        }
+      ]
+    },
+    "up_nade_fast": {
+      "name": "手榴彈補給",
+      "text": "grenades are ready again sooner",
+      "mods": [
+        {
+          "on": "frag",
+          "key": "cooldown",
+          "mul": 0.6
+        }
+      ]
+    },
+    "up_conc": {
+      "name": "重擊",
+      "text": "concussion stuns longer and is ready sooner",
+      "mods": [
+        {
+          "on": "concussion",
+          "key": "stun",
+          "add": 0.8
+        },
+        {
+          "on": "concussion",
+          "key": "cooldown",
+          "mul": 0.75
+        }
+      ]
+    },
+    "up_armor": {
+      "name": "強化護甲",
+      "text": "more hp",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "hp",
+          "add": 80
+        }
+      ]
+    },
+    "up_suit": {
+      "name": "防護服",
+      "text": "takes less damage",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "taken",
+          "mul": 0.85
+        }
+      ]
+    },
+    "up_light": {
+      "name": "輕裝",
+      "text": "moves faster",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.12
+        }
+      ]
+    },
+    "up_mag": {
+      "name": "擴充彈匣",
+      "text": "assault rifle magazine holds 15 more rounds",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "mag",
+          "add": 15
+        }
+      ]
+    },
+    "up_reload": {
+      "name": "快速裝填",
+      "text": "rifle and shotgun reload faster",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "reload",
+          "mul": 0.65
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "reload",
+          "mul": 0.65
+        }
+      ]
+    },
+    "up_burn": {
+      "once": true,
+      "name": "燃燒彈頭",
+      "text": "assault rifle hits set the bug alight: it burns (24 damage a second) for 2 seconds, kept going while you keep hitting it",
+      "mods": [],
+      "hits": [
+        {
+          "on": "assault_rifle",
+          "effects": [
+            {
+              "do": "status",
+              "id": "burning",
+              "duration": 2
+            }
+          ]
+        }
+      ]
+    },
+    "up_mark": {
+      "once": true,
+      "name": "標記彈",
+      "text": "assault rifle hits mark the bug: it takes more damage from everyone for a moment",
+      "mods": [],
+      "hits": [
+        {
+          "on": "assault_rifle",
+          "effects": [
+            {
+              "do": "status",
+              "id": "exposed",
+              "duration": 1.5
+            }
+          ]
+        }
+      ]
+    },
+    "up_pierce": {
+      "name": "貫穿彈",
+      "text": "assault rifle rounds go through bugs and hit the ones behind",
+      "mods": [
+        {
+          "on": "assault_rifle",
+          "key": "pierce",
+          "add": 1
+        }
+      ]
+    },
+    "up_slug": {
+      "name": "震撼霰彈",
+      "text": "shotgun hits daze bugs and throw them further back",
+      "mods": [],
+      "hits": [
+        {
+          "on": "pump_shotgun",
+          "effects": [
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": 0.35
+            },
+            {
+              "do": "knockback",
+              "distance": 0.8,
+              "time": 0.12
+            }
+          ]
+        }
+      ]
+    },
+    "up_nade_stun": {
+      "once": true,
+      "name": "震撼手榴彈",
+      "text": "grenades stun what they hit",
+      "mods": [],
+      "hits": [
+        {
+          "on": "frag",
+          "effects": [
+            {
+              "do": "status",
+              "id": "stun",
+              "duration": 1.0
+            }
+          ]
+        }
+      ]
+    },
+    "up_nade_fire": {
+      "name": "燃燒手榴彈",
+      "text": "grenades leave the ground burning for 3 seconds",
+      "mods": [],
+      "hits": [
+        {
+          "on": "frag",
+          "effects": [
+            {
+              "do": "area",
+              "shape": "circle",
+              "radius": "$radius",
+              "repeat": 6,
+              "every": 0.5,
+              "structures": 0,
+              "onHit": [
+                {
+                  "do": "damage",
+                  "amount": 8
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "kit_arcade": {
+      "name": "蟲海裝備",
+      "text": "the horde loadout: faster on your feet, guns that kill small bugs in two shots, bigger magazines, quicker reloads, skills ready sooner; a dodge roll slaps fresh magazines in",
+      "mods": [
+        {
+          "on": "hero",
+          "key": "speed",
+          "mul": 1.1
+        },
+        {
+          "on": "hero",
+          "key": "rollReload",
+          "add": 1
+        },
+        {
+          "on": "assault_rifle",
+          "key": "damage",
+          "add": 4
+        },
+        {
+          "on": "assault_rifle",
+          "key": "mag",
+          "add": 15
+        },
+        {
+          "on": "assault_rifle",
+          "key": "reload",
+          "mul": 0.85
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "damage",
+          "add": 15
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "cooldown",
+          "mul": 0.85
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "reload",
+          "mul": 0.83
+        },
+        {
+          "on": "pump_shotgun",
+          "key": "knock",
+          "add": 0.6
+        },
+        {
+          "on": "frag",
+          "key": "fuse",
+          "mul": 0.85
+        },
+        {
+          "on": "frag",
+          "key": "cooldown",
+          "mul": 0.83
+        },
+        {
+          "on": "frag",
+          "key": "radius",
+          "add": 0.5
+        },
+        {
+          "on": "concussion",
+          "key": "cooldown",
+          "mul": 0.875
+        }
+      ]
+    }
+  },
+  "statuses": {
+    "stasis": { "name": "靜滯", "text": "moves much slower", "speedMult": 0.3 },
+    "burning": {
+      "name": "著火",
+      "text": "burns: loses hp every half second while it lasts",
+      "dot": 24
     }
   }
 }

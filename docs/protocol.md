@@ -6,14 +6,25 @@
 
 ## 大廳（v0.18 起）
 
-一台伺服器可以同時開多個房間。HTTP API 允許任何來源（CORS），所以從硬碟打開的單檔 HTML 也能用：
+一台伺服器可以同時開多個房間。
+
+**誰能連（v0.41.5 起，issue #71）**：主機跑在玩家自己的電腦上，任何網頁都可能試著連 `localhost`，所以 HTTP API 與 WebSocket 會檢查 `Origin`：
+
+- 沒有 `Origin`（程式：擴充套件、命令列代理）：可以。
+- 本機或區網位址的網頁（`localhost`、`127.x`、`10.x`、`192.168.x`、`172.16–31.x`、`*.local`、IPv6 私有位址）：可以。也就是主機自己的網頁，或同網路另一台主機的網頁。
+- 其他網站、從硬碟打開的頁面（`Origin: null`）：HTTP 回 `403`（不帶 CORS 標頭），WebSocket 握手回 `403`。開發者可以用 `--allow-origin <來源,…>` 放行（`null` 是從硬碟打開，`*` 是全部）。
+- 上限：全部連線 64 條、同一位址 16 條；每條連線每秒 40 則訊息（瞬間 120 則，遊戲加速時等比放寬），超過的訊息丟掉並回 `error`（`RATE_LIMIT`），持續超過就斷線；同一位址每分鐘最多建立 10 個房間（超過回 `429`）。單則訊息上限 256 KB。
+
+API：
 
 - `GET /api/info` → `{ server, build, rooms: [房間摘要…], maxRooms, mainRoom, styles, addresses }`。`addresses` 是主機在區網的 `位址:埠`，邀請朋友用。有命令列房間時另外帶 `seats, started, waitingFor, debug`（舊版客戶端讀這些）。
-- `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content? }` → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
+- `POST /api/rooms`，內容 `{ name?, seats: ["human" | "agent" | "bot:<style>", …], window?, seed?, map?, content?, factions? }`（v0.60：`factions` 是每個座位的陣營 id，數量同 `seats`，沒給就都是內容包的第一個陣營；命令列房間用 `--factions human,swarm`） → `201 { code, name, …摘要 }`。`seats` 的數量要等於地圖的起點數（目前 2）；`window` 是 0（即時）或 2–60 秒；`map`、`content` 是地圖檔與內容包的 JSON，建立前先驗證。錯誤回 `400 { error, details }`。房間數有上限（預設 20）。
 - `GET /api/rooms/<房號>` → 房間摘要，或 404。
 - 房間摘要：`{ code, name, seats: [{ kind, style?, taken }], started, over, winner, tick, seed, map, content, window, spectators, debug }`。`/api/info` 另有 `kind`：`extension`（Claude 桌面版擴充套件開的）、`host`（主機程式）、`cli`（命令列）。
 - 沒有人連著的房間 10 分鐘後移除（已結束的 2 分鐘）。
-- **兩位以上人類玩家的房間**：任何人都不能暫停、改速度、重新開始或開全圖（`control` 回 `NOT_ALLOWED`）。只有一位人類（對 bot 或 AI）時照舊。命令列用 `--debug` 開的房間例外。
+- **兩位以上人類玩家的房間**：任何人都不能暫停、改速度、重新開始或開全圖（`control` 回 `NOT_ALLOWED`），也不能觀戰（`hello` 觀戰回 `NOT_ALLOWED`，避免從對手那一方看）。
+- **練習房**（一位人類對 bot 或 AI）：只有那位玩家能暫停、改速度、重新開始、開全圖；觀戰者都不行。沒有人類玩家的房間（看 AI 對打），觀戰者可以。摘要的 `debug` 表示「這間的玩家能開全圖」。
+- 命令列用 `--debug` 開的房間例外：玩家與觀戰者都能用。
 
 ## 座位
 
@@ -27,7 +38,7 @@
 
 所有 human／agent 座位都有人接上後才開始（`start`）。
 
-觀戰（v0.15 起）：`hello` 帶 `role: "spectator"`，從 `seat` 那一方的視角看（預設 0）。不佔座位、不能下令或 `observe`（觀察每 tick 推送），`welcome` 會帶 `spectator: true`。只有 `--debug` 的伺服器允許觀戰者用 `control`（暫停、速度、全圖）。
+觀戰（v0.15 起）：`hello` 帶 `role: "spectator"`，從 `seat` 那一方的視角看（預設 0）。不佔座位、不能下令或 `observe`（觀察每 tick 推送），`welcome` 會帶 `spectator: true`。觀戰者能不能用 `control`（暫停、速度、全圖）見上面「大廳」的規則；兩位人類的對戰不能觀戰。
 
 ## 主代理、子代理與分隊
 
@@ -61,16 +72,16 @@
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
 { "t": "report", "text": "目前判斷與計畫…" }  // 代理：寫進己方的思考紀錄（不扣預算；最多 1000 字、每 2 秒遊戲時間一則）
 { "t": "hello", "role": "spectator", "seat": 0 }                    // 觀戰（v0.15）
-{ "t": "control", "action": "pause" }    // 只有 human（--debug 時觀戰者也可以）：pause | resume | speed(value) | reveal | restart(value=seed) | export
+{ "t": "control", "action": "pause" }    // 誰可以見「大廳」：pause | resume | speed(value) | reveal | restart(value=seed) | export
 ```
 
 據點建設（v0.9 起，取代 v0.8 的 `fortify`）：一律用 `build`，`buildingType` 是內容包裡可建造的建築 id（預設：`barracks`、`collector`、`tower`；v0.13 移除 `medic`）。建築中心要在己方據點 7 格內（`ZONE_RADIUS`），或主堡 9 格內（採集點不行）；每個據點一座採集點，第二座回 `COLLECTOR_EXISTS`。對範圍內還有敵方建築的據點下 `capture` 會回 `FORTIFIED`。只有主代理（和人類）能下，子代理不行。
 
-英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0, "x"?, "y"?, "targetId"? }`（`slot` 是英雄技能清單裡的位置，從 0 算起；英雄有幾個技能就有幾格，沒有那一格回 `BAD_ARGS`。拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`、`STUNNED`、`BUSY`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
+英雄（v0.11 起）：`{ "type": "pickHero", "hero": "<內容包裡的英雄 id>" }`（一次；拒絕 `ALREADY_PICKED`、`BAD_HERO`）、`{ "type": "useSkill", "slot": 0, "x"?, "y"?, "targetId"? }`（`slot` 是英雄技能清單裡的位置，從 0 算起；英雄有幾個技能就有幾格，沒有那一格回 `BAD_ARGS`。拒絕 `NO_HERO`、`HERO_DEAD`、`SKILL_LOCKED`、`ON_COOLDOWN`、`OUT_OF_RANGE`、`TARGET_INVALID`、`STUNNED`、`BUSY`）、`{ "type": "chooseTalent", "option": 0 | 1 }`（拒絕 `NO_TALENT_PENDING`）、`{ "type": "reload", "slot": 0 }`（v0.58：有彈匣的技能提早裝填；沒彈匣的回 `BAD_ARGS`，已經滿的或正在裝填回 `BUSY`）。v0.58：技能可以有彈匣（內容 `p.mag` 發數、`p.reload` 秒），打完自己裝填、裝填中回 `ON_COOLDOWN`；觀察裡那個技能多了 `mag`、`ammo`（剩幾發）、`reloadIn`（還要幾 tick，0 表示沒在裝填）。v0.58.2：小隊任務撿到特殊武器時，英雄的技能清單最後多一格（`special`：剩幾發；`useSkill` 用那一格的 `slot`），打完就消失。v0.59：`{ "type": "roll", "dx": 1, "dy": 0 }` 往那個方向翻滾（0,0：往面向），翻滾中不受傷害、擊退、暈眩、點燃；拒絕 `HERO_DEAD`（死亡或倒下）、`CARRYING`、`STUNNED`、`BUSY`（正被推著走）、`ON_COOLDOWN`。觀察的 `hero` 多了 `rollIn`（還要幾 tick 才能再翻），單位多了 `rolling`（正在翻滾）。只有主代理（和人類）能下。觀察多了 `hero`（自己的英雄：等級、經驗、天賦、待選天賦、技能冷卻、復活倒數）、`heroPick`（還沒選時的選項與截止 tick）、`strikes`（看得到的延遲砲擊）、`heroesOn`；單位多了 `heroLevel`（英雄）與 `buffs`（身上的技能效果）；事件多了 `blast`（砲擊落地的半徑）。
 
 技能積木與障礙物（v0.31 起，目前只在英雄測試區的內容裡出現，見 `docs/skills.md`）：`{ "type": "steer", "unitIds": [...], "dx": 1, "dy": 0 }` 直接操控（朝一個方向一直走，長度不限、會換成單位向量；`(0,0)` 停下；牆邊會沿牆滑、不尋路，只打射程內的敵人、不追；走路時只打前方 70° 以內的）。v0.33：選填 `ax`、`ay`（面向的方向，和走路方向分開，例如邊後退邊朝前）、`autoFire: false`（不自動射擊，只用技能開火）。單位都有面向（觀察裡的 `fx`、`fy`）；內容包裡有 `cone` 的單位只看得到面向的扇形和身邊一小圈，岩石擋視線。`useSkill` 的 `slot` 可以是英雄的任何技能格；effects 技能的 `target` 多了 `direction`（`x`、`y` 是瞄準點）；`point` 技能的點太遠會拉回施放距離內而不是拒絕。新的拒絕：`STUNNED`（英雄被暈眩）、`BUSY`（正在蓄力或被擊飛）。觀察多了 `props`（障礙物：位置、大小、耐久，永遠看得到）、`missiles`（看得到的飛行中技能子彈）、`pending`（看得到的即將發生的效果：`lob` 拋物中、`area` 延遲範圍的形狀、`cast` 蓄力中，都有 `inTicks`）；單位多了 `pushed`（被擊飛或衝刺中）、`casting`（蓄力剩幾 tick），`buffs` 裡的 `status:<id>` 是狀態（暈眩、緩速…）；事件多了 `fx`（`cast` 施放、`area` 範圍生效、`impact` 子彈命中）與 `skill`、`shape`、`r`、`angle`、`width`。
 
-隊伍與小隊任務（v0.35、v0.36 起，見 `docs/squad.md`）：玩家可以同隊（`createGame` 的 `teams`；對抗模式每人自成一隊）。同隊不互相攻擊、技能的敵友依隊伍、共享視野；攻擊隊友回 `TARGET_INVALID`。觀察多了 `allies`（同隊的座位，含自己）。小隊任務多了指令 `{ "type": "interact", "objectiveId": <任務點 id> }`：自己的英雄走到任務點、站著執行（不射擊）；移動或其他指令會中斷，被打也會中斷（已做的進度保留）。拒絕 `NO_MISSION`（沒有任務或沒有這個任務點）、`NOT_NOW`（現在還不能做，例如還沒開門就去裝炸彈；撤離點不用互動，走進去就好）、`NO_HERO`、`HERO_DEAD`。觀察多了 `mission`：`phase`（`door` 開門、`bomb` 裝炸彈、`extract` 撤離、`won`、`lost`）、`objectives`（每個任務點的 `kind`、位置、`radius`、`progress` 0～1、`by` 正在做的英雄、`done`、`active` 現在能不能做）、`bombIn`（炸彈幾秒後爆炸）、`squad`、`returning`（倒下的隊友幾秒後回來）、`hunter`（v0.39：獵殺者倒下幾次、幾秒後回來）。v0.39：埋在地下的怪物標 `burrowed: true`（v0.40 起只要在視線裡就看得到，但直線子彈與一般攻擊打不到，只有範圍效果打得到）。
+隊伍與小隊任務（v0.35、v0.36 起，見 `docs/squad.md`）：玩家可以同隊（`createGame` 的 `teams`；對抗模式每人自成一隊）。同隊不互相攻擊、技能的敵友依隊伍、共享視野；攻擊隊友回 `TARGET_INVALID`。觀察多了 `allies`（同隊的座位，含自己）。小隊任務多了指令 `{ "type": "breakProp", "unitIds": [...], "propId": <障礙物 id> }`（v0.44：走到它 5 格內，本能開火把它打掉；打不壞的回 `TARGET_INVALID`）、`{ "type": "startMission" }`（v0.42：關卡要等隊長下令時，開始任務的時鐘；小隊座位才能用，其他回 `NOT_NOW`）和 `{ "type": "interact", "objectiveId": <任務點 id> }`：自己的英雄走到任務點、站著執行（不射擊）；移動或其他指令會中斷；被打到不中斷，但接下來一下子只有一半速度（v0.47.4，原本會中斷）。拒絕 `NO_MISSION`（沒有任務或沒有這個任務點）、`NOT_NOW`（現在還不能做，例如還沒開門就去裝炸彈；撤離點、守點、樣本不用互動，走進去就好）、`NO_HERO`、`HERO_DEAD`。v0.55：`interact` 也用在貨物（`cargo`：走過去搬起來；對自己搬著的貨再下一次就放下）；搬著貨時 `useSkill` 回 `CARRYING`。觀察多了 `mission`：`phase`（`door` 開門、`bomb` 裝炸彈、`extract` 撤離、v0.55 起還有 `hold` 守點、`carry` 搬貨、`hunt` 打倒目標、`collect` 收集樣本、v0.60 起 `survive` 撐過一段時間；`won`、`lost`）、`step`（v0.55：`{ at, of, text }` 第幾步、共幾步、這一步跟小隊說的話）、`pickups`（v0.55.1：地上的補給 `{ id, kind, x, y }`，`kind` 是留下它的障礙物種類，內容的 `props[kind].drop` 寫它給什麼；英雄走到 1.2 格內就拿走）、`taken`（最後被拿走的補給：誰、哪種、第幾 tick）、`growth`（v0.55：關卡有關內成長時，`{ level, xp, from, next }` 小隊等級、經驗、這一級的起點、下一級的門檻；`next` 是 null 表示最高級；升級時英雄的 `talentChoice` 有 3 個強化，`chooseTalent` 的 `option` 是 0～2）、`objectives`（每個任務點的 `kind`（`switch`、`bomb`、`extract`、`hold`、`cargo`、`drop`、`sample`、`hunt`）、`step` 屬於第幾步、`carrier` 搬著這個貨的英雄、位置、`radius`、`progress` 0～1、`by` 正在做的英雄、`done`、`active` 現在能不能做、`slowed` 做的人剛被打到正在變慢；v0.60：`kind` 多了 `survive`，`hold` 與 `survive` 多 `left` 還要幾秒）、`kills`（v0.60：每個小隊座位打倒幾隻，順序同 `squad`）、`bombIn`（炸彈幾秒後爆炸）、`squad`、`returning`（倒下的隊友幾秒後回來）、`hunter`（v0.39：獵殺者倒下幾次、幾秒後回來）、`begun`（v0.42：任務的時鐘開始了沒；還沒開始時沒有波次與獵殺者）、`nests`（v0.44：還剩幾個蟲巢，`{ left, total }`；關卡沒有蟲巢時沒有這個欄位）、`crevices`（v0.47：裂縫的位置，地圖的一部分，一直看得到；沒有裂縫時沒有這個欄位）。v0.58.1：關卡有倒下規則時，英雄生命歸零先倒下，單位多了 `downed: { in, revive }`（還有幾 tick 會真的倒下、救援進度 0～1）；倒下時 `useSkill` 回 `HERO_DEAD`，站著的隊友在 1.4 格內就會救。v0.42.3：小隊任務中，同隊隊友的單位也帶 `order`（隊友知道彼此在做什麼）；本能可能給英雄 `dodge` 指令（閃開看得到的範圍攻擊，`until` 後回到 `resume`）。v0.39：埋在地下的怪物標 `burrowed: true`（v0.40 起只要在視線裡就看得到，但直線子彈與一般攻擊打不到，只有範圍效果打得到）。 v0.60：小隊任務的重播／匯出檔，`mission` 多了選填的 `start: { talents: [...] }`（戰役帶進這一關的強化，四名英雄開局都有）；沒有就和以前一樣。
 
 指令（`command`）的完整清單見 `src/sim/commands.ts` 的 `Command`：`move`、`attackMove`、`attack`、`stop`、`steer`（v0.31）、`capture`、`guard`（v0.22：`pointId` 或 `x`、`y`，駐守一個地點）、`produce`、`cancelProduce`、`build`、`setRally`、`setStance`、`createDetachment`、`updateDetachment`、`assignUnits`、`disbandDetachment`。
 
@@ -88,6 +99,7 @@
 | `BUILDING_NOT_READY` | 建築還沒蓋好 |
 | `CANNOT_PRODUCE` | 這棟建築不能生產這種單位 |
 | `QUEUE_FULL` | 生產佇列滿了 |
+| `NO_LARVAE` | v0.60：這座建築用幼體孵化（內容的 `hatch`），池裡的幼體不夠 |
 | `NOT_ENOUGH_RESOURCES` | 資源不夠 |
 | `POP_CAP` | 人口到上限 |
 | `QUEUE_EMPTY` | 取消生產時佇列是空的 |
@@ -148,6 +160,7 @@
 - 不含靜態地圖與內容包（都在 `welcome.map`；內容包格式見 `docs/content.md`）。單位、建築的 `type` 和英雄 id 是內容包裡的 id，不再是固定清單。
 - 據點（`points[]`）多兩個公開欄位：`fortified`（擁有者在範圍內有建築，不能被佔）、`paying`（範圍內的採集點已完工）。建築本身跟其他建築一樣受戰爭迷霧限制；蓋在據點範圍內的建築帶 `pointId`。
 - agent 收到的觀察多一個 `budget`：目前可用的指令數與觀察數。
+- 陣營（v0.60）：`faction` 是自己的陣營，`factions` 是每個座位的陣營（公開，像地圖一樣；都是內容包 `factions` 的 id）。陣營用幼體孵化時多一個 `larvae: { have, max, secondsEach }`（現在有幾隻、上限、現在幾秒長一隻）；自己那座孵化建築的 `eggs` 是每顆卵的進度（0～1，和 `queue` 同順序，同時孵化）。`heroPick.options` 只列自己陣營的英雄。`produce` 對孵化建築不看佇列上限，改扣幼體（不夠回 `NO_LARVAE`）；`build` 只能蓋自己陣營的建築（`NOT_BUILDABLE`），`pickHero` 只能選自己陣營的（`BAD_HERO`）。
 
 敵方單位只在可見格上出現，且不含指令、目標；敵方建築在迷霧中只保留最後看到的外形；敵方資源、佇列永遠不給。
 

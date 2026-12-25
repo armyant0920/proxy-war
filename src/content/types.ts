@@ -24,6 +24,13 @@ export interface UnitDef {
   vsBuildings?: number;
   /** Multiplier on damage it takes from towers (default 1). */
   fromTowers?: number;
+  /**
+   * Its hits spill over (v0.60): every other enemy unit within `radius` tiles of the one it hits
+   * takes `mult` of the damage too. Not buildings.
+   */
+  splash?: { radius: number; mult: number };
+  /** One line for agents (English): what it is for. Shown in the rules text; changes nothing in play. */
+  text?: string;
   /** A hero body: never produced, no pop, grows with its player's hero record. */
   hero?: boolean;
   /**
@@ -54,6 +61,44 @@ export interface BuildingDef {
   attack?: { damage: number; range: number; cooldown: number };
   /** Heals own units nearby that have been out of combat for `calm` ticks. */
   heal?: { radius: number; perSecond: number; calm: number };
+  /**
+   * What it pays per second (v0.60): a main building, in place of `economy.baseIncomePerSec`;
+   * a collector, in place of `economy.pointIncomePerSec` for the point it makes pay.
+   */
+  income?: number;
+  /**
+   * Hatches its units in batches instead of one after another (v0.60, docs/content.md「幼體池」):
+   * its owner has a pool of larvae; every `every` ticks (seconds in the source) this building
+   * and each paying point add one, up to `max` + `perPoint` per paying point; the pool starts at
+   * `start`. A produce order takes larvae (the unit's pop, at least 1) and the egg hatches on
+   * its own clock, however many are hatching. Without it: the usual queue, one at a time.
+   */
+  hatch?: { every: number; max: number; perPoint?: number; start?: number };
+  /** One line for agents (English): what it is for. Shown in the rules text; changes nothing in play. */
+  text?: string;
+  /** The faction it belongs to (a key of `factions`; absent: the first). Only that faction starts with it (an HQ) or may build it. */
+  faction?: string;
+}
+
+/**
+ * A side's kit (v0.60): which HQ it starts with, what it may build, which heroes it picks from.
+ * Its units are whatever its buildings produce. In the source a faction is only a name (and
+ * start units); buildings and heroes say which faction they belong to (`faction`), so copying
+ * or deleting an entry never leaves a stale list. A content without `factions` is one faction
+ * holding everything (as before).
+ */
+export interface FactionDef {
+  name: string;
+  /** Its HQ: a building with `main: true`. Every faction's HQ has the same footprint. */
+  hq: BuildingType;
+  /** Buildings its players may place. */
+  buildings: BuildingType[];
+  /** Heroes its players pick from (the first is the default). */
+  heroes: HeroId[];
+  /** Units it starts with (absent: the content's `startUnits`). */
+  startUnits?: UnitType[];
+  /** One line for agents (English): how it plays. */
+  text?: string;
 }
 
 /**
@@ -82,7 +127,7 @@ export type EffNum = number | string;
  */
 export type Effect =
   /** Flies along the aim and stops at the first enemy, building or obstacle it meets (or flies through units: pierce). */
-  | { do: 'projectile'; speed: EffNum; range?: EffNum; width?: EffNum; pierce?: boolean; onHit: Effect[]; onEnd?: Effect[] }
+  | { do: 'projectile'; speed: EffNum; range?: EffNum; width?: EffNum; pierce?: boolean | EffNum; onHit: Effect[]; onEnd?: Effect[] }
   /** Thrown over everything to the target point (clamped to the skill's range); lands after distance / speed. */
   | { do: 'lob'; speed: EffNum; onLand: Effect[] }
   /**
@@ -118,6 +163,8 @@ export interface StatusDef {
   speedMult?: number;
   damageMult?: number;
   damageTakenMult?: number;
+  /** Damage per second to the one it is on while it lasts (burning; v0.58.3), dealt every half second and counted as the applier's. */
+  dot?: number;
 }
 export interface SkillParams {
   radius?: number;
@@ -152,6 +199,11 @@ export interface SkillDef {
   /** kind "effects": what happens, in order. */
   /** A weapon (follow view): fired by holding the trigger, switched with the others; the game itself treats it as any skill. */
   weapon?: boolean;
+  /**
+   * Something picked up to use when it is needed (v0.61: the stasis field), not a gun: it is not
+   * put in the hero's hand when taken, and a crate walked over does not replace it while it has uses left.
+   */
+  item?: boolean;
   effects?: Effect[];
   /** kind "effects": seconds of wind-up before it goes off (the caster stands still). */
   windup?: number;
@@ -162,6 +214,17 @@ export interface TalentDef {
   name: string;
   text: string;
   mods: { on: string; key: string; add?: number; mul?: number }[];
+  /**
+   * More that happens when a skill of the hero hits (v0.58.2): these effects are added to every
+   * hit of skill `on` (each projectile or area of it that deals damage), e.g. setting the ground
+   * alight, a stun, a mark. `$name` numbers come from the skill's own (talent-changed) numbers.
+   */
+  hits?: { on: string; effects: Effect[] }[];
+  /**
+   * Taking it again would add nothing (v0.60.4: its hits set a state that does not pile up, such
+   * as alight or stunned): a hero that has it is not offered it again in a mission.
+   */
+  once?: boolean;
 }
 
 export interface HeroDef {
@@ -169,6 +232,8 @@ export interface HeroDef {
   skills: string[];
   /** Talent choices offered at these levels: [option A, option B]. */
   talents: Record<number, [string, string]>;
+  /** The faction that may pick it (a key of `factions`; absent: the first). */
+  faction?: string;
 }
 
 export interface HeroRules {
@@ -224,10 +289,15 @@ export interface Content {
   statuses: Record<string, StatusDef>;
   /** Destructible obstacles a map can place. */
   props: Record<string, PropDef>;
+  grounds: Record<string, GroundDef>;
   /** Hero ids in pick order (the first is the default). */
   heroIds: HeroId[];
-  /** The building type that is a side's HQ (main: true). */
+  /** The building type that is a side's HQ (main: true); with several factions, the first one's. */
   hq: BuildingType;
+  /** Sides' kits by id (always at least one: a content without any gets one holding everything). */
+  factions: Record<string, FactionDef>;
+  /** Faction ids in order (the first is the default). */
+  factionIds: string[];
   /** Stable hash of the source; replays record it. */
   hash: string;
   /** The source it was compiled from (replays of non-default content carry it). */
@@ -255,6 +325,29 @@ export interface ContentSource {
   heroRules: HeroRules;
   statuses?: Record<string, StatusDef>;
   props?: Record<string, PropDef>;
+  /** How the floor looks in different places (squad missions; a map without any uses plain sand). Picture only. */
+  grounds?: Record<string, GroundDef>;
+  /** Sides (v0.60), in order (the first is the default). Absent: one faction holding every building and hero. */
+  factions?: Record<string, { name: string; startUnits?: UnitType[]; text?: string }>;
+}
+
+/** Marks scattered on a ground (count per tile = density). */
+export const GROUND_MARKS = ['speck', 'tuft', 'pebble', 'crack', 'stain', 'rivet', 'bubble', 'vein', 'scratch'] as const;
+/** A pattern laid over the whole ground. */
+export const GROUND_PATTERNS = ['plates', 'grate', 'cells', 'stripes'] as const;
+
+/**
+ * A floor's look, drawn by the game from this recipe (no picture files): a base colour, soft
+ * patches, an optional pattern, and scattered marks. Purely how it looks; it changes nothing in play.
+ */
+export interface GroundDef {
+  name: string;
+  /** "#rrggbb". */
+  base: string;
+  /** Soft blotches of these colours over the base. */
+  patches?: string[];
+  pattern?: { kind: (typeof GROUND_PATTERNS)[number]; color: string; light?: string; /** tiles */ size?: number };
+  marks?: { kind: (typeof GROUND_MARKS)[number]; color: string; /** per tile, 0..3 */ density: number; /** tiles */ size?: number }[];
 }
 
 /** A destructible obstacle (rock pile, cover): blocks movement and shots until destroyed. */
@@ -262,8 +355,13 @@ export interface ContentSource {
 export interface CreatureDef {
   /** swarm: waits for its pack, then charges together; spitter: keeps its distance and lobs its ability;
    *  lurker: lies buried (seen only up close), bursts out when an enemy comes near or it is hurt;
-   *  hunter: always knows where the squad is and goes for the nearest hero. */
-  kind: 'swarm' | 'spitter' | 'lurker' | 'hunter';
+   *  hunter: always knows where the squad is and goes for the nearest hero;
+   *  bloater: runs at the nearest hero and, within `trigger`, swells and bursts (its ability; it is gone after);
+   *  brute: holds the area round where it stands (`guard` tiles), hits with its ability, and `close` when one is right by it;
+   *  turret: does not move; fires its ability `volley` times in a row, `gap` seconds apart, at the hero it sees. */
+  kind: 'swarm' | 'spitter' | 'lurker' | 'hunter' | 'bloater' | 'brute' | 'turret';
+  /** One plain sentence for the player the first time it shows up (a campaign briefing's card; v0.60). */
+  tip?: string;
   /** A skill (effects) it uses: the spitter's lob, the lurker's burst. */
   ability?: string;
   /** swarm: how many together before charging, and how close counts as together. */
@@ -275,6 +373,34 @@ export interface CreatureDef {
    *  within `trigger` of it (its ability lands on the hero after a warning). With no unseen spot, it waits. */
   trigger?: number;
   sense?: number;
+  /** spitter-like: only uses its ability on a hero it has a clear straight line to (cover stops its shot). */
+  line?: boolean;
+  /** How it is drawn, if not as its kind (e.g. "stinger"). */
+  look?: string;
+  /** A skill (effects) that goes off where it falls (a bloater bursting when shot). */
+  onDeath?: string;
+  /** brute: tiles round its spot it keeps to. */
+  guard?: number;
+  /** brute: another skill for a hero this close (a stomp when one is right by it). */
+  close?: { skill: string; within: number };
+  /** turret: shots in a row, and seconds between them. */
+  volley?: number;
+  gap?: number;
+  /** Squad XP when it falls (squad missions with growth; v0.55). */
+  xp?: number;
+  /**
+   * How hard it is to stun or throw about, 0..1 (v0.61; big creatures): a stun lasts and a
+   * knockback carries (1 - sturdy) as much, and what is left under a fifth of a second or a
+   * sixth of a tile does nothing at all (so a light hit does not even make it flinch).
+   */
+  sturdy?: number;
+  /**
+   * A hard front (v0.55.2): damage from in front is multiplied by `front`, from behind by `back`;
+   * it turns toward its target only slowly (`turn`: about the seconds to turn round), not while stunned.
+   */
+  armor?: { front: number; back: number; turn: number };
+  /** As its hp falls below each share (in order), it calls `summon.count` of `summon.type` round it. */
+  phases?: { below: number; summon?: { type: string; count: number } }[];
 }
 
 export interface PropDef {
@@ -284,4 +410,22 @@ export interface PropDef {
   hp: number;
   /** Takes no damage (a door that only opens by the mission, a wall piece). */
   unbreakable?: boolean;
+  /** Goes off when it breaks (a gas canister): effects at its middle; an area with who "all" hurts everyone. */
+  onBreak?: Effect[];
+  /** A creature nest (squad missions): waves come out of it while it stands; breaking it stops them. */
+  nest?: boolean;
+  /**
+   * Low (waist-high cover, a crate, a rock pile; v0.57): a shooter right behind it fires over it,
+   * while shots from further off stop at it. Explosions on the far side do not reach past it.
+   */
+  low?: boolean;
+  /** The ground around it looks like this (a ground id) out to `radius` tiles while it stands (a hive's creep). */
+  creep?: { ground: string; radius: number };
+  /** Squad XP when it breaks (squad missions with growth; v0.55). */
+  xp?: number;
+  /**
+   * Supplies it leaves where it breaks (squad missions; v0.55.1): the first hero over them gets
+   * `upgrade` more upgrades to choose (with squad growth) and `heal` of its max hp back.
+   */
+  drop?: { name: string; upgrade?: number; heal?: number; weapons?: { skill: string; shots: number }[] };
 }

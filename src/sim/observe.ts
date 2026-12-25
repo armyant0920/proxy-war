@@ -1,11 +1,11 @@
 import type { Content } from '../content/types';
-import { unitDef, buildingDef, skillDef, heroDef } from './defs';
+import { unitDef, buildingDef, skillDef, heroDef, factionOf } from './defs';
 import { type BuildingType, type HeroId, type SkillTarget, type Stance, type UnitType } from './config';
-import { heroOf, maxHp, pendingTalents, skillNumbers } from './heroes';
-import { incomePerSecond, zoneBuildings } from './economy';
+import { heroOf, heroSkills, magazine, maxHp, pendingTalents, shotsLeft, skillNumbers } from './heroes';
+import { incomePerSecond, larvaPool, zoneBuildings } from './economy';
 import { populationOf } from './entities';
 import { buildingVisibleTo, pointVisibleTo, unitVisibleTo } from './fog';
-import type { EntityId, GameState, Order, PlayerId, ShotEvent, Vec } from './types';
+import type { EntityId, GameState, MissionObjective, MissionPhase, Order, PlayerId, ShotEvent, Vec } from './types';
 import { allied } from './teams';
 import { objectiveActive } from './mission';
 import { TICK_RATE } from './config';
@@ -36,6 +36,10 @@ export interface ObsUnit {
   casting?: number;
   /** A lurker still buried (seen because someone is close). */
   burrowed?: boolean;
+  /** A squad hero down (v0.58.1): ticks until it dies unless got up, and 0..1 of a teammate getting it up. */
+  downed?: { in: number; revive: number };
+  /** In a dodge roll (v0.59). */
+  rolling?: boolean;
 }
 
 /** A destructible obstacle (always visible: it is part of the map). */
@@ -90,13 +94,17 @@ export interface ObsHero {
   /** XP total for the next level; null at the top level. */
   nextXp: number | null;
   talents: string[];
-  /** Two talent ids to choose from, when a choice is waiting. */
-  talentChoice: [string, string] | null;
+  /** Talents on offer now: two at some levels (versus), three at each squad level in a mission with growth (v0.55). */
+  talentChoice: string[] | null;
   /** The hero unit, or null while it is dead. */
   unitId: EntityId | null;
   /** Ticks until it comes back (while dead). */
   respawnIn: number | null;
-  skills: { id: string; name: string; target: SkillTarget; range: number; unlocked: boolean; readyIn: number }[];
+  /** Ticks until its next dodge roll (v0.59; 0: ready). */
+  rollIn: number;
+  /** mag/ammo/reloadIn (v0.58): a skill with a magazine — its size, shots left, ticks until its reload is done (0: not reloading). */
+  /** special (v0.58.2): a special weapon picked up (its slot is after the hero's own), and the shots it has left. */
+  skills: { id: string; name: string; target: SkillTarget; range: number; unlocked: boolean; readyIn: number; mag?: number; ammo?: number; reloadIn?: number; special?: number }[];
 }
 
 /** A strike on its way down that you can see (yours always). */
@@ -134,6 +142,8 @@ export interface ObsBuilding {
   /** Own buildings only. */
   queue?: UnitType[];
   produceProgress?: number; // 0..1 for queue[0]
+  /** A hatching building: 0..1 for each egg of `queue` (they all hatch at once). */
+  eggs?: number[];
   rally?: Vec | null;
   /** The point whose zone it stands in. */
   pointId?: EntityId | null;
@@ -162,8 +172,13 @@ export interface Observation {
   resources: number;
   incomePerSec: number;
   pop: { used: number; queued: number; cap: number };
+  /** Your faction, and every player's by seat (public, like the map). Keys of content.factions. */
+  faction: string;
+  factions: string[];
+  /** Your larva pool, if your faction hatches (v0.60): how many, the most it holds now, seconds per new one now. */
+  larvae?: { have: number; max: number; secondsEach: number };
   /** Static, public map info. Start positions are public, as in most 1v1 RTS maps. */
-  map: { width: number; height: number; terrain: Uint8Array; starts: Vec[] };
+  map: { width: number; height: number; terrain: Uint8Array; starts: Vec[]; ground?: { names: string[]; tiles: Uint8Array } };
   /** Per tile: 0 unexplored, 1 explored, 2 visible. */
   vision: Uint8Array;
   units: ObsUnit[];
@@ -192,10 +207,17 @@ export interface Observation {
 
 export interface ObsObjective {
   id: EntityId;
-  kind: 'switch' | 'bomb' | 'extract';
+  /** See MissionObjective (switch, bomb, extract, hold, cargo, drop, sample, hunt). */
+  kind: MissionObjective['kind'];
+  /** The step it belongs to (see ObsMission.step). */
+  step: number;
   x: number;
   y: number;
   radius: number;
+  /** sample: taken by working it for a while (absent: by walking over it). */
+  timed?: boolean;
+  /** cargo: the hero carrying it (absent: on the ground). */
+  carrier?: EntityId;
   /** 0..1 of the work done. */
   progress: number;
   /** The hero working it now (0: nobody). */
@@ -203,10 +225,16 @@ export interface ObsObjective {
   done: boolean;
   /** Can be worked now. */
   active: boolean;
+  /** The worker was just hit: the work goes at half speed for a moment (v0.48). */
+  slowed?: boolean;
+  /** hold, survive: seconds still to go (v0.60). */
+  left?: number;
 }
 
 export interface ObsMission {
-  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  phase: MissionPhase;
+  /** The step now (counted from 0), how many there are, and what the squad is told about it (may be empty). */
+  step: { at: number; of: number; text: string };
   objectives: ObsObjective[];
   /** Seconds until the planted bomb goes off (null before planting). */
   bombIn: number | null;
@@ -215,6 +243,19 @@ export interface ObsMission {
   returning: { player: PlayerId; inSeconds: number }[];
   /** The hunter: how often it has fallen, and seconds until it comes (back) (null: on the field or none). */
   hunter?: { falls: number; comesIn: number | null };
+  /** The mission's clock is running (false: the level waits for the leader's first order). */
+  begun: boolean;
+  /** Built nests: how many still stand, of how many (absent: the level has none). */
+  nests?: { left: number; total: number };
+  /** Cracks in the ground that let out a few wandering creatures now and then (part of the map: always shown). */
+  crevices?: Vec[];
+  /** Supplies on the ground (v0.55.1; what left them, a prop type: its `drop` says what they give), and the last taken. */
+  pickups?: { id: EntityId; kind: string; x: number; y: number }[];
+  taken?: { by: PlayerId; kind: string; tick: number };
+  /** Squad growth in this mission (v0.55): level, XP, XP the level started at, XP the next level needs (null: the top). */
+  growth?: { level: number; xp: number; from: number; next: number | null };
+  /** Creatures each squad seat brought down, in `squad` order (v0.60). */
+  kills: number[];
 }
 
 /**
@@ -229,10 +270,14 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     if (!unitVisibleTo(state, u, pid)) continue;
     const o: ObsUnit = { id: u.id, type: u.type, owner: u.owner, x: u.x, y: u.y, hp: u.hp, maxHp: maxHp(state, u), fx: u.fx, fy: u.fy };
     if (u.burrowed) o.burrowed = true;
+    if ((u.rollUntil ?? 0) > state.tick) o.rolling = true;
+    if (u.downed && state.mission?.downed) o.downed = { in: Math.max(0, u.downed.until - state.tick), revive: Math.min(1, u.downed.progress / Math.max(1, state.mission.downed.revive)) };
     if (unitDef(state, u.type).hero) o.heroLevel = heroOf(state, u)?.level ?? 1;
     if (u.buffs.length) o.buffs = u.buffs.map((b) => b.skill);
     if (u.push) o.pushed = true;
     if (u.busyUntil > state.tick) o.casting = u.busyUntil - state.tick;
+    // A squad mission: teammates know what each other is doing (as over the radio).
+    if (u.owner !== pid && state.mission && allied(state, u.owner, pid)) o.order = { ...u.order };
     if (u.owner === pid) {
       o.order = { ...u.order };
       o.targetId = u.targetId;
@@ -258,6 +303,10 @@ export function observe(state: GameState, pid: PlayerId): Observation {
       o.queue = [...b.queue];
       const head = b.queue[0];
       o.produceProgress = head ? b.produceProgress / unitDef(state, head).buildTime : 0;
+      if (def.hatch) {
+        o.eggs = b.queue.map((t, i) => Math.min(1, (b.eggs?.[i] ?? 0) / Math.max(1, unitDef(state, t).buildTime)));
+        o.produceProgress = o.eggs.length ? Math.max(...o.eggs) : 0;
+      }
       o.rally = b.rally ? { ...b.rally } : null;
     }
     buildings.push(o);
@@ -270,6 +319,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
   buildings.sort((a, b) => a.id - b.id);
 
   const pop = populationOf(state, pid);
+  const pool = larvaPool(state, pid);
   return {
     content: state.content,
     tick: state.tick,
@@ -279,11 +329,15 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     resources: player.resources,
     incomePerSec: incomePerSecond(state, pid),
     pop: { used: pop.used, queued: pop.queued, cap: state.content.economy.popCap },
+    faction: player.faction,
+    factions: state.players.map((p) => p.faction),
+    ...(pool ? { larvae: { have: pool.have, max: pool.max, secondsEach: pool.ticksEach / TICK_RATE } } : {}),
     map: {
       width: state.map.width,
       height: state.map.height,
       terrain: state.map.terrain,
       starts: state.map.starts.map((p) => ({ ...p })),
+      ...(state.map.ground ? { ground: state.map.ground } : {}),
     },
     vision: state.vision[pid]!.slice(),
     units,
@@ -309,7 +363,7 @@ export function observe(state: GameState, pid: PlayerId): Observation {
     ),
     heroesOn: state.heroes,
     hero: observeHero(state, pid),
-    heroPick: state.heroes && !player.hero ? { options: [...state.content.heroIds], until: state.content.heroRules.autoPickAt } : null,
+    heroPick: state.heroes && !player.hero ? { options: [...factionOf(state, pid).heroes], until: state.content.heroRules.autoPickAt } : null,
     strikes: state.strikes
       .filter((s) => s.owner === pid || pointVisibleTo(state, s.x, s.y, pid))
       .map((s) => ({ x: s.x, y: s.y, radius: s.radius, landsIn: s.at - state.tick, owner: s.owner, friendlyFire: s.friendlyFire })),
@@ -334,10 +388,15 @@ function observeMission(state: GameState): ObsMission {
   const m = state.mission!;
   return {
     phase: m.phase,
+    step: { at: m.step, of: m.steps.length, text: m.steps[m.step]?.text ?? '' },
     objectives: m.objectives.map((o) => ({
-      id: o.id, kind: o.kind, x: o.x, y: o.y, radius: o.radius,
+      id: o.id, kind: o.kind, step: o.step, x: o.x, y: o.y, radius: o.radius,
+      ...(o.carrier ? { carrier: o.carrier } : {}),
+      ...(o.kind === 'sample' && o.hold > 0 ? { timed: true } : {}),
       progress: o.hold > 0 ? Math.min(1, o.progress / o.hold) : o.done ? 1 : 0,
       by: o.by, done: o.done, active: objectiveActive(m, o),
+      ...(o.by && state.tick < o.slowUntil ? { slowed: true } : {}),
+      ...((o.kind === 'hold' || o.kind === 'survive') && !o.done ? { left: Math.max(0, (o.hold - o.progress) / TICK_RATE) } : {}),
     })),
     bombIn: m.bombAt !== null ? Math.max(0, (m.bombAt - state.tick) / TICK_RATE) : null,
     squad: [...m.squad],
@@ -345,7 +404,14 @@ function observeMission(state: GameState): ObsMission {
       .map((pid) => ({ pid, h: state.players[pid]?.hero }))
       .filter((x) => x.h && x.h.respawnAt !== null)
       .map((x) => ({ player: x.pid, inSeconds: Math.max(0, (x.h!.respawnAt! - state.tick) / TICK_RATE) })),
-    ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
+    ...(m.boss ? { hunter: { falls: m.boss.falls, comesIn: m.boss.at !== null && m.begun ? Math.max(0, (m.boss.at - state.tick) / TICK_RATE) : null } } : {}),
+    begun: m.begun,
+    ...(m.crevices.length ? { crevices: m.crevices.map((c) => ({ x: c.x, y: c.y })) } : {}),
+    ...(m.pickups?.length ? { pickups: m.pickups.map((k) => ({ ...k })) } : {}),
+    ...(m.taken ? { taken: { ...m.taken } } : {}),
+    ...(m.growth ? { growth: { level: m.growth.level, xp: m.growth.xp, from: m.growth.levels[m.growth.level - 1] ?? 0, next: m.growth.levels[m.growth.level] ?? null } } : {}),
+    kills: [...m.tally.kills],
+    ...(m.builtNests ? { nests: { left: state.props.filter((p) => p.hp > 0 && state.content.props[p.type]?.nest).length, total: m.builtNests } } : {}),
   };
 }
 
@@ -362,11 +428,17 @@ function observeHero(state: GameState, pid: PlayerId): ObsHero | null {
     talentChoice: pendingTalents(state, h),
     unitId: h.unitId,
     respawnIn: h.respawnAt !== null ? Math.max(0, h.respawnAt - state.tick) : null,
-    skills: heroDef(state, h.id).skills.map((id, slot) => {
+    rollIn: Math.max(0, (h.rollAt ?? 0) - state.tick),
+    skills: heroSkills(state, h).map((id, slot) => {
       const def = skillDef(state, id);
+      const n = skillNumbers(state, h, id);
+      const { mag } = magazine(n as unknown as Record<string, number>);
+      const reloadAt = h.reloadAt?.[slot] ?? 0;
       return {
-        id, name: def.name, target: def.target, range: skillNumbers(state, h, id).range,
-        unlocked: h.level >= def.unlock, readyIn: Math.max(0, h.readyAt[slot]! - state.tick),
+        id, name: def.name, target: def.target, range: n.range,
+        unlocked: h.level >= def.unlock || slot >= heroDef(state, h.id).skills.length, readyIn: Math.max(0, (h.readyAt[slot] ?? 0) - state.tick),
+        ...(slot >= heroDef(state, h.id).skills.length && h.special ? { special: h.special.shots } : {}),
+        ...(mag ? { mag, ammo: shotsLeft(state, h, slot), reloadIn: Math.max(0, reloadAt - state.tick) } : {}),
       };
     }),
   };

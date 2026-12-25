@@ -72,7 +72,7 @@ describe('bots under agent budgets', () => {
   it('same seed with budgets is still fully deterministic', () => {
     const play = () => runMatch([new ScriptedBot(STYLES.balanced), new ScriptedBot(STYLES.balanced)], { seed: 4, maxTicks: 20 * 60 * 20, budgets: true });
     expect(play().hash).toBe(play().hash);
-  });
+  }, 30_000); // two full 20-minute matches: slow when the machine is busy (issue #97)
 });
 
 describe('detachments: budget split and permissions', () => {

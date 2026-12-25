@@ -28,6 +28,8 @@ export function hashState(state: GameState): string {
     num(p.resources);
     num(p.alive ? 1 : 0);
     if (p.team !== p.id) num(1000 + p.team); // (only squads: head-to-head hashes stay as they were)
+    if (p.faction !== state.content.factionIds[0]) str(p.faction);
+    if (p.larvae !== undefined) { num(p.larvae); num(p.larvaProgress ?? 0); }
     const h = p.hero;
     if (h) {
       str(h.id);
@@ -37,12 +39,18 @@ export function hashState(state: GameState): string {
       num(h.unitId ?? -1);
       num(h.respawnAt ?? -1);
       for (const r of h.readyAt) num(r);
+      for (const a of h.ammo ?? []) num(a ?? -1);
+      for (const r of h.reloadAt ?? []) num(r ?? -1);
+      if (h.special) { str(h.special.skill); num(h.special.shots); }
+      if (h.rollAt) num(h.rollAt);
     }
   }
   for (const u of state.units) {
     num(u.id);
     str(u.type);
     num(u.owner);
+    if (u.downed) { num(u.downed.until); num(u.downed.progress); }
+    if (u.guardUntil) num(u.guardUntil);
     num(u.x);
     num(u.y);
     num(u.hp);
@@ -56,6 +64,7 @@ export function hashState(state: GameState): string {
     for (const b of u.buffs) {
       str(b.skill);
       num(b.until);
+      num(b.by ?? -1);
     }
     if (u.dash) {
       num(u.dash.targetId);
@@ -102,6 +111,7 @@ export function hashState(state: GameState): string {
     num(b.built);
     num(b.produceProgress);
     str(b.queue.join(','));
+    for (const e of b.eggs ?? []) num(e);
     num(b.pointId ?? -1);
     num(b.cooldown);
     num(b.targetId ?? -1);
@@ -118,6 +128,8 @@ export function hashState(state: GameState): string {
     str(d.mission);
     num(d.share);
   }
+  // A squad mission's tally (v0.60); head-to-head hashes stay as they were.
+  if (state.mission) for (const k of state.mission.tally.kills) num(k);
   num(state.winner ?? -1);
   return (h >>> 0).toString(16).padStart(8, '0');
 }

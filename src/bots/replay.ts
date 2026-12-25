@@ -1,16 +1,16 @@
-import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, hashState, step, type Command, type Content, type GameState, type QueuedCommand } from '../sim/index';
+import { DEFAULT_CONTENT, applyCommand, compileContent, validateContent, createGame, createMission, hashState, step, type Command, type Content, type GameState, type Level, type MissionStart, type QueuedCommand } from '../sim/index';
 import type { ContentSource } from '../content/types';
 import { mapFromSource, mapRulesFor, validateMap, type MapSource } from '../maps/format';
 import type { GameMap } from '../sim/types';
 import type { NoteEntry } from '../gateway/notes';
 
-export const BUILD = '0.30.0';
+export const BUILD = '0.61.1';
 /**
  * Version of the simulation rules. Replays play back only on the same rules;
  * bump it whenever a change makes the same commands give a different game
  * (BUILD can move on for client, tools or maps without breaking replays).
  */
-export const SIM_RULES = '0.13';
+export const SIM_RULES = '0.17';
 
 /** One applied command: [tick it was applied at, player, command]. */
 export type LoggedCommand = [number, number, Command];
@@ -33,16 +33,34 @@ export interface ReplayFile {
   /** A map loaded from a map file (generated maps are rebuilt from the seed). */
   mapHash?: string;
   map?: MapSource;
+  /** Each seat's faction (v0.60), when not everyone played the content's first one. */
+  factions?: string[];
   /** Tick the recording ends at. */
   tick: number;
   hash: string;
   commands: LoggedCommand[];
   /** Decision log (reasons and reports) recorded during the game, every side. */
   notes?: NoteEntry[];
+  /**
+   * A squad mission (hero test area): the level it was played on and the seats people played
+   * (the others ran on instincts). Absent: an ordinary match.
+   */
+  mission?: { level: Level; humans: number[]; start?: MissionStart };
+  /** Squad missions: what the captain said and what each teammate was told, by tick. */
+  talk?: TalkEntry[];
   /** Client context, to restore the same view. */
   pid?: number;
   opponent?: string | null;
   spectate?: boolean;
+}
+
+/** One order the captain gave: the words, and how they were read (e.g. "獵鷹: work #27"). */
+export interface TalkEntry {
+  tick: number;
+  words: string;
+  orders: string[];
+  /** Claude's answer could not be used: why. */
+  error?: string;
 }
 
 export function makeReplay(state: GameState, commands: LoggedCommand[], extra: Partial<ReplayFile> = {}): ReplayFile {
@@ -51,6 +69,7 @@ export function makeReplay(state: GameState, commands: LoggedCommand[], extra: P
     v: 1, game: 'proxy-war', build: BUILD, rules: SIM_RULES, seed: state.seed, contentHash: state.content.hash,
     ...(custom ? { content: state.content.source } : {}),
     ...(state.map.file ? { mapHash: state.map.file.hash, map: state.map.file.source as MapSource } : {}),
+    ...(state.players.some((p) => p.faction !== state.content.factionIds[0]) ? { factions: state.players.map((p) => p.faction) } : {}),
     tick: state.tick, hash: hashState(state), commands, ...extra,
   };
 }
@@ -144,7 +163,7 @@ export function applyTrailing(state: GameState, cursor: ReplayCursor): void {
 /** Rebuild the game state at the end of a replay (or at an earlier tick). */
 export function runReplay(r: ReplayFile, until = r.tick): GameState {
   const content = replayContent(r);
-  const state = createGame({ seed: r.seed, content, map: replayMap(r, content) });
+  const state = r.mission ? createMission(r.mission.level, content, r.seed, r.mission.humans, r.mission.start) : createGame({ seed: r.seed, content, map: replayMap(r, content), factions: r.factions });
   const cursor = new ReplayCursor(r);
   advanceReplay(state, cursor, until);
   if (state.tick >= r.tick) applyTrailing(state, cursor);

@@ -7,7 +7,7 @@ import { play } from './synth';
 
 const KNOWN = new Set(SLOTS.map((s) => s.id));
 /** The thing a skill's area going off sounds like (the cast has its own sound). */
-const AREA_SOUND: Record<string, string> = { frag: 'frag_boom', acid_spit: 'acid_splash' };
+const AREA_SOUND: Record<string, string> = { frag: 'frag_boom', acid_spit: 'acid_splash', bloat_pop: 'bloat_boom', bloat_burst: 'bloat_boom', maul_slam: 'maul_hit', maul_stomp: 'maul_hit', rot_shell: 'acid_splash' };
 
 export class GameSounds {
   /** Sounds come from the observation a step at a time; call after each step. */
@@ -26,9 +26,19 @@ export class GameSounds {
       play(soundFor(id), { volume, pan, key: id, gap });
     };
     const flat = (id: string, gap = 0.2) => play(soundFor(id), { key: id, gap });
+    const myHero = obs.hero?.unitId ?? undefined;
+    const foes = new Set(obs.units.filter((u) => !obs.allies.includes(u.owner)).map((u) => u.id));
     for (const e of obs.events) {
       if (e.fx === 'cast' && e.skill) at(e.x1, e.y1, e.skill, e.skill === 'assault_rifle' ? 0.06 : 0.08);
       else if (e.fx === 'area' && e.skill && AREA_SOUND[e.skill]) at(e.x1, e.y1, AREA_SOUND[e.skill]!, 0.15, e.skill === 'acid_spit' ? 0.6 : 1);
+      // Your own shots landing in a bug: a short wet thud (so you feel each hit).
+      else if (e.fx === 'impact' && myHero !== undefined && e.shooterId === myHero && e.targetId && foes.has(e.targetId)) at(e.x2, e.y2, 'bug_hit', 0.045);
+    }
+    // A blast of yours (the shotgun's cone) that hurt bugs: one thud for the lot.
+    if (obs.events.some((e) => e.fx === 'area' && e.shooterId === myHero && e.shape === 'cone')) {
+      const was = new Map(prev.units.map((u) => [u.id, u.hp]));
+      const hurt = obs.units.find((u) => foes.has(u.id) && (was.get(u.id) ?? u.hp) > u.hp);
+      if (hurt) at(hurt.x, hurt.y, 'bug_hit', 0.045);
     }
     // Deaths: a unit gone while its spot is still in sight (not one that just walked off).
     const now = new Map(obs.units.map((u) => [u.id, u]));
@@ -37,6 +47,14 @@ export class GameSounds {
       if (now.has(u.id) || obs.allies.includes(u.owner)) continue;
       const tile = Math.floor(u.y) * w + Math.floor(u.x);
       if (obs.vision[tile] === 2) at(u.x, u.y, 'bug_death', 0.05);
+    }
+    // Obstacles broken where you can see them (a hive, a gas canister, a crate).
+    const left = new Set(obs.props.map((p) => p.id));
+    for (const p of prev.props) {
+      if (left.has(p.id) || p.type === 'door') continue; // doors opening have their own sound
+      const cx = p.tx + p.w / 2, cy = p.ty + p.h / 2;
+      if (obs.vision[Math.floor(cy) * w + Math.floor(cx)] !== 2) continue;
+      at(cx, cy, p.type === 'hive' ? 'hive_break' : p.type === 'gas' ? 'gas_boom' : 'prop_break', 0.1);
     }
     // Your hero hurt.
     const mine = (o: Observation): ObsUnit | undefined => o.hero?.unitId != null ? o.units.find((u) => u.id === o.hero!.unitId) : undefined;

@@ -20,6 +20,8 @@ export interface CreateRoomRequest {
   seed?: number;
   map?: MapSource;
   content?: ContentSource;
+  /** Each seat's faction (ids of the content's factions; default: its first for everyone). */
+  factions?: string[];
 }
 
 export interface LobbyRoom {
@@ -89,9 +91,12 @@ export class Lobby {
     if (typeof window !== 'number' || !(window === 0 || (window >= 2 && window <= 60))) throw new LobbyError('window must be 0 (real time) or 2–60 seconds');
     const seed = req.seed === undefined ? undefined : Number(req.seed);
     if (seed !== undefined && !Number.isInteger(seed)) throw new LobbyError('seed must be an integer');
-    // Pause, speed, reveal and restart only when at most one human plays (practice against bots or AI).
-    const humans = seats.filter((s) => s.kind === 'human').length;
-    const room = new Room({ seats, seed, content, map, window: window || undefined, tickMs: this.opts.tickMs, debug: humans < 2 });
+    // Not a --debug room: who may pause, speed up, restart or see the whole map is the room's
+    // own rule (the player of a practice game; nobody else while someone plays). See Room.mayControl.
+    const known = (content ?? DEFAULT_CONTENT).factions;
+    if (req.factions !== undefined && (!Array.isArray(req.factions) || req.factions.length !== seatCount || req.factions.some((f) => typeof f !== 'string' || !Object.hasOwn(known, f))))
+      throw new LobbyError(`factions must list ${seatCount} of: ${Object.keys(known).join(', ')}`);
+    const room = new Room({ seats, seed, content, map, factions: req.factions, window: window || undefined, tickMs: this.opts.tickMs, practiceReveal: true });
     const code = this.newCode();
     return this.add(room, name || `房間 ${code}`, code);
   }

@@ -1,4 +1,4 @@
-import type { Content, ContentSource, SkillDef, TalentDef } from './types';
+import { GROUND_MARKS, GROUND_PATTERNS, type Content, type ContentSource, type SkillDef, type TalentDef } from './types';
 
 /** Simulation ticks per second (engine constant, not content). */
 export const TICK_RATE = 20;
@@ -105,13 +105,46 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.pop`, u.pop, 0, 100);
     num(`${p}.vsBuildings`, u.vsBuildings, 0, 100, true);
     num(`${p}.fromTowers`, u.fromTowers, 0, 100, true);
+    str(`${p}.text`, u.text, true);
+    if (u.splash !== undefined) {
+      if (!isObj(u.splash)) err(`${p}.splash`, 'must be { radius, mult }');
+      else { num(`${p}.splash.radius`, u.splash.radius, 0.1, 10); num(`${p}.splash.mult`, u.splash.mult, 0, 10); }
+    }
     if (u.creature !== undefined) {
       const c = u.creature as Record<string, unknown>;
       if (!isObj(c)) err(`${p}.creature`, 'must be an object');
       else {
-        if (!['swarm', 'spitter', 'lurker', 'hunter'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker or hunter');
-        if (c.ability !== undefined && (typeof c.ability !== 'string' || !isObj((s.skills as Record<string, unknown> | undefined)?.[c.ability]))) err(`${p}.creature.ability`, 'must be a skill id');
-        for (const k of ['gather', 'near', 'keep', 'trigger', 'sense']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+        if (!['swarm', 'spitter', 'lurker', 'hunter', 'bloater', 'brute', 'turret'].includes(c.kind as string)) err(`${p}.creature.kind`, 'must be swarm, spitter, lurker, hunter, bloater, brute or turret');
+        const skillId = (v: unknown) => typeof v === 'string' && isObj((s.skills as Record<string, unknown> | undefined)?.[v]);
+        if (c.ability !== undefined && !skillId(c.ability)) err(`${p}.creature.ability`, 'must be a skill id');
+        if (c.onDeath !== undefined && !skillId(c.onDeath)) err(`${p}.creature.onDeath`, 'must be a skill id');
+        if (c.close !== undefined) {
+          const cl = c.close as Record<string, unknown>;
+          if (!isObj(cl) || !skillId(cl.skill)) err(`${p}.creature.close`, 'must be { skill: a skill id, within: tiles }');
+          else num(`${p}.creature.close.within`, cl.within, 0, 20);
+        }
+        for (const k of ['gather', 'near', 'keep', 'trigger', 'sense', 'guard', 'volley', 'gap']) if (c[k] !== undefined) num(`${p}.creature.${k}`, c[k], 0, 50);
+        if (c.xp !== undefined) num(`${p}.creature.xp`, c.xp, 0, 10000);
+        if (c.sturdy !== undefined) num(`${p}.creature.sturdy`, c.sturdy, 0, 1);
+        if (c.armor !== undefined) {
+          const a = c.armor as Record<string, unknown>;
+          if (!isObj(a)) err(`${p}.creature.armor`, 'must be { front, back, turn }');
+          else { num(`${p}.creature.armor.front`, a.front, 0, 10); num(`${p}.creature.armor.back`, a.back, 0, 10); num(`${p}.creature.armor.turn`, a.turn, 0.1, 30); }
+        }
+        if (c.phases !== undefined) {
+          if (!Array.isArray(c.phases)) err(`${p}.creature.phases`, 'must be a list of { below, summon? }');
+          else (c.phases as unknown[]).forEach((ph, i) => {
+            const q = `${p}.creature.phases[${i}]`;
+            if (!isObj(ph)) return err(q, 'must be { below, summon? }');
+            num(`${q}.below`, ph.below, 0, 1);
+            const sm = ph.summon as Record<string, unknown> | undefined;
+            if (sm !== undefined && (!isObj(sm) || !isObj(units[sm.type as string]))) err(`${q}.summon`, 'must be { type: a unit id, count }');
+            else if (sm) num(`${q}.summon.count`, sm.count, 0, 20);
+          });
+        }
+        if (c.line !== undefined && typeof c.line !== 'boolean') err(`${p}.creature.line`, 'must be true or false');
+        if (c.look !== undefined && typeof c.look !== 'string') err(`${p}.creature.look`, 'must be a name');
+        if (c.tip !== undefined && (typeof c.tip !== 'string' || !c.tip.trim())) err(`${p}.creature.tip`, 'must be a sentence');
       }
     }
     if (u.cone !== undefined) {
@@ -150,6 +183,17 @@ export function validateContent(src: unknown): ContentError[] {
         else if ((units[t] as Record<string, unknown>).hero) err(`${p}.produces[${i}]`, 'heroes are not produced');
       });
     if (b.main) mains++;
+    num(`${p}.income`, b.income, 0, 1000, true);
+    str(`${p}.text`, b.text, true);
+    if (b.hatch !== undefined) {
+      if (!isObj(b.hatch)) err(`${p}.hatch`, 'must be { every, max, perPoint?, start? }');
+      else {
+        num(`${p}.hatch.every`, b.hatch.every, 0.05, 600);
+        num(`${p}.hatch.max`, b.hatch.max, 1, 200);
+        num(`${p}.hatch.perPoint`, b.hatch.perPoint, 0, 200, true);
+        num(`${p}.hatch.start`, b.hatch.start, 0, 200, true);
+      }
+    }
     if (b.attack !== undefined) {
       if (!isObj(b.attack)) err(`${p}.attack`, 'must be an object');
       else {
@@ -167,7 +211,8 @@ export function validateContent(src: unknown): ContentError[] {
       }
     }
   }
-  if (mains !== 1) err('buildings', `exactly one building must have "main": true (the HQ); found ${mains}`);
+  if (s.factions === undefined && mains !== 1) err('buildings', `exactly one building must have "main": true (the HQ); found ${mains}`);
+  factionsOk(s.factions, buildings, units, heroes, err);
 
   if (!Array.isArray(s.startUnits)) err('startUnits', 'must be a list of unit ids');
   else s.startUnits.forEach((t, i) => typeof t === 'string' && isObj(units[t]) ? undefined : err(`startUnits[${i}]`, `unknown unit "${String(t)}"`));
@@ -179,6 +224,7 @@ export function validateContent(src: unknown): ContentError[] {
     str(`${p}.name`, st.name);
     str(`${p}.text`, st.text);
     for (const key of ['speedMult', 'damageMult', 'damageTakenMult']) num(`${p}.${key}`, st[key], 0, 10, true);
+    num(`${p}.dot`, st.dot, 0, 10000, true);
     for (const key of ['stun', 'root']) if (st[key] !== undefined && typeof st[key] !== 'boolean') err(`${p}.${key}`, 'must be true or false');
   }
   const props = (isObj(s.props) ? s.props : {}) as unknown as Record<string, Record<string, unknown>>;
@@ -190,6 +236,47 @@ export function validateContent(src: unknown): ContentError[] {
     num(`${p}.h`, pr.h, 1, 8);
     num(`${p}.hp`, pr.hp, 1);
     if (pr.unbreakable !== undefined && typeof pr.unbreakable !== 'boolean') err(`${p}.unbreakable`, 'must be true or false');
+  }
+  const grounds = (isObj(s.grounds) ? s.grounds : {}) as unknown as Record<string, Record<string, unknown>>;
+  if (s.grounds !== undefined && !isObj(s.grounds)) err('grounds', 'must be an object');
+  const hex = (path: string, v: unknown) => { if (typeof v !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v)) err(path, 'must be a colour like "#a0b1c2"'); };
+  for (const [k, gr] of Object.entries(grounds)) {
+    const p = `grounds.${k}`;
+    if (!isObj(gr)) { err(p, 'must be an object'); continue; }
+    str(`${p}.name`, gr.name);
+    hex(`${p}.base`, gr.base);
+    if (gr.patches !== undefined) {
+      if (!Array.isArray(gr.patches) || gr.patches.length > 4) err(`${p}.patches`, 'must be a list of up to 4 colours');
+      else gr.patches.forEach((c, i) => hex(`${p}.patches[${i}]`, c));
+    }
+    if (gr.pattern !== undefined) {
+      const pt = gr.pattern as Record<string, unknown>;
+      if (!isObj(pt)) err(`${p}.pattern`, 'must be an object');
+      else {
+        if (!(GROUND_PATTERNS as readonly string[]).includes(pt.kind as string)) err(`${p}.pattern.kind`, `must be one of ${GROUND_PATTERNS.join(', ')}`);
+        hex(`${p}.pattern.color`, pt.color);
+        if (pt.light !== undefined) hex(`${p}.pattern.light`, pt.light);
+        num(`${p}.pattern.size`, pt.size, 0.25, 8, true);
+      }
+    }
+    if (gr.marks !== undefined) {
+      if (!Array.isArray(gr.marks) || gr.marks.length > 8) err(`${p}.marks`, 'must be a list of up to 8 marks');
+      else gr.marks.forEach((mk, i) => {
+        const q = `${p}.marks[${i}]`;
+        if (!isObj(mk)) { err(q, 'must be an object'); return; }
+        if (!(GROUND_MARKS as readonly string[]).includes(mk.kind as string)) err(`${q}.kind`, `must be one of ${GROUND_MARKS.join(', ')}`);
+        hex(`${q}.color`, mk.color);
+        num(`${q}.density`, mk.density, 0, 3);
+        num(`${q}.size`, mk.size, 0.03, 2, true);
+      });
+    }
+  }
+  for (const [k, pr] of Object.entries(props)) {
+    if (!isObj(pr) || pr.creep === undefined) continue;
+    const c = pr.creep as Record<string, unknown>;
+    if (!isObj(c)) { err(`props.${k}.creep`, 'must be an object'); continue; }
+    if (typeof c.ground !== 'string' || !grounds[c.ground]) err(`props.${k}.creep.ground`, 'must be a ground in grounds');
+    num(`props.${k}.creep.radius`, c.radius, 0.5, 12);
   }
 
   /** An effect tree: known blocks, numbers or "$key" of the skill's p, known statuses. */
@@ -226,7 +313,7 @@ export function validateContent(src: unknown): ContentError[] {
       };
       switch (e.do) {
         case 'projectile':
-          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5); flag('pierce');
+          n('speed', false, 0.1, 200); n('range', true); n('width', true, 0, 5); if (typeof e.pierce !== 'boolean') n('pierce', true, 0, 1);
           effectsOk(`${ep}.onHit`, e.onHit, params, depth + 1);
           if (e.onEnd !== undefined) effectsOk(`${ep}.onEnd`, e.onEnd, params, depth + 1);
           break;
@@ -265,6 +352,27 @@ export function validateContent(src: unknown): ContentError[] {
     });
   };
 
+  // Obstacles that go off when broken (a gas canister): plain numbers, no skill params.
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.onBreak !== undefined) effectsOk(`props.${k}.onBreak`, pr.onBreak, {}, 0);
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.nest !== undefined && typeof pr.nest !== 'boolean') err(`props.${k}.nest`, 'must be true or false');
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.low !== undefined && typeof pr.low !== 'boolean') err(`props.${k}.low`, 'must be true or false');
+  for (const [k, pr] of Object.entries(props)) if (isObj(pr) && pr.xp !== undefined) num(`props.${k}.xp`, pr.xp, 0, 10000);
+  for (const [k, pr] of Object.entries(props)) {
+    if (!isObj(pr) || pr.drop === undefined) continue;
+    const d = pr.drop as Record<string, unknown>;
+    if (!isObj(d)) { err(`props.${k}.drop`, 'must be { name, upgrade?, heal? }'); continue; }
+    str(`props.${k}.drop.name`, d.name);
+    num(`props.${k}.drop.upgrade`, d.upgrade, 0, 5, true);
+    num(`props.${k}.drop.heal`, d.heal, 0, 1, true);
+    if (d.weapons !== undefined) {
+      if (!Array.isArray(d.weapons) || !d.weapons.length) err(`props.${k}.drop.weapons`, 'must be a non-empty list of { skill, shots }');
+      else (d.weapons as unknown[]).forEach((w, i) => {
+        if (!isObj(w) || typeof w.skill !== 'string' || !isObj(skills[w.skill])) return err(`props.${k}.drop.weapons[${i}]`, 'must be { skill: a skill id, shots }');
+        num(`props.${k}.drop.weapons[${i}].shots`, w.shots, 1, 1000);
+      });
+    }
+  }
+
   const KINDS = ['buff', 'strike', 'dash', 'effects'];
   const TARGETS = ['self', 'point', 'unit', 'direction'];
   for (const [k, sk] of Object.entries(skills)) {
@@ -285,6 +393,7 @@ export function validateContent(src: unknown): ContentError[] {
     if (!isObj(sk.p)) err(`${p}.p`, 'must be an object of numbers');
     else for (const [pk, pv] of Object.entries(sk.p)) num(`${p}.p.${pk}`, pv);
     if (sk.weapon !== undefined && typeof sk.weapon !== 'boolean') err(`${p}.weapon`, 'must be true or false');
+    if (sk.item !== undefined && typeof sk.item !== 'boolean') err(`${p}.item`, 'must be true or false');
     if (sk.kind === 'effects') {
       effectsOk(`${p}.effects`, sk.effects, isObj(sk.p) ? sk.p : {}, 0);
       num(`${p}.windup`, sk.windup, 0, 10, true);
@@ -300,7 +409,17 @@ export function validateContent(src: unknown): ContentError[] {
     }
     str(`${p}.name`, t.name);
     str(`${p}.text`, t.text);
-    if (!Array.isArray(t.mods) || !t.mods.length) err(`${p}.mods`, 'must be a non-empty list');
+    if (t.once !== undefined && typeof t.once !== 'boolean') err(`${p}.once`, 'must be true or false');
+    if (t.hits !== undefined) {
+      if (!Array.isArray(t.hits)) err(`${p}.hits`, 'must be a list of { on: skill id, effects }');
+      else (t.hits as unknown[]).forEach((hh, i) => {
+        const hp = `${p}.hits[${i}]`;
+        if (!isObj(hh) || typeof hh.on !== 'string' || !isObj(skills[hh.on])) return err(hp, 'must be { on: a skill id, effects }');
+        const sp = (skills[hh.on] as Record<string, unknown>).p;
+        effectsOk(`${hp}.effects`, hh.effects, isObj(sp) ? sp : {}, 1);
+      });
+    }
+    if (!Array.isArray(t.mods) || (!t.mods.length && !t.hits)) err(`${p}.mods`, 'must be a list (it may be empty when the talent has hits)');
     else
       t.mods.forEach((m, i) => {
         const mp = `${p}.mods[${i}]`;
@@ -342,6 +461,63 @@ export function validateContent(src: unknown): ContentError[] {
   return errors;
 }
 
+/** `factions` and the `faction` tags on buildings and heroes: known ids, one HQ per faction, all the same size. */
+function factionsOk(
+  f: unknown, buildings: Record<string, unknown>, units: Record<string, unknown>, heroes: Record<string, unknown>,
+  err: (path: string, message: string) => void,
+): void {
+  const tagged = (t: Record<string, unknown>) => Object.entries(t).filter(([, v]) => isObj(v) && v.faction !== undefined) as [string, Record<string, unknown>][];
+  if (f === undefined) {
+    for (const [k] of tagged(buildings)) err(`buildings.${k}.faction`, 'needs a "factions" table naming it');
+    for (const [k] of tagged(heroes)) err(`heroes.${k}.faction`, 'needs a "factions" table naming it');
+    return;
+  }
+  if (!isObj(f) || !Object.keys(f).length) return err('factions', 'must be an object with at least one faction');
+  const ids = Object.keys(f);
+  for (const [k, fc] of Object.entries(f)) {
+    const p = `factions.${k}`;
+    if (!/^[a-z][a-z0-9_]*$/.test(k)) err(p, 'ids are lowercase letters, digits and _ (starting with a letter)');
+    if (!isObj(fc)) { err(p, 'must be an object'); continue; }
+    if (typeof fc.name !== 'string' || !fc.name.trim()) err(`${p}.name`, 'must be a non-empty string');
+    if (fc.text !== undefined && typeof fc.text !== 'string') err(`${p}.text`, 'must be a string');
+    if (fc.startUnits !== undefined) {
+      if (!Array.isArray(fc.startUnits)) err(`${p}.startUnits`, 'must be a list of unit ids');
+      else fc.startUnits.forEach((t, i) => (typeof t === 'string' && isObj(units[t]) ? undefined : err(`${p}.startUnits[${i}]`, `unknown unit "${String(t)}"`)));
+    }
+  }
+  for (const [k, v] of [...tagged(buildings).map(([k, v]) => [`buildings.${k}`, v] as const), ...tagged(heroes).map(([k, v]) => [`heroes.${k}`, v] as const)])
+    if (typeof v.faction !== 'string' || !ids.includes(v.faction)) err(`${k}.faction`, `must be one of the factions (${ids.join(', ')})`);
+  const of = (v: Record<string, unknown>) => (typeof v.faction === 'string' ? v.faction : ids[0]);
+  let size: string | null = null;
+  for (const id of ids) {
+    const hqs = Object.entries(buildings).filter(([, b]) => isObj(b) && b.main && of(b) === id) as [string, Record<string, unknown>][];
+    if (hqs.length !== 1) { err(`factions.${id}`, `needs exactly one building with "main": true${id === ids[0] ? '' : ` and "faction": "${id}"`} (its HQ); found ${hqs.length}`); continue; }
+    const sz = `${String(hqs[0]![1].w)}x${String(hqs[0]![1].h)}`;
+    if (size !== null && sz !== size) err(`buildings.${hqs[0]![0]}`, `every faction's HQ must have the same footprint (${size})`);
+    size = sz;
+  }
+}
+
+/** The factions of a source: its own (buildings and heroes sorted by their `faction`), or one holding everything. */
+function compileFactions(src: ContentSource): Content['factions'] {
+  const B = src.buildings;
+  const ids = src.factions ? Object.keys(src.factions) : ['default'];
+  const out: Content['factions'] = {};
+  for (const id of ids) {
+    const mine = (v: { faction?: string }) => (v.faction ?? ids[0]) === id;
+    const f = src.factions?.[id];
+    out[id] = {
+      name: f?.name ?? src.name,
+      hq: Object.keys(B).find((k) => B[k]!.main && mine(B[k]!))!,
+      buildings: Object.keys(B).filter((k) => B[k]!.buildable && mine(B[k]!)),
+      heroes: Object.keys(src.heroes).filter((k) => mine(src.heroes[k]!)),
+      ...(f?.startUnits ? { startUnits: [...f.startUnits] } : {}),
+      ...(f?.text ? { text: f.text } : {}),
+    };
+  }
+  return out;
+}
+
 /** Stable short hash of a source (FNV-1a over canonical JSON). */
 /** FNV-1a over canonical JSON (sorted keys, $schema ignored): same data → same hash, whatever the formatting. */
 export function hashSource(src: ContentSource | object): string {
@@ -370,6 +546,7 @@ export function compileContent(src: ContentSource): Content {
       buildTime: ticks(b.buildTime),
       ...(b.attack ? { attack: { ...b.attack, cooldown: ticks(b.attack.cooldown) } } : {}),
       ...(b.heal ? { heal: { ...b.heal, calm: ticks(b.heal.calm) } } : {}),
+      ...(b.hatch ? { hatch: { ...b.hatch, every: ticks(b.hatch.every) } } : {}),
     };
   }
   const skills: Record<string, SkillDef> = {};
@@ -393,6 +570,7 @@ export function compileContent(src: ContentSource): Content {
       ),
     };
   const r = src.heroRules;
+  const factions = compileFactions(src);
   return {
     id: src.id,
     name: src.name,
@@ -418,8 +596,11 @@ export function compileContent(src: ContentSource): Content {
     },
     statuses: JSON.parse(JSON.stringify(src.statuses ?? {})),
     props: JSON.parse(JSON.stringify(src.props ?? {})),
+    grounds: JSON.parse(JSON.stringify(src.grounds ?? {})),
     heroIds: Object.keys(src.heroes),
-    hq: Object.keys(src.buildings).find((k) => src.buildings[k]!.main)!,
+    factions,
+    factionIds: Object.keys(factions),
+    hq: factions[Object.keys(factions)[0]!]!.hq,
     hash: hashSource(src),
     source: src,
   };

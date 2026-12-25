@@ -1,4 +1,4 @@
-import { unitDef } from './defs';
+import { isMain, unitDef } from './defs';
 import { IDLE_ACQUIRE_EXTRA, IDLE_ACQUIRE_MIN, TACTICS, TICK_RATE } from './config';
 import { getEntity } from './entities';
 import { buildingVisibleTo, unitVisibleTo } from './fog';
@@ -9,7 +9,10 @@ import { applyDamage, dashStep, unitStats } from './heroes';
 import { pushStep, rooted, stunned } from './effects';
 import type { Building, GameState, Unit, Vec } from './types';
 import { allied } from './teams';
+import { leftToLeader } from './leader-first';
 
+/** Tiles from a thing's edge a unit shooting it down stands at (breakProp). */
+const BREAK_REACH = 5;
 const REPATH_COOLDOWN = 10;
 
 export function resetMotion(u: Unit): void {
@@ -66,9 +69,9 @@ function acquire(state: GameState, u: Unit, radius: number, range: number, post?
   let bestD = Infinity;
   const inPost = (p: Vec) => (!post || dist(p.x, p.y, post.x, post.y) <= post.r) && (!ahead || ahead(p));
   for (const e of state.units) {
-    if (e.hp <= 0 || e.burrowed || allied(state, e.owner, u.owner)) continue; // (buried: bullets cannot reach it)
+    if (e.hp <= 0 || e.burrowed || e.downed || allied(state, e.owner, u.owner)) continue; // (buried: bullets cannot reach it; down: left alone)
     const d = edgeDistance(u, e);
-    if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner)) continue;
+    if (d > radius || !inPost(e) || !unitVisibleTo(state, e, u.owner) || leftToLeader(state, u, e)) continue;
     const group = d <= range && TACTICS.focusFire ? 0 : 1;
     const share = group === 0 ? hpShare(state, e) : 0;
     if (group < bestGroup || (group === bestGroup && (share < bestShare - 1e-9 || (Math.abs(share - bestShare) <= 1e-9 && d < bestD)))) {
@@ -108,10 +111,23 @@ function haven(state: GameState, u: Unit): { x: number; y: number; heals: boolea
     }
     if (best) return { x: best.x, y: best.y, heals: true };
   }
-  const hq = state.buildings.find((b) => b.owner === u.owner && b.hp > 0 && b.type === state.content.hq);
+  const hq = state.buildings.find((b) => b.owner === u.owner && b.hp > 0 && isMain(state, b.type));
   if (!hq) return null;
   const c = buildingCenter(hq);
   return { x: c.x, y: c.y, heals: false };
+}
+
+/**
+ * A hit that spills over (content `splash`): every other enemy unit within `radius` of the one
+ * hit takes `damage` too (units in id order; landed with the tick's other hits).
+ */
+function splash(state: GameState, u: Unit, target: Unit, damage: number, radius: number, hits: { target: Unit | Building; damage: number; from: Unit }[]): void {
+  for (const e of state.units) {
+    if (e === target || e.hp <= 0 || e.burrowed || e.downed || allied(state, e.owner, u.owner)) continue;
+    if (dist(e.x, e.y, target.x, target.y) > radius + e.radius) continue;
+    hits.push({ target: e, damage, from: u });
+  }
+  state.events.push({ shooterId: u.id, targetId: 0, x1: target.x, y1: target.y, x2: target.x, y2: target.y, melee: false, blast: radius });
 }
 
 /** Wounded and fighting on its own (not on an explicit move or attack): fall back. */
@@ -253,6 +269,12 @@ export function updateUnits(state: GameState): void {
     }
     // A buried lurker waits (creatures.ts decides when it comes out).
     if (u.burrowed) continue;
+    // A squad hero down: lies where it fell, whatever it was told (steering included), and does not fight.
+    if (u.downed) {
+      u.targetId = null;
+      if (u.cooldown > 0) u.cooldown--;
+      continue;
+    }
     // Stunned, or winding up a skill: stands still, cooldowns still run.
     if (stunned(u) || state.tick < u.busyUntil) {
       if (u.cooldown > 0) u.cooldown--;
@@ -326,6 +348,43 @@ export function updateUnits(state: GameState): void {
       continue;
     }
 
+    if (u.order.type === 'breakProp') {
+      const o = u.order;
+      const p = state.props.find((x) => x.id === o.propId && x.hp > 0);
+      if (!p) {
+        u.order = { type: 'idle' };
+        resetMotion(u);
+      } else {
+        // Within reach of its edge: stand (the weapons fire, by instincts); else close in, to the
+        // side of it facing this way (its own tiles are not walkable).
+        const ex = Math.max(p.tx - u.x, 0, u.x - (p.tx + p.w)), ey = Math.max(p.ty - u.y, 0, u.y - (p.ty + p.h));
+        u.targetId = null;
+        if (ex * ex + ey * ey > BREAK_REACH * BREAK_REACH) {
+          const dx = u.x - o.x, dy = u.y - o.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+          const off = Math.max(p.w, p.h) / 2 + 2;
+          if (moveToward(state, u, { x: o.x + (dx / d) * off, y: o.y + (dy / d) * off })) resetMotion(u);
+        }
+        continue;
+      }
+    }
+    if (u.order.type === 'dodge') {
+      const o = u.order;
+      if (state.tick >= o.until) {
+        // The danger is over: back to what it was doing.
+        u.order = o.resume ?? { type: 'idle' };
+        u.targetId = null;
+        resetMotion(u);
+      } else {
+        // Get to the safe spot and wait there (its weapons still fire: instincts).
+        u.targetId = null;
+        if (dist(u.x, u.y, o.x, o.y) > 0.3 && moveToward(state, u, o)) {
+          o.x = u.x;
+          o.y = u.y;
+          resetMotion(u);
+        }
+        continue;
+      }
+    }
     maybeRetreat(state, u, st.maxHp);
     if (u.order.type === 'retreat') {
       const o = u.order;
@@ -350,6 +409,7 @@ export function updateUnits(state: GameState): void {
 
     let target = u.targetId !== null ? getEntity(state, u.targetId) : undefined;
     if (target && (!visibleTo(state, target, u.owner) || ('burrowed' in target && target.burrowed))) target = undefined;
+    if (target && !('tx' in target) && leftToLeader(state, u, target)) target = undefined;
     const guard = u.order.type === 'guard' ? u.order : null;
     const holding = u.order.type === 'idle' || u.order.type === 'capture' || u.order.type === 'retreat' || guard !== null;
     if (target && guard) {
@@ -385,6 +445,7 @@ export function updateUnits(state: GameState): void {
         }
         if (u.cooldown === 0) {
           hits.push({ target, damage: 'tx' in target ? st.damage * (def.vsBuildings ?? 1) : st.damage, from: u });
+          if (def.splash && !('tx' in target)) splash(state, u, target, st.damage * def.splash.mult, def.splash.radius, hits);
           u.cooldown = st.cooldown;
           u.lastCombat = state.tick;
           const aim = aimPoint(u, target);
@@ -496,8 +557,10 @@ export function separateUnits(state: GameState): void {
       }
       const push = Math.min((r - d) / 2, 0.06);
       // Units that are busy attacking hold their ground; the other yields.
-      const aHold = a.targetId !== null && a.path === null ? 0.25 : 1;
-      const bHold = b.targetId !== null && b.path === null ? 0.25 : 1;
+      // A hero down is not shoved about (the other one steps round it).
+      // A hero under direct control (steered) is hardly shoved either: the player's stick decides where it goes (v0.59).
+      const aHold = a.downed ? 0 : (a.targetId !== null && a.path === null) || a.order.type === 'steer' ? 0.25 : 1;
+      const bHold = b.downed ? 0 : (b.targetId !== null && b.path === null) || b.order.type === 'steer' ? 0.25 : 1;
       const ax = a.x - nx * push * aHold;
       const ay = a.y - ny * push * aHold;
       const bx = b.x + nx * push * bHold;

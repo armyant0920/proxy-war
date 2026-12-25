@@ -5,20 +5,33 @@
 // Phone: a joystick on the left, skill buttons on the right (drag a button to aim).
 // The game runs locally (the same simulation as matches); everything here sends commands.
 import { LAB_CONTENT } from '../content/lab';
-import { observe, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
+import { observe, REVIVE_REACH, TICK_RATE, type Command, type Observation, type ObsUnit, type GameState } from '../sim/index';
 import { createSandbox, levelUp, resetProps, resetTargets, sendWave, stepSandbox, type SandboxSettings } from '../sim/sandbox';
-import { createMission, step, type ObsObjective } from '../sim/index';
-import { HIVE_LEVEL, SQUAD_CONTENT } from '../content/squad';
+import { createMission, step, type Level, type ObsMission, type ObsObjective } from '../sim/index';
+import { ARCADE_LEVELS, SQUAD_CONTENT, SQUAD_LEVELS, squadLevel } from '../content/squad';
+import { ArcadeHud, arcadeEndHtml, arcadeHelpHtml, arcadeResult, loadBest, saveBest } from './arcade';
 import { LocalAgents } from '../bots/local';
 import { GameSounds } from '../audio/game-sounds';
+import { GameMusic } from '../audio/game-music';
+import { DeviceLog } from './client-log';
+import { lineFor } from './lines';
 import { unlockAudio } from '../audio/synth';
-import { isMuted, setMuted } from '../audio/store';
+import { isMusicOff, isMuted, setMusicOff, setMuted } from '../audio/store';
 import type { Effect, SkillDef } from '../content/types';
 import { Renderer } from './render';
 import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
+import { GlNote } from './gl-note';
+import { drawPickup } from './pickup-icon';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
+import { CampaignUi, radio } from './campaign';
+import { aimAssist, heavyShot, rollButton, specialButton } from './hero-feel';
+import { rosterHtml, SquadCommand } from './squad-command';
+import { makeReplay, type LoggedCommand, type TalkEntry } from '../bots/replay';
+import { saveFile } from './save-file';
+import { orderText, type SquadBot } from '../bots/squad-orders';
+import { SQUAD_NAMES } from '../bots/squad-talk';
 
 type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
@@ -83,6 +96,7 @@ export class HeroLab {
   private cam = new Camera();
   private renderer: Renderer;
   private h3d: Hero3D;
+  private glNote = new GlNote();
   private state!: GameState;
   private obs!: Observation;
   private prev: Observation | null = null;
@@ -95,16 +109,35 @@ export class HeroLab {
   private queue: Command[] = [];
   /** 'lab': the hero test area; 'squad': a squad mission (M7) with three AI teammates. */
   private scene: 'lab' | 'squad' = 'lab';
+  /** The squad level being played (SQUAD_LEVELS id); the last one picked is remembered. */
+  private levelId = loadKey(LEVEL_KEY) ?? 'hive';
+  /** The campaign (v0.60): which tab of the level picker, what this browser has won, the kit carried along. */
+  private camp = new CampaignUi((id) => talentText(this.obs, id));
+  private helpWas = false;
   private agents: LocalAgents | null = null;
   /** Teammates' speech bubbles (scripted for now), and when each last said something. */
   private bubbles: { id: number; text: string; until: number }[] = [];
   private spoke = new Map<string, number>();
   private endShown = false;
+  /** A one-round game (v0.60): your kills and streak, and the moment the game holds after a big hit (ms clock). */
+  private arc = new ArcadeHud();
+  private holdUntil = 0;
   private sounds = new GameSounds();
+  private music = new GameMusic();
+  /** What this device went through (smoothness, sticks, fingers), carried by 匯出這一局. */
+  private dlog = new DeviceLog();
+  private stepsThisFrame = 0;
   /** The frame meter (key P): time spent per part, for telling where a stutter comes from. */
-  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: 0, lastFrame: 0, hitches: 0, cur: { sim: 0, draw: 0, gl: 0 }, worstParts: { sim: 0, draw: 0, gl: 0 } };
+  /**
+   * The frame meter (P). Per frame: game steps, 2D drawing, 3D drawing, and our other script
+   * (steering, camera, the page's text); what is left of the gap between frames is not ours to
+   * time from here (memory clearing, the graphics card, other tabs): "未歸類".
+   */
+  private perf = { on: false, frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, other: 0, since: 0, lastFrame: 0, hitches: 0, calls: 0, fog: 0, cur: { sim: 0, draw: 0, gl: 0, other: 0 }, worstParts: { sim: 0, draw: 0, gl: 0, other: 0 } };
   private held = new Set<string>();
   private steerSent = { dx: 0, dy: 0 };
+  /** The special weapon now in its own place ('' none). */
+  private spKey = '';
   private mouse = { x: 0, y: 0, in: false };
   /** Skill slot being aimed (key or button held), cast when let go. */
   private armed: { slot: number; touch?: { id: number; x0: number; y0: number; x: number; y: number } } | null = null;
@@ -112,6 +145,12 @@ export class HeroLab {
   private floaters: Floater[] = [];
   private shake = 0;
   private touch = false;
+  /** The mission panel unfolded (all its details) or folded to the one line of what to do now. */
+  /** The upgrade choice opened (it waits folded as a small button until the player opens it). */
+  private talentOpen = false;
+  /** A finger down on the reload button (it reloads if let go there). */
+  private reloadTap: { id: number; x: number; y: number } | null = null;
+  private missionOpen = (() => { try { return localStorage.getItem(MISSION_OPEN_KEY) === '1'; } catch { return false; } })();
   private helpOpen = true;
   private paused = false;
   // ---- follow view ----
@@ -126,6 +165,18 @@ export class HeroLab {
   private aimStick: { id: number; x0: number; y0: number; x: number; y: number; t0: number; from?: 'button' | 'skill' } | null = null;
   /** Two sticks on a computer: the right button is held to throw a grenade where the mouse is. */
   private lobbing: number | null = null;
+  /**
+   * Switched off from the frame meter, to find what makes a frame slow: the 3D bodies (gl), the
+   * 3D layer hidden but still drawn (glhide: is it the drawing or the blending of the layers?),
+   * the 3D layer's smoothed edges (aa). The 2D layers' switches are the renderer's `off`.
+   */
+  private diag = { gl: false, glhide: false, aa: false };
+  /** The upgrades that were on show when one was last taken (a second press before the next ones arrive is not a choice among them). */
+  private talentTaken = { from: '', at: 0 };
+  private feetHeld = false;
+  private diagOff(v: string): boolean {
+    return v === 'fog' || v === 'fx' ? this.renderer.off[v] : !!this.diag[v as keyof HeroLab['diag']];
+  }
   private aimDist = 0;
   private aiming = false;
   /** What is left of a quick turn (radians), swung round over a few frames. */
@@ -153,17 +204,22 @@ export class HeroLab {
         <button class="lab-only" data-hl="reset">重設靶子和障礙</button>
         <button class="lab-only" data-hl="level" title="測試用：直接升一級，看天賦">英雄升一級</button>
         <button class="sq-only" data-hl="restart">重新開始</button>
+        <button class="sq-only" data-hl="export" title="把這一局存成檔案，拖進和 Claude 的對話就能一起查發生了什麼">匯出這一局</button>
         <span class="grow"></span>
+        <button data-hl="bodies" title="角色看不到、怪怪的或畫面很卡時換一種畫法：「精細」用顯示卡畫，「簡化」不用">角色畫法：精細</button>
         <button data-hl="mute" title="遊戲音效（在「更多 → 音效編輯器」可以改）">聲音：開</button>
+        <button class="sq-only" data-hl="music" title="背景音樂（在「更多 → 音效編輯器」的「音樂」可以改）">音樂：開</button>
         <button data-hl="help" title="快捷鍵 H">操作說明</button>
         <button data-hl="close">返回</button>
       </div>
       <div class="hl-stage">
         <canvas id="hlCanvas"></canvas>
+        <button class="hl-menu" data-hl="menu" aria-expanded="false" title="操作、視角、聲音、匯出、說明、返回">☰ 選單</button>
         <div class="hl-hud" id="hlHud"></div>
         <div class="hl-talent" id="hlTalent" hidden></div>
         <div class="hl-mission" id="hlMission" hidden></div>
-        <div class="hl-perf" id="hlPerf" hidden></div>
+        <div class="hl-perf" id="hlPerf" hidden>每秒 <b data-p="fps">–</b> 張｜每張平均：<span data-p="avg"></span>｜3D 每張 <span data-p="calls">–</span> 批｜戰霧每秒重算 <span data-p="fog">–</span> 次<br>卡頓（超過 25 ms）<span data-p="hitch">–</span> 次｜最慢一張 <span data-p="worst">–</span></div>
+        <div class="hl-perfoff" id="hlPerfOff" hidden><span>暫時關掉，看卡頓會不會消失：</span><button data-hl="perfoff:gl">3D 英雄</button><button data-hl="perfoff:glhide">3D 照算不顯示</button><button data-hl="perfoff:aa">3D 抗鋸齒</button><button data-hl="perfoff:fog">戰霧</button><button data-hl="perfoff:fx">特效</button></div>
         <button class="hl-act" id="hlAct" hidden></button>
         <div class="hl-end" id="hlEnd" hidden></div>
         <div class="hl-help" id="hlHelp"></div>
@@ -173,20 +229,35 @@ export class HeroLab {
     this.renderer = new Renderer(this.canvas, this.cam);
     this.h3d = new Hero3D();
     this.renderer.bodies = (u) => this.h3d.has(u);
-    this.renderer.fx.propBodies = this.h3d.failed;
+    this.renderer.fx.propBodies = false; // (obstacles are bodies too: drawn by the 3D layer, with or without the graphics card)
+    this.h3d.plain = (() => { try { return localStorage.getItem(PLAIN_KEY) === '1'; } catch { return false; } })();
     this.renderer.fx.headLift = (u, z) => this.h3d.headLift(u, z);
+    // Bullets and gun flashes come from the 3D model's gun, not the shooter's feet.
+    this.renderer.fx.drawShots = () => !this.h3d.drawsShots;
+    this.renderer.fx.flashFor = (id) => !(this.h3d.drawsShots && this.h3d.hasMuzzle(id));
+    this.h3d.hitAt = this.renderer.fx.hitAt;
+    this.h3d.hitDir = this.renderer.fx.hitDir;
+    this.renderer.fx.impactLift = (z) => (this.h3d.drawsShots ? this.h3d.lift(GUN_HEIGHT, z) : 0);
     // The 3D bodies: their own layer right over the field (not copied into it each frame, which
     // made the picture stutter), at no more than 1.5 pixels per screen point.
     const dpr = () => Math.min(1.5, window.devicePixelRatio || 1);
     this.h3d.canvas.className = 'hl-3d';
     this.canvas.after(this.h3d.canvas);
-    this.renderer.midLayer = (_ctx, r) => {
+    this.renderer.midLayer = (ctx, r) => {
+      // No 3D surface (never given, or taken away): the bodies are painted the plain way onto this picture, and the player is told.
+      this.glNote.render(this.root, this.h3d.report().state);
+      if (this.diag.gl) { this.h3d.canvas.hidden = true; return; }
       const t0 = performance.now();
       const pv = this.pivot;
       const c = this.h3d.render(r.obs, r.prev, r.alpha, this.cam, r.now, dpr(), this.mode === 'follow'
         ? { hx: pv.hx, hy: pv.hy, fx: Math.cos(this.heading), fy: Math.sin(this.heading), sx: pv.x, sy: pv.y }
-        : undefined);
+        : undefined, ctx);
       this.h3d.canvas.hidden = !c;
+      // (Which way the bodies are drawn, readable from outside: tests, and anyone looking at the page.)
+      const way = this.h3d.hardware ? 'fine' : this.h3d.painted ? 'plain' : 'plain-empty';
+      if (this.root.dataset.bodies !== way) { this.root.dataset.bodies = way; this.renderTop(); }
+      // Drawn but not shown: the layer stays out of the picture without being dropped from it.
+      this.h3d.canvas.style.visibility = this.diag.glhide ? 'hidden' : '';
       this.perf.gl += performance.now() - t0;
     };
     // Follow view: the field turns about the hero's spot so the way it faces is up.
@@ -199,15 +270,65 @@ export class HeroLab {
       ctx.rotate(pv.angle);
       ctx.translate(-hs.x, -hs.y);
     };
+    // The captain's order bar (squad missions): words → Claude → each teammate's order.
+    this.talk = new SquadCommand({
+      obs: () => this.obs,
+      order: (seat) => this.squadBot(seat)?.order,
+      setOrder: (seat, order) => { const b = this.squadBot(seat); if (b) b.order = order; },
+      setAction: (seat, action) => { const b = this.squadBot(seat); if (b) b.action = { ...action }; },
+      aim: () => this.talkAim(),
+      say: (seat, text) => this.mateSays(seat, text),
+      heard: (words, orders, error) => this.talkLog.push({ tick: this.state.tick, words, orders, ...(error ? { error } : {}) }),
+      startMission: () => this.queue.push({ type: 'startMission' }),
+      toast: (msg) => this.toast(msg),
+    }, matchMedia('(pointer: coarse)').matches);
+    this.root.querySelector('.hl-stage')!.appendChild(this.talk.el);
+    this.root.querySelector('.hl-stage')!.appendChild(this.talk.editorEl);
     this.root.addEventListener('click', (e) => this.onClick(e));
     this.bindInput();
+  }
+
+  private talk: SquadCommand;
+  /** This squad mission so far, for 匯出這一局: every command, and what the captain said. */
+  private matchLog: LoggedCommand[] = [];
+  private talkLog: TalkEntry[] = [];
+
+  /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
+  private async exportMatch(): Promise<void> {
+    if (this.scene !== 'squad' || !this.state.mission) return;
+    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) }, talk: this.talkLog, pid: 0 }), client: { ...this.dlog.log, gl: this.h3d.report() } };
+    const secs = Math.floor(this.state.tick / TICK_RATE);
+    const name = `proxy-war 小隊闖關 ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
+    const msg = await saveFile(name, JSON.stringify(r));
+    this.toast(msg || '存好了：把這個檔案拖進和 Claude 的對話，說一下大概第幾秒哪裡怪');
+  }
+
+  /** A teammate seat's agent (squad missions). */
+  private squadBot(seat: number): SquadBot | undefined {
+    return this.agents?.agents.find((a) => a.pid === seat)?.bot as SquadBot | undefined;
+  }
+
+  /** Where the captain points, for "go there": the mouse on the field, else a few tiles ahead. */
+  private talkAim(): { x: number; y: number } | null {
+    const h = this.hero();
+    if (!h) return null;
+    if (this.mouse.in && !this.touch) return this.cam.toWorld(this.mouse.x, this.mouse.y);
+    return { x: h.x + Math.cos(this.heading) * 6, y: h.y + Math.sin(this.heading) * 6 };
+  }
+
+  /** A teammate's speech bubble. */
+  private mateSays(seat: number, text: string): void {
+    const u = this.obs.units.find((x) => x.owner === seat && this.obs.content.units[x.type]?.hero);
+    if (!u) return;
+    this.bubbles = this.bubbles.filter((b) => b.id !== u.id);
+    this.bubbles.push({ id: u.id, text, until: performance.now() + 3500 });
   }
 
   get isOpen(): boolean {
     return !this.root.hidden;
   }
 
-  open(scene: 'lab' | 'squad' = 'lab'): void {
+  open(scene: 'lab' | 'squad' = 'lab', level?: string): void {
     this.scene = scene;
     this.root.classList.toggle('squad', scene === 'squad');
     (this.root.querySelector('.hl-title') as HTMLElement).textContent = scene === 'squad' ? '小隊闖關' : '英雄測試區';
@@ -215,6 +336,8 @@ export class HeroLab {
     if (scene === 'squad' && !MANUAL(this.mode)) this.mode = 'twin';
     this.root.hidden = false;
     this.touch = matchMedia('(pointer: coarse)').matches;
+    this.talk.show(scene === 'squad');
+    if (scene === 'squad') this.levelId = level ?? this.camp.startLevel(loadKey(LEVEL_KEY));
     this.newField();
     this.helpOpen = true;
     this.renderTop();
@@ -232,6 +355,7 @@ export class HeroLab {
 
   close(): void {
     this.root.hidden = true;
+    this.music.stop();
     setPalette(null);
     cancelAnimationFrame(this.raf);
     this.h3d.reset();
@@ -239,14 +363,28 @@ export class HeroLab {
   }
 
   private newField(): void {
+    // No 3D surface last time: the browser may give one now (a new level is a good moment to ask again).
+    this.h3d.retry();
+    this.matchLog = [];
+    this.talkLog = [];
     this.bubbles = [];
     this.spoke.clear();
     this.endShown = false;
+    this.arc.reset();
+    this.holdUntil = 0;
     (this.root.querySelector('#hlEnd') as HTMLElement).hidden = true;
     if (this.scene === 'squad') {
       // Seat 0 is you; seats 1-3 are teammates on the scripted plan (through the gateway); seat 4 the creatures.
-      this.state = createMission(HIVE_LEVEL, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0]);
+      this.state = createMission(this.level().level, SQUAD_CONTENT, 1 + Math.floor(Math.random() * 1e6), [0], this.camp.begin(this.levelId));
+      radio(this.root, '');
       this.agents = new LocalAgents(this.state, ['human', 'squad', 'squad', 'squad', null]);
+      // Until the captain says otherwise, each teammate waits where it starts; in a level that
+      // does not wait for orders (the first one), they come along with the captain instead.
+      const wait = !!this.level().level.waitForOrders;
+      for (const a of this.agents.agents) {
+        const u = this.state.units.find((x) => x.id === this.state.players[a.pid]?.hero?.unitId);
+        if (u) (a.bot as SquadBot).order = wait ? { kind: 'hold', x: u.x, y: u.y } : { kind: 'follow' };
+      }
     } else {
       this.state = createSandbox(HERO[this.mode], { content: LAB_CONTENT });
       this.agents = null;
@@ -264,11 +402,15 @@ export class HeroLab {
     this.prev = null;
     this.renderer.reset();
     this.h3d.reset();
+    // Every kind of bug this level can bring, posed now (behind the briefing) rather than the
+    // first time one shows up, which froze phones for a moment mid-fight.
+    if (this.scene === 'squad') this.h3d.prewarm(levelCreatures(this.level().level, this.state));
     this.steerSent = { dx: 0, dy: 0 };
     this.queue = [{ type: 'steer', unitIds: [this.heroId()], dx: 0, dy: 0 }];
     const hu = this.state.units.find((u) => u.id === this.heroId());
     if (hu) this.heading = Math.atan2(hu.fy, hu.fx);
-    this.cam.zoom = this.touch ? 30 : 40;
+    // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
+    this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
     this.setEl(this.el);
   }
 
@@ -309,12 +451,19 @@ export class HeroLab {
     }
     pf.lastFrame = t;
     pf.frames++;
+    const f0 = performance.now();
     const gl0 = pf.gl;
     this.updateSteer();
     const s0 = performance.now();
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
-    const waiting = this.scene === 'squad' && this.helpOpen;
-    if (!this.paused && !waiting) {
+    // It also waits while you choose an upgrade (you play alone: nobody else is held up), and for
+    // the blink a big hit holds everything.
+    // (An upgrade just taken: the game runs on until the next ones are shown, or there are none and the chooser folds.)
+    const choice = this.obs.hero?.talentChoice ?? null;
+    if (this.talentOpen && !choice) { this.talentOpen = false; this.renderHud(); }
+    const stale = !!choice && JSON.stringify(choice) === this.talentTaken.from && performance.now() - this.talentTaken.at < 600;
+    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!choice && !stale));
+    if (!this.paused && !waiting && t >= this.holdUntil) {
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
       // making the next frame longer still.
@@ -324,6 +473,7 @@ export class HeroLab {
         this.tick(t);
         n++;
       }
+      this.stepsThisFrame = n;
       if (this.acc >= TICK_MS) this.acc = 0;
     }
     const simT = performance.now() - s0;
@@ -341,6 +491,10 @@ export class HeroLab {
         const a = this.cam.toWorld(this.mouse.x, this.mouse.y);
         tx += (a.x - hx) * 0.15;
         ty += (a.y - hy) * 0.15;
+      } else if (this.mode === 'twin' && this.aiming) {
+        // A phone: the view leans the way you aim, so more of what you shoot at is on screen.
+        tx += Math.cos(this.heading) * 2.4;
+        ty += Math.sin(this.heading) * 2.4;
       }
       const cw = this.cam.viewW / this.cam.zoom / 2, ch = this.cam.viewH / (this.cam.zoom * this.cam.tilt) / 2;
       const cx = this.cam.x + cw, cy = this.cam.y + ch;
@@ -384,17 +538,31 @@ export class HeroLab {
     this.overlay(alpha, t);
     if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
-    pf.draw += performance.now() - d0;
     const drawT = performance.now() - d0;
-    pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0 };
-    if (t - pf.since >= 1000) this.showPerf(t);
+    pf.draw += drawT;
+    if (pf.on) { pf.calls += this.h3d.calls(); }
+    if (pf.on && t - pf.since >= 1000) this.showPerf(t);
+    const other = Math.max(0, performance.now() - f0 - simT - drawT);
+    pf.other += other;
+    pf.cur = { sim: simT, draw: drawT - (pf.gl - gl0), gl: pf.gl - gl0, other };
+    this.dlog.frame(dt, simT, drawT - (pf.gl - gl0), pf.gl - gl0, other, this.stepsThisFrame);
+    const a = this.aimStick;
+    this.dlog.sticks(this.state.tick, !!this.stick, a ? Math.hypot(a.x - a.x0, a.y - a.y0) : null, () => ({ music: this.scene === 'squad' && !isMusicOff(), sound: !isMuted(), holds: a && this.throwing() ? 'throw' : a && this.working() ? 'work' : undefined }));
+    this.stepsThisFrame = 0;
   }
 
   private tick(now: number): void {
     const cmds = this.queue.splice(0).map((command) => ({ player: 0, command }));
-    const res = this.agents ? step(this.state, [...cmds, ...this.agents.commands()]).slice(0, cmds.length) : stepSandbox(this.state, cmds, this.settings);
+    let res;
+    if (this.agents) {
+      const all = [...cmds, ...this.agents.commands()];
+      // Every command of the step, for 匯出這一局 (the game is deterministic: these rebuild it exactly).
+      if (this.scene === 'squad') for (const c of all) this.matchLog.push([this.state.tick, c.player, c.command]);
+      res = step(this.state, all).slice(0, cmds.length);
+    } else res = stepSandbox(this.state, cmds, this.settings);
     res.forEach((r, i) => {
       if (cmds[i]!.command.type !== 'useSkill') return;
+      this.dlog.shot(r.ok, r.ok ? undefined : r.reason);
       // Counts for tests (and for problem reports): skills the game took and refused.
       const d = this.root.dataset;
       if (r.ok) d.casts = String(Number(d.casts ?? 0) + 1);
@@ -408,10 +576,13 @@ export class HeroLab {
     this.obs = observe(this.state, 0);
     if (this.scene === 'squad') this.squadNews(now);
     const me = this.hero();
+    this.arcadeStep(now, me);
     this.sounds.update(this.obs, this.prev, me ? { x: me.x, y: me.y } : null);
+    if (this.scene === 'squad') this.music.update(this.obs, me ? { x: me.x, y: me.y } : null);
     this.renderer.addShots(this.obs.events, this.obs, now, this.prev);
     this.h3d.events(this.obs.events, this.obs, now);
     for (const e of this.obs.events) if (e.fx === 'area' && e.shape === 'circle') this.shake = Math.max(this.shake, 9);
+    for (const e of this.obs.events) if (e.fx === 'cast' && me && e.shooterId === me.id && heavyShot(this.obs, e.skill)) this.shake = Math.max(this.shake, 7);
     // Damage and healing numbers.
     const before = new Map(this.prev.units.map((u) => [u.id, u.hp]));
     for (const u of this.obs.units) {
@@ -451,9 +622,18 @@ export class HeroLab {
       }
       this.held.add(k);
       if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
+      // Orders: hold V to speak, Enter to type.
+      if (this.scene === 'squad' && this.talk.padKey(k)) { e.preventDefault(); this.held.delete(k); return; }
+      if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
+      if (this.scene === 'squad' && k === 'enter') { e.preventDefault(); this.held.clear(); this.talk.focus(); return; }
       if (k === 'p') { this.perf.on = !this.perf.on; this.showPerf(performance.now()); return; }
+      if (k === 't' && this.obs.hero?.talentChoice) { this.talentOpen = !this.talentOpen; this.renderHud(); return; }
+      // The upgrades on show: 1 2 3 take one (v0.61; no reaching for the mouse in a fight).
+      if (this.talentOpen && this.obs.hero?.talentChoice && (k === '1' || k === '2' || k === '3')) { this.pickTalent(Number(k) - 1); return; }
       if (MANUAL(this.mode)) {
-        if (k === '1' || k === '2' || k === '3') this.selectWeapon(Number(k) - 1);
+        if (k === 'r') { this.reload(); return; }
+        if (k === 'shift') { this.roll(); return; }
+        if (k === '1' || k === '2' || k === '3' || k === '4') this.selectWeapon(Number(k) - 1);
         else if (k === 'f') this.followSkill();
         else if (k === 'x' && this.mode === 'follow') this.quickTurn();
         if (k === ' ') e.preventDefault();
@@ -470,6 +650,7 @@ export class HeroLab {
       if (!this.isOpen) return;
       const k = e.key.toLowerCase();
       this.held.delete(k);
+      if (this.scene === 'squad' && k === 'v' && this.talk.listening) void this.talk.stopListening();
       const slot = KEYS[this.mode].indexOf(k);
       if (slot >= 0 && this.armed?.slot === slot && !this.armed.touch) {
         this.cast(slot);
@@ -494,6 +675,7 @@ export class HeroLab {
     this.root.addEventListener('pointerdown', () => unlockAudio(), true);
     window.addEventListener('keydown', () => { if (this.isOpen) unlockAudio(); });
     cv.addEventListener('pointerdown', (e) => {
+      if (this.scene === 'squad') this.talk.dismiss();
       const r = cv.getBoundingClientRect();
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true };
       else if (this.mode === 'moba') this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: false };
@@ -508,6 +690,7 @@ export class HeroLab {
           else if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now() };
         } else if (e.button === 0) { this.firing = { id: e.pointerId }; this.shotUntil = performance.now() + 300; }
         else if (e.button === 2) this.lobbing = e.pointerId; // the right button: a grenade, thrown on letting go
+        this.dlog.input('down', e, e.clientX - r.left < r.width * 0.5 ? 'field-left' : 'field-right', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
       }
       if (this.mode === 'follow') {
@@ -538,28 +721,41 @@ export class HeroLab {
       } else if (e.button === 2) this.moveOrAttack();
     });
     const up = (e: PointerEvent) => {
+      this.dlog.input(e.type === 'pointercancel' ? 'cancel' : 'up', e, 'field', this.stick?.id ?? null, this.aimStick?.id ?? null);
       if (this.stick?.id === e.pointerId) this.stick = null;
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
+    cv.addEventListener('lostpointercapture', (e) => this.dlog.input('lost', e, 'field', this.stick?.id ?? null, this.aimStick?.id ?? null));
     // Squad mission: the button for the job at hand (a mission spot the hero stands at).
     (this.root.querySelector('#hlAct') as HTMLElement).addEventListener('pointerdown', (e) => { e.preventDefault(); this.interact(); });
     // Phone skill buttons: press, drag to aim, let go to use; a tap uses it straight ahead.
     const hud = this.root.querySelector('#hlHud') as HTMLElement;
+    hud.addEventListener('pointerup', (e) => {
+      const r = this.reloadTap;
+      if (r && r.id === e.pointerId && Math.hypot(e.clientX - r.x, e.clientY - r.y) < 14) this.reload();
+      if (r?.id === e.pointerId) this.reloadTap = null;
+    });
     hud.addEventListener('pointerdown', (e) => {
       const t = e.target as HTMLElement;
+      if (t.closest('[data-roll]')) { e.preventDefault(); this.roll(); return; }
+      // Reload on a tap (let go where it went down), so a thumb that rests on it and pushes only aims.
+      const rl = t.closest('[data-reload]');
+      if (rl) { e.preventDefault(); this.reloadTap = { id: e.pointerId, x: e.clientX, y: e.clientY }; if (this.mode !== 'twin') return; }
       if (this.mode === 'twin') {
         // Two sticks: every button is also a stick, so a thumb that lands on one still aims.
         // A weapon button takes that weapon (a tap only takes it); the skill button aims the
         // skill and uses it on letting go (a tap: where the hero faces).
+        // (The reload button too: a thumb resting on it still aims and fires when pushed.)
         const w = t.closest('[data-weapon]') as HTMLElement | null;
-        const sk = t.closest('[data-slot]');
-        if (!w && !sk) return;
+        const sk = rl ? null : t.closest('[data-slot]');
+        if (!w && !sk && !rl) return;
         e.preventDefault();
         this.touch ||= e.pointerType === 'touch';
         if (w) this.selectWeapon(Number(w.dataset.weapon));
-        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w ? 'button' : 'skill' };
+        if (!this.aimStick) this.aimStick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: performance.now(), from: w || rl ? 'button' : 'skill' };
+        this.dlog.input('down', e, w ? 'weapon' : 'skill', this.stick?.id ?? null, this.aimStick?.id ?? null);
         return;
       }
       if (MANUAL(this.mode)) {
@@ -620,6 +816,7 @@ export class HeroLab {
     });
     const releaseFire = () => this.root.querySelector('[data-fire]')?.classList.remove('held');
     window.addEventListener('pointerup', (e) => {
+      if (this.isOpen) this.dlog.input('up', e, 'page', this.stick?.id ?? null, this.aimStick?.id ?? null);
       if (this.lobbing === e.pointerId) { this.lobbing = null; this.lobAtMouse(); }
       if (this.aimStick?.id === e.pointerId) this.releaseAim();
       if (this.firing?.id === e.pointerId) {
@@ -637,6 +834,7 @@ export class HeroLab {
       this.armed = null;
     });
     window.addEventListener('pointercancel', (e) => {
+      if (this.isOpen) this.dlog.input('cancel', e, 'page', this.stick?.id ?? null, this.aimStick?.id ?? null);
       if (this.armed?.touch?.id === e.pointerId) this.armed = null;
       if (this.firing?.id === e.pointerId) { this.firing = null; releaseFire(); }
       if (this.turnDrag?.id === e.pointerId) this.turnDrag = null;
@@ -754,11 +952,30 @@ export class HeroLab {
     return H.skills.map((s, i) => (this.obs.content.skills[s.id]?.weapon ? i : -1)).filter((i) => i >= 0);
   }
 
+  /** Reload the weapon in hand (R, or the 「裝填」 button; it also reloads by itself when empty). */
+  private reload(): void {
+    const slot = this.weapons()[this.weapon];
+    const sk = slot !== undefined ? this.obs.hero?.skills[slot] : undefined;
+    if (!sk?.mag || sk.reloadIn || (sk.ammo ?? 0) >= sk.mag) return;
+    this.queue.push({ type: 'reload', slot: slot! });
+  }
+
   private selectWeapon(i: number): void {
     const w = this.weapons();
     if (!w.length) return;
-    this.weapon = ((i % w.length) + w.length) % w.length;
+    const to = ((i % w.length) + w.length) % w.length;
+    // Taking out something to use once: the gun in hand is remembered, and comes back after the use.
+    if (this.isItem(w[to]!) && !this.isItem(w[this.weapon] ?? -1)) this.gunBefore = this.weapon;
+    this.weapon = to;
   }
+
+  /** Is the skill in this slot a thing to use (not a gun)? */
+  private isItem(slot: number): boolean {
+    const s = this.obs.hero?.skills[slot];
+    return !!s && !!this.obs.content.skills[s.id]?.item;
+  }
+  private gunBefore = 0;
+  private itemLeft = 0;
 
   /** The point a shot or throw goes to: straight ahead, a thrown one most of the way out. */
   private ahead(slot: number): { x: number; y: number } | null {
@@ -936,6 +1153,8 @@ export class HeroLab {
     const range = slot !== undefined ? this.obs.hero?.skills[slot]?.range ?? 8 : 8;
     if (v) {
       ax = v.x; ay = v.y; this.aiming = true;
+      // A phone thumb is not a mouse: the aim settles onto a bug close to where it points.
+      if (this.touch && !this.throwing()) ({ x: ax, y: ay } = aimAssist(this.obs, h, ax, ay, range));
       this.aimDist = Math.max(1.5, Math.min(1, v.len / AIM_FULL) * range);
     } else if (!this.touch && this.mouse.in) {
       const w = this.cam.toWorld(this.mouse.x, this.mouse.y);
@@ -984,30 +1203,48 @@ export class HeroLab {
     const pf = this.perf;
     const el = this.root.querySelector('#hlPerf') as HTMLElement;
     el.hidden = !pf.on;
+    (this.root.querySelector('#hlPerfOff') as HTMLElement).hidden = !pf.on;
     if (pf.on && pf.frames) {
       const secs = Math.max(0.001, (t - pf.since) / 1000);
       const per = (v: number) => (v / pf.frames).toFixed(1);
       const w = pf.worstParts;
-      const ours = w.sim + w.draw + w.gl;
-      el.innerHTML = `每秒 ${Math.round(pf.frames / secs)} 張｜每張平均：遊戲 ${per(pf.sim)}・畫面 ${per(pf.draw - pf.gl)}・3D ${per(pf.gl)} ms<br>`
-        + `卡頓（超過 25 ms）${pf.hitches} 次｜最慢一張 ${Math.round(pf.worst)} ms：遊戲 ${w.sim.toFixed(1)}・畫面 ${w.draw.toFixed(1)}・3D ${w.gl.toFixed(1)}・瀏覽器 ${Math.max(0, pf.worst - ours).toFixed(0)}`;
+      const ours = w.sim + w.draw + w.gl + w.other;
+      const fogs = this.renderer.fogBuilds;
+      // Fixed spans, only their text changes (no rebuilding the page's layout each second).
+      const put = (k: string, v: string) => { const e = el.querySelector(`[data-p="${k}"]`); if (e && e.textContent !== v) e.textContent = v; };
+      put('fps', String(Math.round(pf.frames / secs)));
+      put('avg', `遊戲 ${per(pf.sim)}・畫面 ${per(pf.draw - pf.gl)}・3D ${per(pf.gl)}・其他 ${per(pf.other)} ms`);
+      put('calls', String(Math.round(pf.calls / pf.frames)));
+      put('fog', String(Math.round((fogs - pf.fog) / secs)));
+      put('hitch', String(pf.hitches));
+      put('worst', `${Math.round(pf.worst)} ms：遊戲 ${w.sim.toFixed(1)}・畫面 ${w.draw.toFixed(1)}・3D ${w.gl.toFixed(1)}・其他 ${w.other.toFixed(1)}・未歸類 ${Math.max(0, pf.worst - ours).toFixed(0)}`);
       this.root.dataset.fps = String(Math.round(pf.frames / secs));
+      this.root.dataset.calls = String(Math.round(pf.calls / pf.frames));
+      pf.fog = fogs;
     }
-    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, since: t, hitches: 0 });
+    Object.assign(pf, { frames: 0, worst: 0, sim: 0, draw: 0, gl: 0, other: 0, since: t, hitches: 0, calls: 0 });
   }
+
 
   // ---------- squad mission ----------
   /** What changed this step, said by teammates (scripted lines for now) or shown as a message. */
   private squadNews(now: number): void {
     const m = this.obs.mission, pm = this.prev?.mission;
     if (!m) return;
-    if (pm && pm.phase !== m.phase) {
-      if (m.phase === 'bomb') this.toast('閘門打開了！到炸彈點裝炸彈');
-      else if (m.phase === 'extract') this.toast(`炸彈裝好了！${Math.round(m.bombIn ?? 0)} 秒內全員到撤離點`);
+    // A bug this chapter brings in, seen for the first time: what it does, in a line.
+    const foe = this.camp.watch(this.obs);
+    if (foe) radio(this.root, foe, true);
+    if (pm && pm.step.at !== m.step.at && m.phase !== 'won' && m.phase !== 'lost') {
+      const was = pm.phase === 'door' ? '閘門打開了！' : pm.phase === 'bomb' ? '炸彈裝好了！' : pm.phase === 'survive' ? '撐過一波！' : '這一步完成了！';
+      // What to do next: command's words stay long enough to read; without any, a short note.
+      this.toast(was + (m.step.text ? '' : STEP_TOAST[m.phase]?.(m) || ''));
+      radio(this.root, m.step.text);
     }
-    const say = (u: ObsUnit, key: string, text: string, every = 8000) => {
+    const say = (u: ObsUnit, key: string, every = 8000) => {
       const k = `${u.owner}:${key}`;
       if (now - (this.spoke.get(k) ?? -1e9) < every) return;
+      const text = lineFor(key, SQUAD_NAMES.find((n) => n.seat === u.owner)?.name ?? '');
+      if (!text) return;
       this.spoke.set(k, now);
       this.bubbles = this.bubbles.filter((b) => b.id !== u.id);
       this.bubbles.push({ id: u.id, text, until: now + 2600 });
@@ -1017,9 +1254,46 @@ export class HeroLab {
       const p = this.prev?.units.find((v) => v.id === u.id);
       const o = u.order?.type === 'interact' ? m.objectives.find((x) => x.id === (u.order as { objectiveId: number }).objectiveId) : undefined;
       const po = p?.order?.type === 'interact' ? (p.order as { objectiveId: number }).objectiveId : -1;
-      if (o && po !== o.id) say(u, 'job', o.kind === 'bomb' ? '我來裝炸彈，掩護我！' : '我去按這個開關！', 4000);
-      if (p && p.hp / p.maxHp >= 0.35 && u.hp / u.maxHp < 0.35) say(u, 'hurt', '我受傷了，先退一下！');
+      if (o && po !== o.id) say(u, o.kind === 'bomb' ? 'job_bomb' : 'job_switch', 4000);
+      if (p && p.hp / p.maxHp >= 0.35 && u.hp / u.maxHp < 0.35) say(u, 'hurt');
+      if (u.order?.type === 'dodge' && p && p.order?.type !== 'dodge') say(u, 'dodge', 10000);
     }
+    // Something everyone notices: the nearest teammate to you says it.
+    const me = this.obs.units.find((u) => u.owner === 0 && this.obs.content.units[u.type]?.hero);
+    const anyone = (key: string) => {
+      if (!mates.length) return;
+      let near = mates[0]!;
+      if (me) for (const u of mates) if (Math.hypot(u.x - me.x, u.y - me.y) < Math.hypot(near.x - me.x, near.y - me.y)) near = u;
+      say(near, key, 3000);
+    };
+    if (pm && m.nests && pm.nests && m.nests.left < pm.nests.left) anyone('hive_down');
+    // Your feet are held (a web): said, with the way out (unsaid, it read as the controls failing).
+    const held = !!me?.buffs?.includes('status:root') && !me.downed;
+    if (held && !this.feetHeld) this.toast(this.touch ? '被黏網纏住了，走不動：按「翻滾」掙脫' : '被黏網纏住了，走不動：按 Shift 翻滾掙脫');
+    this.feetHeld = held;
+    // Teammates going down and getting up.
+    if (pm) {
+      const was = new Map(this.prev?.units.map((u) => [u.id, !!u.downed] as const) ?? []);
+      for (const u of this.obs.units) {
+        if (!this.obs.allies.includes(u.owner) || !this.obs.content.units[u.type]?.hero) continue;
+        const name = u.owner === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === u.owner)?.name ?? '隊友';
+        if (u.downed && was.get(u.id) === false) this.toast(u.owner === 0 ? '你倒下了：等隊友過來救' : `${name}倒下了：過去站在他旁邊就能救起來`);
+        else if (!u.downed && was.get(u.id) === true) this.toast(`${name}被救起來了`);
+      }
+    }
+    if (m.taken && m.taken.tick !== pm?.taken?.tick) {
+      const d = this.obs.content.props[m.taken.kind]?.drop;
+      const who = m.taken.by === 0 ? '你' : SQUAD_NAMES.find((n) => n.seat === m.taken!.by)?.name ?? '隊友';
+      const sp = m.taken.by === 0 ? this.obs.hero?.skills.find((x) => x.special) : undefined;
+      // Picked up a special weapon: it is in hand straight away. Something to use later (v0.61) is kept, not put in hand.
+      const kept = !!sp && !!this.obs.content.skills[sp.id]?.item;
+      const at = sp ? this.weapons().indexOf(this.obs.hero!.skills.indexOf(sp)) : -1;
+      if (sp && !kept) this.selectWeapon(at);
+      if (d) this.toast(`${who}撿到${sp && kept ? `${sp.name}（${sp.special} 次）：留著等蟲多的時候用。${this.touch ? '點它的按鈕' : `按 ${at + 1} `}選它，對準要放的地方開火` : sp ? `${sp.name}（${sp.special} 發）：已經拿在手上，直接開火就是它；打完自動換回原本的槍` : d.name}${d.upgrade && m.growth ? '：多一個強化可以選' : ''}${d.heal ? '，補了血' : ''}`);
+    }
+    if (pm && pm.phase !== m.phase && m.phase === 'extract') anyone('extract');
+    if (m.hunter && pm?.hunter && pm.hunter.comesIn !== null && m.hunter.comesIn === null) anyone('hunter');
+    if (pm && m.returning.length > pm.returning.length) anyone('ally_down');
     // The hunter: it comes, it falls, it comes back stronger.
     const hu = m.hunter, ph = pm?.hunter;
     if (hu && ph) {
@@ -1034,17 +1308,50 @@ export class HeroLab {
       const e = this.obs.units.find((u) => !this.obs.allies.includes(u.owner))!;
       let near = mates[0]!;
       for (const u of mates) if (Math.hypot(u.x - e.x, u.y - e.y) < Math.hypot(near.x - e.x, near.y - e.y)) near = u;
-      say(near, 'foe', '前面有敵人！', 6000);
+      say(near, 'foe', 6000);
     }
     this.bubbles = this.bubbles.filter((b) => b.until > now);
     if ((m.phase === 'won' || m.phase === 'lost') && !this.endShown) this.showEnd(m.phase === 'won');
   }
 
+  /** A one-round game: your kills counted, and what a big hit does to the screen. */
+  private arcadeStep(now: number, me: ObsUnit | undefined): void {
+    const on = this.scene === 'squad' && !!this.level().level.arcade;
+    if (on) {
+      const fb = this.arc.update(this.obs, now);
+      if (fb.hold) this.holdUntil = now + fb.hold;
+      if (fb.shake) this.shake = Math.max(this.shake, fb.shake);
+      if (fb.say && me) this.floaters.push({ x: me.x, y: me.y - 1.2, text: fb.say, born: now, color: '#ffd166' });
+    }
+    this.arc.render(this.root, on, now);
+  }
+
+  /** Straight into the one-round game (from the main menu). */
+  openArcade(id = 'arcade'): void {
+    this.open('squad', squadLevel(id) ? id : undefined);
+  }
+
+  private level(): { id: string; level: Level } {
+    return squadLevel(this.levelId) ?? SQUAD_LEVELS[0]!;
+  }
+
   private showEnd(won: boolean): void {
     this.endShown = true;
     const el = this.root.querySelector('#hlEnd') as HTMLElement;
-    const why = won ? '全員撤離，炸彈炸掉了蟲巢。' : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
-    el.innerHTML = `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p><button data-hl="restart">再玩一次</button> <button data-hl="close">返回</button></p>`;
+    if (this.level().level.arcade) {
+      const r = arcadeResult(this.obs, won, this.arc.best);
+      const place = saveBest(r);
+      el.innerHTML = arcadeEndHtml(r, place, loadBest());
+      el.hidden = false;
+      return;
+    }
+    const why = won ? (this.obs.mission?.bombIn != null ? '全員撤離，炸彈炸掉了目標。' : '全員撤離，任務完成。') : this.obs.mission?.bombIn === 0 ? '炸彈爆炸時還有人沒撤出。' : '全員同時倒下了。';
+    if (won) markCleared(this.levelId);
+    radio(this.root, '');
+    this.camp.finish(won, this.obs);
+    const i = SQUAD_LEVELS.findIndex((l) => l.id === this.levelId);
+    const next = won ? SQUAD_LEVELS[i + 1] : undefined;
+    el.innerHTML = this.camp.endHtml(won, why) ?? `<h3>${won ? '任務成功！' : '任務失敗'}</h3><p>${why}</p><p>${next ? `<button data-hl="pick:${next.id}">下一關：${next.level.name.replace(/（.*）/, '')}</button> ` : ''}<button data-hl="restart">再玩一次</button> <button data-hl="export">匯出這一局</button> <button data-hl="close">返回</button></p>`;
     el.hidden = false;
   }
 
@@ -1052,7 +1359,9 @@ export class HeroLab {
   private jobHere(): ObsObjective | undefined {
     const h = this.hero(), m = this.obs.mission;
     if (!h || !m) return undefined;
-    return m.objectives.find((o) => o.active && o.kind !== 'extract' && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
+    const held = m.objectives.find((o) => o.kind === 'cargo' && o.carrier === h.id);
+    if (held) return held;
+    return m.objectives.find((o) => o.active && HAND_JOB.has(o.kind) && !o.carrier && (o.kind !== 'sample' || o.timed) && Math.hypot(h.x - o.x, h.y - o.y) <= o.radius + 0.4);
   }
 
   private working(): boolean {
@@ -1075,23 +1384,120 @@ export class HeroLab {
     const sw = m.objectives.filter((o) => o.kind === 'switch');
     const bomb = m.objectives.find((o) => o.kind === 'bomb');
     const bar = (v: number) => `<i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i>`;
-    const line = m.phase === 'door'
-      ? `兩個開關要<b>同時</b>有人按住，閘門才會打開 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">按住的人：${sw.filter((o) => o.by).length} / ${sw.length}</span>`
+    const line = STEP_LINE[m.phase]?.(m, bar) ?? (m.phase === 'door'
+      ? `<b>同時</b>按住${sw.length > 1 ? `${sw.length}個` : ''}開關開門 ${bar(Math.min(...sw.map((o) => o.progress)))}<br><span class="dim">全部同時有人按住，閘門才會打開・按住的人：${sw.filter((o) => o.by).length} / ${sw.length}${sw.some((o) => o.slowed) ? '・<b>被攻擊，變慢了</b>' : ''}</span>`
       : m.phase === 'bomb'
-        ? `到閘門後面的炸彈點裝炸彈（被打會中斷）${bar(bomb?.progress ?? 0)}`
+        ? `裝炸彈 ${bar(bomb?.progress ?? 0)}<br><span class="dim">${bomb?.slowed ? '<b>被攻擊，變慢了</b>' : '到炸彈點按住「裝炸彈」，被打會變慢'}</span>`
         : m.phase === 'extract'
-          ? `<b>${Math.ceil(m.bombIn ?? 0)} 秒</b>後爆炸！全員回到撤離點`
-          : m.phase === 'won' ? '任務成功' : '任務失敗';
+          ? (m.bombIn !== null ? `<b>${Math.ceil(m.bombIn)} 秒</b>後爆炸！全員回到撤離點` : '全員回到撤離點<br><span class="dim">四個人都要站進撤離點的圈裡</span>')
+          : m.phase === 'won' ? '任務成功' : '任務失敗');
     const back = m.returning.length ? `<br><span class="dim">倒下的隊友：${m.returning.map((r) => `${Math.ceil(r.inSeconds)} 秒後回來`).join('、')}</span>` : '';
+    // Nests: how many still stand (each one broken means fewer bugs coming).
+    const nests = m.nests && m.phase !== 'won' && m.phase !== 'lost'
+      ? `<br><span class="dim">${m.nests.left ? `蟲巢還剩 ${m.nests.left} / ${m.nests.total} 個（打掉就不會再從那裡出蟲）` : '蟲巢都打掉了，不會再有成群的蟲'}</span>`
+      : '';
     const hunt = m.phase !== 'won' && m.phase !== 'lost' && m.hunter && m.hunter.comesIn !== null && m.hunter.falls > 0 ? `<br><span class="dim">獵殺者 ${Math.ceil(m.hunter.comesIn)} 秒後回來（第 ${m.hunter.falls + 1} 次）</span>` : '';
-    const html = `<b>任務</b> ${line}${back}${hunt}`;
-    if (panel.dataset.html !== html) { panel.innerHTML = html; panel.dataset.html = html; }
+    const wait = !m.begun && m.phase !== 'won' && m.phase !== 'lost'
+      ? `<br><span class="wait">${this.touch ? '隊員等你下令（點右上的「📣 下令」），第一個命令下去才開始計時' : '隊員等你下令：點「📣 下令」、按住 <b>V</b> 說話，或按 <b>Enter</b> 打字。第一個命令下去，任務才開始計時'}</span>`
+      : '';
+    const spot = (id: number) => {
+      const o = m.objectives.find((x) => x.id === id);
+      if (!o) return '任務點';
+      if (o.kind !== 'switch') return SPOT_NAME[o.kind];
+      const sws = m.objectives.filter((x) => x.kind === 'switch');
+      return sws.length > 1 ? `${o.x < Math.max(...sws.map((x) => x.x)) ? '左邊' : '右邊'}的開關` : '開關';
+    };
+    const roster = rosterHtml((seat) => {
+      const b = this.squadBot(seat);
+      const o = b?.order;
+      const ret = m.returning.find((r) => r.player === seat);
+      return (o ? orderText(this.obs, o, spot) : '—') + (b?.action ? (b.action.kind === 'attack' ? '・集中火力' : '・丟手榴彈') : '') + (ret ? `（倒下，${Math.ceil(ret.inSeconds)} 秒後回來）` : '');
+    }, (seat) => SQUAD_COLORS[seat]!);
+    const gr = m.growth && m.phase !== 'won' && m.phase !== 'lost'
+      ? `<br><span class="dim">小隊等級 ${m.growth.level}${m.growth.next !== null ? ` ${bar((m.growth.xp - m.growth.from) / Math.max(1, m.growth.next - m.growth.from))}` : '（最高）'}</span>`
+      : '';
+    // Folded (the default): just what to do now, on one line; tap 「任務」 for the rest.
+    const open = this.missionOpen;
+    const short = line.split('<br>')[0]!;
+    const html = open
+      ? `${line}${m.step.text && m.phase !== 'won' && m.phase !== 'lost' ? `<br><span class="dim">${esc(m.step.text)}</span>` : ''}${gr}${back}${nests}${hunt}${wait}<div class="roster">${roster}</div>`
+      : `${short}${m.begun || m.phase === 'won' || m.phase === 'lost' ? '' : `<br><span class="wait">${this.touch ? '隊員等你下令：點「📣 下令」' : '隊員等你下令：點「📣 下令」或按 V／Enter'}</span>`}`;
+    panel.classList.toggle('folded', !open);
+    // The fold button is made once and stays: the text beside it is rewritten many times a second
+    // (timers, bars), and a button replaced between finger down and finger up never gets its tap
+    // (v0.60.2: on a phone the panel opened, then could not be folded again).
+    let tog = panel.querySelector('.hl-mtog') as HTMLButtonElement | null;
+    let body = panel.querySelector('.hl-mbody') as HTMLElement | null;
+    if (!tog || !body) {
+      panel.innerHTML = '<button class="hl-mtog" data-hl="mission"></button> <span class="hl-mbody"></span>';
+      tog = panel.querySelector('.hl-mtog') as HTMLButtonElement;
+      body = panel.querySelector('.hl-mbody') as HTMLElement;
+      panel.dataset.html = '';
+    }
+    const label = `任務 ${open ? '▾' : '▸'}`;
+    if (tog.textContent !== label) { tog.textContent = label; tog.setAttribute('aria-expanded', String(open)); }
+    if (panel.dataset.html !== html) { body.innerHTML = html; panel.dataset.html = html; }
     const job = this.jobHere();
-    const show = !!job && !this.working();
+    const show = !!job && (!this.working() || !!job.carrier);
     act.hidden = !show;
     if (show) {
-      const t = job!.kind === 'bomb' ? '裝炸彈' : '按住開關';
+      const t = job!.kind === 'bomb' ? '裝炸彈' : job!.kind === 'cargo' ? (job!.carrier ? '放下' : '搬起來') : job!.kind === 'sample' ? '採集' : '按住開關';
       if (act.textContent !== t) act.textContent = t;
+    }
+  }
+
+  /** Marks on the ground: a big bug's hard front, teammates down, supplies to pick up. */
+  private drawMarks(g: CanvasRenderingContext2D, z: number, pulse: number): void {
+    // A hard-fronted creature: a pale wedge where its armour faces, a glowing spot on its back.
+    for (const u of this.obs.units) {
+      const a = this.obs.content.units[u.type]?.creature?.armor;
+      if (!a || u.hp <= 0) continue;
+      const c = this.cam.toScreen(u.x, u.y);
+      const ang = Math.atan2(u.fy, u.fx);
+      const r = 2.2 * z;
+      g.fillStyle = 'rgba(230,225,200,0.18)';
+      g.strokeStyle = 'rgba(230,225,200,0.6)';
+      g.lineWidth = 2;
+      g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y, r, ang - Math.PI / 3, ang + Math.PI / 3); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = `rgba(255,106,58,${0.45 + 0.35 * pulse})`;
+      g.beginPath(); g.arc(c.x - u.fx * 1.4 * z, c.y - u.fy * 1.4 * z, 0.35 * z, 0, Math.PI * 2); g.fill();
+    }
+    // Burning bugs: little flames dancing on them.
+    for (const u of this.obs.units) {
+      if (!u.buffs?.includes('status:burning') || u.hp <= 0) continue;
+      const c = this.cam.toScreen(u.x, u.y);
+      const r = (this.obs.content.units[u.type]?.radius ?? 0.35) * z;
+      for (let i = 0; i < 3; i++) {
+        const f = (performance.now() / 120 + i * 2.1 + u.id) % 6.283;
+        const fx = c.x + Math.cos(i * 2.1 + u.id) * r * 0.6, fy = c.y - r * (0.4 + 0.35 * Math.abs(Math.sin(f)));
+        g.fillStyle = `rgba(255,${120 + i * 40},40,${0.55 + 0.3 * Math.sin(f)})`;
+        g.beginPath(); g.ellipse(fx, fy, r * 0.28, r * (0.45 + 0.2 * Math.sin(f)), 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    // A teammate down: a red ring to stand in (it fills as they get up) and the time left.
+    for (const u of this.obs.units) {
+      if (!u.downed) continue;
+      const c = this.cam.toScreen(u.x, u.y);
+      const r = REVIVE_REACH * z;
+      g.strokeStyle = `rgba(255,90,70,${0.55 + 0.35 * pulse})`;
+      g.lineWidth = 3;
+      g.setLineDash([6, 5]);
+      g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2); g.stroke();
+      g.setLineDash([]);
+      if (u.downed.revive > 0) {
+        g.strokeStyle = 'rgba(120,255,140,0.95)';
+        g.lineWidth = 5;
+        g.beginPath(); g.arc(c.x, c.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * u.downed.revive); g.stroke();
+      }
+      g.fillStyle = '#fff';
+      g.font = `bold ${Math.max(12, Math.round(z * 0.38))}px sans-serif`;
+      g.textAlign = 'center';
+      g.fillText(u.downed.revive > 0 ? '救援中' : `倒下 ${Math.ceil(u.downed.in / TICK_RATE)} 秒`, c.x, c.y - r - 4);
+    }
+    // Supplies on the ground (walk over one to take it).
+    for (const k of this.obs.mission?.pickups ?? []) {
+      const w = this.obs.content.props[k.kind]?.drop?.weapons;
+      drawPickup(g, this.cam.toScreen(k.x, k.y), 0.35 * z, pulse, !!w?.length, !!w?.length && w.every((x) => this.obs.content.skills[x.skill]?.item));
     }
   }
 
@@ -1103,7 +1509,9 @@ export class HeroLab {
     const z = this.cam.zoom;
     const pulse = 0.5 + 0.5 * Math.sin(now / 260);
     this.ground((g) => {
+      this.drawMarks(g, z, pulse);
       for (const o of m.objectives) {
+        if (o.kind === 'survive') continue; // nothing to stand on
         if (o.kind === 'extract' && m.phase !== 'extract' && !o.done) {
           // The way out: shown faintly from the start.
           const c = this.cam.toScreen(o.x, o.y);
@@ -1132,9 +1540,9 @@ export class HeroLab {
     ctx.textAlign = 'center';
     const W = this.cam.viewW, H = this.cam.viewH;
     for (const o of m.objectives) {
-      if (!o.active && !(o.kind === 'extract' && !o.done)) continue;
+      if (o.kind === 'survive' || (!o.active && !(o.kind === 'extract' && !o.done))) continue;
       const p = this.toScreen(o.x, o.y);
-      const label = o.kind === 'switch' ? '開關' : o.kind === 'bomb' ? '炸彈點' : '撤離點';
+      const label = SPOT_NAME[o.kind];
       const inside = p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30;
       if (inside) {
         ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -1162,8 +1570,24 @@ export class HeroLab {
         ctx.fillText(label, ex - Math.cos(a) * 26, ey - Math.sin(a) * 26 + 4);
       }
     }
-    // Speech bubbles over teammates.
     const cosE = this.el >= 89.9 ? 0 : Math.cos((this.el * Math.PI) / 180);
+    // Teammates' call signs over their heads (so the captain knows whom to name).
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    for (const n of SQUAD_NAMES) {
+      const u = this.obs.units.find((v) => v.owner === n.seat && this.obs.content.units[v.type]?.hero);
+      if (!u) continue;
+      const pu = this.prev?.units.find((v) => v.id === u.id);
+      const x = pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = pu ? pu.y + (u.y - pu.y) * alpha : u.y;
+      const p = this.toScreen(x, y);
+      const top = p.y - this.h3d.heightOf(u) * z * cosE - z * 0.35 - 10;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.strokeText(n.name, p.x, top);
+      ctx.fillStyle = SQUAD_COLORS[n.seat]!;
+      ctx.fillText(n.name, p.x, top);
+    }
+    ctx.font = 'bold 13px system-ui, sans-serif';
+    // Speech bubbles over teammates.
     for (const b of this.bubbles) {
       const u = this.obs.units.find((v) => v.id === b.id);
       if (!u) continue;
@@ -1171,14 +1595,23 @@ export class HeroLab {
       const x = pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = pu ? pu.y + (u.y - pu.y) * alpha : u.y;
       const p = this.toScreen(x, y);
       const top = p.y - this.h3d.heightOf(u) * z * cosE - z * 0.35 - 30;
-      const w = ctx.measureText(b.text).width + 16;
+      // Long answers wrap (at most ~13 characters a line) instead of running across the screen.
+      const lines: string[] = [];
+      let cur = '';
+      for (const ch of b.text) {
+        if (cur && ctx.measureText(cur + ch).width > 190) { lines.push(cur); cur = ''; }
+        cur += ch;
+      }
+      if (cur) lines.push(cur);
+      const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
+      const lh = 17, hgt = 8 + lines.length * lh;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.beginPath();
-      ctx.roundRect(p.x - w / 2, top - 16, w, 24, 8);
+      ctx.roundRect(p.x - w / 2, top + 8 - hgt, w, hgt, 8);
       ctx.fill();
       ctx.beginPath(); ctx.moveTo(p.x - 5, top + 8); ctx.lineTo(p.x + 5, top + 8); ctx.lineTo(p.x, top + 14); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#1d2230';
-      ctx.fillText(b.text, p.x, top + 1);
+      lines.forEach((l, i) => ctx.fillText(l, p.x, top + 8 - hgt + 4 + lh * (i + 1) - 4));
     }
     ctx.restore();
   }
@@ -1394,6 +1827,45 @@ export class HeroLab {
   private hudShape = '';
   private talentKey = '';
   /**
+   * Take upgrade `i` of the ones on show. The chooser stays open: if more are owed the next three
+   * appear in its place (so a stock of them goes 1, 2, 1, 3… without opening it again each time).
+   */
+  private pickTalent(i: number): void {
+    const c = this.obs.hero?.talentChoice;
+    if (!c || i < 0 || i >= c.length) return;
+    const from = JSON.stringify(c);
+    if (from === this.talentTaken.from && performance.now() - this.talentTaken.at < 600) return;
+    this.talentTaken = { from, at: performance.now() };
+    this.queue.push({ type: 'chooseTalent', option: i });
+  }
+
+  /** The special weapon's place and the roll button: filled or emptied without touching the rest. */
+  private renderExtra(hud: HTMLElement): void {
+    const H = this.obs.hero!;
+    const slot = H.skills.findIndex((s) => s.special !== undefined);
+    const key = slot >= 0 ? H.skills[slot]!.id : '';
+    if (key !== this.spKey) {
+      this.spKey = key;
+      const w = this.weapons();
+      const el = hud.querySelector('[data-h="sp"]') as HTMLElement | null;
+      if (el) el.innerHTML = slot >= 0 && MANUAL(this.mode) ? specialButton(this.obs, slot, w.indexOf(slot), this.touch ? '' : String(w.indexOf(slot) + 1)) : '';
+    }
+    const r = hud.querySelector('[data-roll] .hl-cdn') as HTMLElement | null;
+    if (r) {
+      const t = H.rollIn > 0 ? String(Math.ceil(H.rollIn / TICK_RATE)) : '';
+      if (r.textContent !== t) r.textContent = t;
+      (r.parentElement as HTMLElement).classList.toggle('cooling', H.rollIn > 0);
+    }
+  }
+
+  /** A dodge roll the way the hero is walking (standing: the way it faces). */
+  private roll(): void {
+    const H = this.obs.hero;
+    if (!H || H.rollIn > 0 || this.heroId() < 0) return;
+    this.queue.push({ type: 'roll', dx: this.steerSent.dx, dy: this.steerSent.dy });
+  }
+
+  /**
    * The HUD is built once (per hero, control style and device) and then updated in place: a
    * button that is rebuilt while a finger is on it loses that finger, and the release never comes.
    */
@@ -1403,11 +1875,21 @@ export class HeroLab {
     if (!H) return;
     const u = this.hero();
     const C = this.obs.content;
-    const shape = JSON.stringify([H.id, H.skills.map((s) => s.id), this.mode, this.touch]);
+    // A special weapon is not part of the shape: it comes and goes in its own place (v0.59), so
+    // picking one up mid-fight never rebuilds (and moves) the weapon buttons under a thumb.
+    const own = H.skills.filter((s) => s.special === undefined);
+    const shape = JSON.stringify([H.id, own.map((s) => s.id), this.mode, this.touch]);
     if (shape !== this.hudShape) {
       this.hudShape = shape;
       const follow = MANUAL(this.mode);
       const weapons = follow ? this.weapons() : [];
+      // A special weapon gone: back to the first weapon if that was the one in hand.
+      if (this.weapon >= Math.max(1, this.weapons().length)) this.weapon = 0;
+      // Something to use was used once: the gun that was in hand comes back.
+      const item = H.skills.find((x) => x.special !== undefined && this.obs.content.skills[x.id]?.item);
+      const left = item?.special ?? 0;
+      if (left > 0 && left < this.itemLeft && this.isItem(this.weapons()[this.weapon] ?? -1)) this.weapon = Math.min(this.gunBefore, this.weapons().length - 1);
+      this.itemLeft = left;
       const keys = this.touch ? ['', '', '', ''] : follow ? H.skills.map((_, i) => (weapons.includes(i) ? String(weapons.indexOf(i) + 1) : 'F')) : this.mode === 'arpg' ? ['左鍵 1', '右鍵 2', '3', '4'] : ['Q', 'W', 'E', 'R'];
       hud.innerHTML = `
         <div class="hl-hero">
@@ -1415,12 +1897,14 @@ export class HeroLab {
           <div class="hl-bar"><i data-h="hp"></i><b data-h="hpt"></b></div>
           <div class="hl-xp"><i data-h="xp"></i></div>
         </div>
-        <div class="hl-skills">${H.skills.map((s, i) => `
+        <div class="hl-skills">${own.map((s, i) => `
           <button class="hl-skill${follow && weapons.includes(i) ? ' weapon' : ''}" data-slot="${i}"${follow && weapons.includes(i) ? ` data-weapon="${weapons.indexOf(i)}"` : ''} title="${esc(C.skills[s.id]?.name ?? '')}">
-            <span class="hl-k">${keys[i]}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
-            <span class="hl-cd"></span><span class="hl-cdn"></span>
-          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}</div>`;
+            <span class="hl-k">${keys[i] ?? ''}</span><span class="hl-n">${esc(C.skills[s.id]?.name ?? s.id)}</span>
+            <span class="hl-cd"></span><span class="hl-cdn"></span>${s.mag || s.special !== undefined ? '<span class="hl-ammo"></span>' : ''}
+          </button>`).join('')}${this.mode === 'follow' && this.touch ? '<button class="hl-fire" data-fire="1">開火</button>' : ''}${MANUAL(this.mode) && this.touch && H.skills.some((s) => s.mag) ? '<button class="hl-reload" data-reload="1">裝填</button>' : ''}<div class="hl-extra"><span data-h="sp"></span>${MANUAL(this.mode) ? rollButton(this.touch) : ''}</div></div>`;
+      this.spKey = '';
     }
+    this.renderExtra(hud);
     const q = (k: string) => hud.querySelector(`[data-h="${k}"]`) as HTMLElement;
     const set = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
     const width = (el: HTMLElement, k: number) => { const w = `${(Math.max(0, Math.min(1, k)) * 100).toFixed(1)}%`; if (el.style.width !== w) el.style.width = w; };
@@ -1428,7 +1912,7 @@ export class HeroLab {
     set(q('lv'), `等級 ${H.level}`);
     set(q('st'), (u?.buffs ?? []).filter((b) => b.startsWith('status:')).map((b) => C.statuses[b.slice(7)]?.name ?? '').filter(Boolean).join('、'));
     width(q('hp'), u ? u.hp / u.maxHp : 0);
-    set(q('hpt'), u ? `${Math.ceil(u.hp)} / ${Math.round(u.maxHp)}` : `倒下了，${Math.ceil((H.respawnIn ?? 0) / TICK_RATE)} 秒後回來`);
+    set(q('hpt'), u?.downed ? `倒下了：隊友站到你旁邊就能救起來（${Math.ceil(u.downed.in / TICK_RATE)} 秒）` : u ? `${Math.ceil(u.hp)} / ${Math.round(u.maxHp)}` : `倒下了，${Math.ceil((H.respawnIn ?? 0) / TICK_RATE)} 秒後回來`);
     const base = C.heroRules.levels[H.level - 1] ?? 0;
     width(q('xp'), H.nextXp ? (H.xp - base) / Math.max(1, H.nextXp - base) : 1);
     H.skills.forEach((s, i) => {
@@ -1440,48 +1924,90 @@ export class HeroLab {
       b.classList.toggle('locked', !s.unlocked);
       b.classList.toggle('cooling', k > 0);
       const cd = b.querySelector('.hl-cd') as HTMLElement;
-      const h = `${(k * 100).toFixed(0)}%`;
-      if (cd.style.height !== h) cd.style.height = h;
-      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      // Scaled rather than resized: a change of size makes the browser lay the page out again.
+      const h = `scaleY(${k.toFixed(2)})`;
+      if (cd.style.transform !== h) cd.style.transform = h;
+      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      // A magazine: shots left, or reloading (v0.58).
+      const am = b.querySelector('.hl-ammo') as HTMLElement | null;
+      if (am && s.special !== undefined) { set(am, `剩 ${s.special} 發`); am.classList.toggle('low', s.special <= 3); }
+      else if (am && s.mag) {
+        set(am, s.reloadIn ? '裝填…' : `${s.ammo} / ${s.mag}`);
+        am.classList.toggle('low', !s.reloadIn && (s.ammo ?? 0) <= s.mag / 4);
+      }
     });
     const tal = this.root.querySelector('#hlTalent') as HTMLElement;
     const c = H.talentChoice;
-    const tk = JSON.stringify(c);
+    // An upgrade waiting does not pop up over the fight (v0.58.3): a small button says so, and the
+    // choice opens only when the player taps it (or presses T), whenever there is a quiet moment.
+    const tk = JSON.stringify([c, this.talentOpen]);
     if (tk !== this.talentKey) {
       this.talentKey = tk;
       tal.hidden = !c;
-      if (c) tal.innerHTML = `<b>升級了！選一個天賦</b>${c.map((t, i) => `<button data-hl="talent:${i}"><b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}`;
+      tal.classList.toggle('open', !!c && this.talentOpen);
+      const g = this.obs.mission?.growth;
+      if (c && !this.talentOpen) tal.innerHTML = `<button class="hl-tpill" data-hl="talentopen">⬆ ${g ? '可以選強化' : '可以選天賦'}${this.touch ? '' : '（T）'}</button>`;
+      else if (c) tal.innerHTML = `<b>${g ? `小隊 ${g.level} 級：選一個強化（只在這一關有效）` : '升級了！選一個天賦'}</b>${c.map((t, i) => `<button data-hl="talent:${i}">${this.touch ? '' : `<kbd>${i + 1}</kbd> `}<b>${esc(C.talents[t]?.name ?? t)}</b><small>${esc(talentText(this.obs, t))}</small></button>`).join('')}<button class="hl-tlater" data-hl="talentopen">稍後再選</button>`;
     }
   }
 
   private renderTop(): void {
     const mute = this.root.querySelector('[data-hl="mute"]');
     if (mute) mute.textContent = isMuted() ? '聲音：關' : '聲音：開';
+    const bodies = this.root.querySelector('[data-hl="bodies"]');
+    if (bodies) bodies.textContent = this.h3d.hardware ? '角色畫法：精細' : '角色畫法：簡化';
+    const music = this.root.querySelector('[data-hl="music"]');
+    if (music) music.textContent = isMusicOff() ? '音樂：關' : '音樂：開';
     this.root.querySelectorAll<HTMLButtonElement>('[data-hl]').forEach((b) => {
       const [k, v] = (b.dataset.hl ?? '').split(':');
-      b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el));
+      // (Only the switches this bar owns: a chosen chapter or level keeps its own mark.)
+      if (k !== 'mode' && k !== 'waves' && k !== 'el' && k !== 'perfoff') return;
+      b.classList.toggle('on', (k === 'mode' && v === this.mode) || (k === 'waves' && Number(v) === this.settings.wavesEvery) || (k === 'el' && Number(v) === this.el) || (k === 'perfoff' && this.diagOff(v!)));
     });
   }
 
   private renderHelp(): void {
     const el = this.root.querySelector('#hlHelp') as HTMLElement;
     el.hidden = !this.helpOpen;
-    if (!this.helpOpen) return;
+    if (!this.helpOpen) {
+      // The briefing closes: what to do now, in command's words (again each time the help is closed).
+      const m = this.obs?.mission;
+      if (this.helpWas && this.scene === 'squad' && m && m.phase !== 'won' && m.phase !== 'lost') radio(this.root, m.step.text);
+      this.helpWas = false;
+      return;
+    }
+    this.helpWas = true;
     if (this.scene === 'squad') {
       const ctl = this.mode === 'twin'
-        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>右鍵</b>放開丟手榴彈')
+        ? (this.touch ? '左半邊螢幕移動、右半邊瞄準並開火；武器按鈕也能直接推出去瞄準；「翻滾」閃開攻擊' : '<b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>或<b>空白鍵</b>開火、<b>1 2 3</b> 換武器、<b>R</b> 裝填、<b>Shift</b> 翻滾、<b>右鍵</b>放開丟手榴彈')
         : (this.touch ? '左半邊螢幕移動，按住「開火」射擊、按著滑動轉身' : '<b>W S</b> 前後、<b>A D</b> 轉身、<b>左鍵</b>開火');
+      const cleared = loadCleared();
+      const lv = this.level();
+      if (lv.level.arcade) { el.innerHTML = arcadeHelpHtml(lv.level.name, this.touch, loadBest()[0]?.score ?? null); return; }
       el.innerHTML = `<h3>小隊闖關（測試中）</h3>
-      <p>你和 3 名 AI 隊友要闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
-      <ul><li><b>開門</b>：兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
-      <li><b>裝炸彈</b>：門開了以後，到炸彈點站著裝；被打會中斷，進度會保留</li>
-      <li><b>撤離</b>：炸彈裝好就開始倒數，時間內全員回到撤離點就成功</li>
+      ${this.camp.pickerHtml(lv.id, cleared)}
+      <div class="hl-arcade">${ARCADE_LEVELS.map((l) => `<button data-hl="pick:${l.id}">${l.level.name.replace(/（.*）/, '')}：爽玩一局</button>`).join('')}</div>
+      <details class="hl-rules"${this.camp.tab === 'free' ? ' open' : ''}><summary>操作與規則說明</summary>
+      <p>你是隊長，帶 3 名 AI 隊員（<b style="color:${SQUAD_COLORS[1]}">獵鷹</b>、<b style="color:${SQUAD_COLORS[2]}">山貓</b>、<b style="color:${SQUAD_COLORS[3]}">烏鴉</b>）闖進被佔據的基地。每個人只看得到自己前方的扇形，但看得到隊友看到的東西。</p>
+      <p><b>下令</b>：點「📣 下令」，上下左右是你的四個常用指令，點一下就送出${this.touch ? '' : '（不用打開，直接按方向鍵也可以）'}；中間的 💬 點一下是打字${this.touch ? '' : '，也可以直接按 <b>Enter</b> 打字、按住 <b>V</b> 說話'}，可以說話的地方按住它說話。常用指令在「⚙ 我的常用指令」新增、修改，挑四句放上去，只存在這個瀏覽器。叫名字（或顏色）只對那個人說，不叫名字就是對全部人說，例如「獵鷹去左邊的開關，山貓去右邊的開關，烏鴉跟著我」「大家守在這裡」「去我指的地方」「自由行動」。隊員一開始會原地等你下令，第一個命令下去任務才開始計時。目前隊員會<b>完全照命令做</b>（測試聽懂命令用）。要在 Claude 裡打開才能下令。</p>
+      <ul><li>每一關要做的事不一樣，照順序一步一步來；左上的「任務」一直會寫現在要做什麼，換下一步時畫面上方會出現指揮部的說明（點一下就收起來）</li>
+      <li><b>開門</b>：有開關的關卡，兩個開關要<b>同時</b>有人按住，閘門才會打開。開關離很遠，隊伍得分頭行動</li>
+      <li><b>裝炸彈</b>：到炸彈點站著裝；被打到不會中斷，但會慢下來一下子。裝好就開始倒數，時間內全員回到撤離點才算成功</li>
+      <li><b>撤離</b>：最後一步都是全員回到撤離點</li>
+      <li><b>武器箱與強化</b>：地上的武器箱（綠色箱子）走過去就拿到一把特殊武器（火焰噴射器或磁軌砲），放在武器列最後一格，打完就沒了。有些強化會改變武器的效果：子彈穿透、打中的地方燒起來、標記蟲讓大家打得更痛、霰彈和手榴彈帶暈眩</li>
+      <li><b>倒下與救援</b>：生命歸零先倒下（地上有紅色圓圈和秒數），這時不會再受傷、蟲也不理他；隊友站進圈裡幾秒就能救起來，時間到沒人救才會真的倒下、晚一點才回來。全隊同時倒下就失敗。隊員會自己去救人</li>
+      <li><b>掩體</b>：石堆、掩體、木箱是矮的。貼著它開槍會從上面打過去；遠處的刺針、子彈會被它擋下，另一邊炸開的酸液和砲彈也炸不到你</li>
+      <li><b>其他任務</b>：守住一個區域（圈裡要有人、不能有蟲）、搬東西（搬的人不能開火、走得慢）、打倒指定的大怪、採集樣本（站在旁邊按「採集」）</li>
+      <li><b>升級</b>：全隊共用經驗，打倒蟲、打掉蟲巢、完成任務都算；升級時畫面上方出現三個強化，點一個（只在這一關有效；戰役過關時可以挑一個當隨身裝備帶到後面的關卡）。打掉蟲巢會留下綠色補給箱，走過去多一個強化、補血</li>
       <li>走到任務點旁邊，會出現「按住開關」或「裝炸彈」按鈕${this.touch ? '' : '（或按 <b>E</b>）'}；走開就停止</li>
       <li>${ctl}</li>
-      <li>隊友會自己跟著你、看你沒在看的方向、掩護正在做任務的人，也會自己去做任務</li></ul>
-      <p><b>蟲群</b>：突擊蟲落單時會先退，湊成一群才一起衝；吐酸蟲躲遠遠的丟酸液（地上出現圈就快閃）；鑽地蟲埋在地下，要走近才看得到土堆，沒發現就會突然鑽出來；過一陣子<b>獵殺者</b>會直接找上你們，打倒後過一會兒會變得更強再回來。</p>
-      <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>
-      <p><button data-hl="help">開始</button></p>`;
+      <li>不管命令是什麼，隊員都會自己還擊、看你沒在看的方向、掩護正在做任務的人；叫他們「自由行動」就會自己去做任務</li></ul>
+      <p><b>蟲群</b>：突擊蟲落單時會先退，湊成一群才一起衝；吐酸蟲躲遠遠的丟酸液（地上出現圈就快閃）；<b>刺針蟲</b>會先瞄準（出現紅線）再射出一根直直飛的刺，<b>躲到障礙物後面</b>就打不到你；鑽地蟲埋在地下，要走近才看得到土堆，沒發現就會突然鑽出來；過一陣子<b>獵殺者</b>會直接找上你們，重擊前地上會出現紅圈（快離開），打倒後過一會兒會變得更強再回來。</p>
+      <p><b>後面關卡的蟲</b>：<b>爆囊蟲</b>（圓滾滾、肚子透橘光）衝到身邊會停下膨脹，地上出現圈就快跑；牠炸開敵我都傷，在牠靠近蟲群或燃氣瓶時打爆最划算。<b>縛網蟲</b>把黏網拋到你腳下，踩在網裡走不動（還能轉身開槍），被黏住就叫隊友幫忙打。<b>重鎚獸</b>守在自己的房間，只打進去的人；舉鎚時前方出現扇形就往旁邊閃，有人貼在身邊牠會重踏。<b>腐炮蟲</b>不會動，一輪連發三枚砲彈，每枚都瞄準你當下的位置，一直移動或躲出牠的視線。</p>
+      <p><b>燃氣瓶</b>（紅色的罐子）：打破就爆炸，敵我都會受傷，也會炸掉旁邊的障礙物。可以引蟲過去再打它。</p>
+      <p><b>蟲巢</b>（地上的紫色大肉塊）：成群的蟲從這裡出來，打掉一個就少一個來源，全部打掉就不會再有成群的蟲（獵殺者照樣會來）。可以叫隊員「集中火力打那個蟲巢」。蟲巢出來的蟲會先守在旁邊，<b>發現你們</b>（看到、聽到槍聲、被打到）之後才成群去你們最後出現的地方找，找不到就回去。地上發著紫光的<b>裂縫</b>偶爾會爬出幾隻在附近遊蕩，裂縫封不住；蟲巢清乾淨之後，就只剩這些少量的蟲。獵殺者出現時，會帶著最近蟲巢的守衛一起來。</p>
+      </details>
+      <p class="dim">說明打開時遊戲會暫停；隨時可以按上方「操作說明」${this.touch ? '' : '（或 H）'}再看一次。${this.touch ? '' : '按 P 顯示畫面順暢度。'}</p>`;
       return;
     }
     const arpg = this.touch
@@ -1491,11 +2017,11 @@ export class HeroLab {
       ? '<li>點地面：走過去；點敵人：攻擊</li><li>右下技能按鈕：按住拖曳瞄準，放開施放</li>'
       : '<li><b>右鍵</b>點地面走過去，點敵人攻擊；<b>S</b> 停下</li><li><b>Q W E R</b>：按住看範圍，放開往滑鼠方向施放</li>';
     const follow = this.touch
-      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li>'
-      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li>';
+      ? '<li>左半邊螢幕：搖桿。往上推前進、往下後退、左右是側移</li><li>按住「開火」連續射擊，<b>按著不放左右滑動就能邊打邊轉身</b>，滑得快轉得多；<b>往下一滑就向後轉</b>（180°）。不想開火時，在右半邊空地拖曳也一樣</li><li>武器按鈕也是開火鈕：按住就用那把武器射擊（一樣可以滑動轉身），不用先放開「開火」；點一下只換武器</li><li>手榴彈放開才丟：按住、往下一滑向後轉、放開，就丟到身後</li><li>震盪衝擊點一下就往前施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li><li>「翻滾」按鈕：往搖桿推的方向翻滾一段，翻滾中不會受傷、不會被擊退或暈眩；用來閃開地上的預警範圍和衝過來的大傢伙，用完要等兩秒多</li><li>撿到的特殊武器（火焰噴射器、磁軌砲）放在武器按鈕上方的發亮按鈕，撿到就已經拿在手上，直接開火就是它；打完自動換回原本的槍</li>'
+      : '<li><b>W S</b> 前進後退、<b>A D</b> 轉身、<b>Q E</b> 側移；也可以按住<b>右鍵</b>左右拖曳轉身</li><li>按住<b>左鍵</b>或<b>空白鍵</b>開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填，<b>F</b> 震盪衝擊，<b>X</b> 向後轉；手榴彈放開左鍵才丟</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填</li><li><b>Shift</b> 翻滾：往走的方向翻滾一段，翻滾中不會受傷；撿到的特殊武器是最後一個數字鍵，撿到就已經拿在手上</li>';
     const twin = this.touch
-      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li>'
-      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li>';
+      ? '<li>左半邊螢幕：移動搖桿（往哪推就往哪走）</li><li>右半邊螢幕：瞄準搖桿。往哪推英雄就看哪裡，推著就連續開火；手榴彈推多遠丟多遠，放開才丟。只點一下就朝面向開一槍</li><li>武器按鈕本身也是瞄準搖桿：從按鈕上直接推出去，就換成那把武器並朝那個方向開火；點一下只換武器</li><li>震盪衝擊按鈕也一樣：推出去瞄準、放開施放；點一下就朝面向施放</li><li>步槍和霰彈槍有彈匣：按鈕下方是剩幾發，打完會自己裝填；「裝填」按鈕可以提早換彈匣</li><li>瞄準會自動稍微對準搖桿方向附近的蟲</li><li>「翻滾」按鈕：往搖桿推的方向翻滾一段，翻滾中不會受傷、不會被擊退或暈眩；用來閃開地上的預警範圍和衝過來的大傢伙，用完要等兩秒多</li><li>撿到的特殊武器（火焰噴射器、磁軌砲）放在武器按鈕上方的發亮按鈕，撿到就已經拿在手上，直接開火就是它；打完自動換回原本的槍</li>'
+      : '<li><b>W A S D</b> 走路，<b>滑鼠</b>瞄準（英雄看向滑鼠）</li><li>按住<b>左鍵</b>或<b>空白鍵</b>用手上的武器開火，<b>1 2 3</b> 換武器，<b>R</b> 裝填（打完會自己裝填），<b>F</b> 震盪衝擊</li><li>按住<b>右鍵</b>、放開就把手榴彈丟到滑鼠的位置（不用換武器）</li><li><b>Shift</b> 翻滾：往走的方向翻滾一段，翻滾中不會受傷；撿到的特殊武器是最後一個數字鍵，撿到就已經拿在手上</li>';
     if (this.mode === 'twin') {
       el.innerHTML = `<h3>雙搖桿（測試中）</h3>
       <p>畫面不轉、北方永遠朝上。英雄只看得到瞄準方向的扇形和身邊一小圈，岩石會擋住視線；沒在瞄準時看向走路的方向。</p>
@@ -1513,22 +2039,83 @@ export class HeroLab {
       <p class="dim">敵人可以從上方「現在派一波」叫出來，試試從背後被偷襲的感覺。</p>
       ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`
       : `<h3>英雄測試區</h3>
-      <p>試試看操作一個英雄的手感。地上有石堆、掩體和木箱：會擋路，也會擋住步槍和散彈，打久了會壞；手榴彈可以丟過牆。</p>
+      <p>試試看操作一個英雄的手感。地上有石堆、掩體和木箱：會擋路，也會擋住遠處打來的子彈和另一邊的爆炸；你貼著它開槍會從上面打過去。打久了會壞；手榴彈可以丟過牆。</p>
       <p><b>現在的操作：${this.mode === 'arpg' ? '直接操控' : '點地移動'}</b>（上方可以切換；「跟隨視角」是另一種玩法）</p>
       <ul>${this.mode === 'arpg' ? arpg : moba}</ul>
       <p class="dim">技能：精準步槍（打到第一個擋路的東西）、散彈槍（前方扇形、會擊退和緩速）、手榴彈（拋過障礙、延遲爆炸）、震盪衝擊（短暫蓄力，把前方敵人推遠並暈眩）。</p>
       ${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}${this.touch ? '' : '<p class="dim">按 <b>H</b> 或上方「操作說明」可以再打開這份說明。</p>'}<p><button data-hl="help">開始</button></p>`;
   }
 
+  /** The level picker and the campaign's buttons: another tab, another level, the upgrade carried on. */
+  private campClick(k: string, v: string | undefined): void {
+    if (this.scene !== 'squad') return;
+    if (k === 'pick') {
+      // A one-round level is picked on its own: no tab, no lock, and it is not "the level last played".
+      const round = ARCADE_LEVELS.some((l) => l.id === v);
+      if (!round && (!SQUAD_LEVELS.some((l) => l.id === v) || !this.camp.canPick(v!))) return;
+      this.levelId = v!;
+      if (!round && this.camp.tab === 'free') saveKey(LEVEL_KEY, v!);
+    } else if (k === 'levels') {
+      // Back from a one-round level to the list: the campaign's next chapter, or the level last played.
+      this.levelId = this.camp.startLevel(loadKey(LEVEL_KEY));
+    } else {
+      const ask = this.camp.click(k, v);
+      if (ask === 'end') (this.root.querySelector('#hlEnd') as HTMLElement).innerHTML = this.camp.endHtml(true, '') ?? '';
+      if (ask !== 'field') return;
+      // The other tab: the campaign plays its next chapter (with the kit), free play the level last picked.
+      this.levelId = this.camp.startLevel(loadKey(LEVEL_KEY));
+    }
+    this.newField();
+    this.helpOpen = true;
+    this.renderTop();
+    this.renderHelp();
+  }
+
   private onClick(e: Event): void {
     const b = (e.target as HTMLElement).closest('[data-hl]') as HTMLElement | null;
     if (!b) return;
     const [k, v] = (b.dataset.hl ?? '').split(':');
+    // Phones: the bar is folded into 「選單」; picking anything in it folds it back.
+    if (k === 'menu') {
+      const open = this.root.classList.toggle('menu-open');
+      b.setAttribute('aria-expanded', String(open));
+      return;
+    }
+    if (this.root.classList.contains('menu-open') && b.closest('.hl-top')) {
+      this.root.classList.remove('menu-open');
+      this.root.querySelector('.hl-menu')?.setAttribute('aria-expanded', 'false');
+    }
     switch (k) {
+      case 'mission':
+        this.missionOpen = !this.missionOpen;
+        try { localStorage.setItem(MISSION_OPEN_KEY, this.missionOpen ? '1' : '0'); } catch { /* not kept: fine */ }
+        this.renderMission();
+        return;
       case 'close': this.close(); return;
-      case 'restart': this.newField(); this.renderTop(); return;
+      case 'restart': this.newField(); this.renderTop(); if (this.scene === 'squad') radio(this.root, this.obs.mission?.step.text ?? ''); return;
+      case 'tab': case 'keep': case 'drop': case 'pick': case 'levels': this.campClick(k, v); return;
+      case 'export': void this.exportMatch(); return;
       case 'mute': setMuted(!isMuted()); unlockAudio(); this.renderTop(); return;
+      case 'bodies': {
+        // Fine ↔ plain. Asking for fine when the browser has no 3D surface asks the browser again.
+        const plain = this.h3d.hardware;
+        this.h3d.plain = plain;
+        try { localStorage.setItem(PLAIN_KEY, plain ? '1' : '0'); } catch { /* not kept: fine */ }
+        if (!plain && !this.h3d.retry()) this.toast('這個瀏覽器現在沒辦法用顯示卡畫角色，先維持簡化畫法');
+        this.renderTop();
+        return;
+      }
+      case 'music': setMusicOff(!isMusicOff()); unlockAudio(); this.renderTop(); return;
       case 'help': this.helpOpen = !this.helpOpen; this.renderHelp(); return;
+      case 'perfoff': {
+        if (v === 'fog' || v === 'fx') this.renderer.off[v] = !this.renderer.off[v];
+        else if (v === 'gl' || v === 'glhide' || v === 'aa') this.diag[v] = !this.diag[v];
+        if (v === 'aa') this.h3d.setAntialias(!this.diag.aa);
+        b.classList.toggle('on', this.diagOff(v!));
+        const names: Record<string, string> = { gl: '3D 英雄', glhide: '3D 照算不顯示', aa: '3D 抗鋸齒', fog: '戰霧', fx: '特效' };
+        b.textContent = `${names[v!]}${b.classList.contains('on') ? (v === 'glhide' ? '：開' : '：已關') : ''}`;
+        return;
+      }
       case 'mode': {
         const was = this.mode;
         this.mode = v as Mode;
@@ -1566,11 +2153,66 @@ export class HeroLab {
         else this.toast('已經是最高等級了');
         return;
       case 'talent':
-        this.queue.push({ type: 'chooseTalent', option: Number(v) });
+        this.pickTalent(Number(v));
+        return;
+      case 'glnote':
+        if (v === 'retry') { this.toast(this.h3d.retry() ? '精細畫法回來了' : '還是沒辦法：重新整理頁面，或把瀏覽器整個關掉再開'); this.renderTop(); }
+        else this.glNote.close(this.h3d.report().state);
+        return;
+      case 'talentopen':
+        this.talentOpen = !this.talentOpen;
+        this.renderHud();
         return;
     }
   }
 }
+
+/** Whether the mission panel is unfolded (kept between visits; folded unless the player opened it). */
+const MISSION_OPEN_KEY = 'proxy-war:mission-open';
+const PLAIN_KEY = 'proxy-war:plain-bodies';
+
+/** About where shots fly (tiles up): a hit flashes there, not on the ground. */
+const GUN_HEIGHT = 0.9;
+
+/** What each mission spot is called on the field. */
+const SPOT_NAME: Record<ObsObjective['kind'], string> = { switch: '開關', bomb: '炸彈點', extract: '撤離點', hold: '守住這裡', cargo: '貨物', drop: '送到這裡', sample: '樣本', hunt: '目標', survive: '' };
+
+/** Spots the hero works with the action button (samples are picked up by walking over them). */
+const HAND_JOB = new Set<ObsObjective['kind']>(['switch', 'bomb', 'cargo', 'sample']);
+
+/** The mission panel's line for the newer kinds of step (v0.55). */
+const STEP_LINE: Partial<Record<ObsMission['phase'], (m: ObsMission, bar: (v: number) => string) => string>> = {
+  hold: (m, bar) => {
+    const z = m.objectives.find((o) => o.kind === 'hold' && o.active);
+    return `守住標記的區域 ${bar(z?.progress ?? 0)}<br><span class="dim">有人站在裡面、裡面沒有蟲，進度才會走</span>`;
+  },
+  carry: (m) => {
+    const c = m.objectives.filter((o) => o.kind === 'cargo');
+    return `把貨物搬到標記的地方 ${c.filter((o) => o.done).length} / ${c.length}${c.some((o) => o.carrier) ? '・搬運中' : ''}<br><span class="dim">搬的人不能開火、走比較慢，隊友要掩護</span>`;
+  },
+  hunt: () => '打倒標記的目標',
+  survive: (m) => {
+    const all = m.objectives.filter((x) => x.kind === 'survive');
+    const o = all.find((x) => x.active);
+    const left = Math.ceil(o?.left ?? 0);
+    return `撐住！還有 <b>${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</b>${all.length > 1 && o ? `（第 ${all.indexOf(o) + 1}／${all.length} 波）` : ''}<br><span class="dim">${m.step.text || '時間到就進下一步'}</span>`;
+  },
+  collect: (m, bar) => {
+    const q = m.objectives.filter((o) => o.kind === 'sample' && o.step === m.step.at);
+    const w = q.find((o) => o.by && !o.done);
+    return `收集樣本 ${q.filter((o) => o.done).length} / ${q.length}${w ? ` ${bar(w.progress)}` : ''}<br><span class="dim">${q.some((o) => o.timed) ? '站在旁邊按「採集」，被打會變慢' : '走過去就撿起來'}</span>`;
+  },
+};
+
+/** What a new step tells the squad when the level gives no words of its own. */
+const STEP_TOAST: Partial<Record<ObsMission['phase'], (m: ObsMission) => string>> = {
+  bomb: () => '到炸彈點裝炸彈',
+  extract: (m) => (m.bombIn !== null ? `${Math.round(m.bombIn)} 秒內全員到撤離點` : '全員到撤離點'),
+  hold: () => '守住標記的區域',
+  carry: () => '把貨物搬到標記的地方',
+  hunt: () => '打倒標記的目標',
+  collect: () => '撿起所有樣本',
+};
 
 const SKILL_NO: Record<string, string> = {
   ON_COOLDOWN: '技能還在冷卻',
@@ -1582,15 +2224,69 @@ const SKILL_NO: Record<string, string> = {
 
 const KEY_NAMES: Record<string, string> = {
   damage: '傷害', radius: '範圍', angle: '角度', stun: '暈眩秒數', slow: '緩速秒數', distance: '擊退距離',
-  range: '射程', cooldown: '冷卻', hp: '生命', fuse: '引信秒數', speed: '速度', duration: '持續秒數', length: '長度', width: '寬度',
+  range: '射程', cooldown: '冷卻時間', taken: '受到的傷害', hp: '生命', fuse: '引信秒數', speed: '速度', duration: '持續秒數', length: '長度', width: '寬度',
+  mag: '彈匣發數', reload: '裝填時間',
 };
+/** Numbers counted in tiles: said so (a bare "+0.7" means nothing to a player). */
+const IN_TILES = new Set(['radius', 'range', 'distance', 'length', 'width']);
 
 function talentText(obs: Observation, id: string): string {
   const t = obs.content.talents[id];
   if (!t) return '';
-  return t.mods.map((m) => {
-    const what = m.on === 'hero' ? '英雄' : obs.content.skills[m.on]?.name ?? m.on;
-    return `${what}${KEY_NAMES[m.key] ?? m.key} ${m.add !== undefined ? (m.add > 0 ? `+${m.add}` : m.add) : `×${m.mul}`}`;
-  }).join('，');
+  const nums = t.mods.map((m) => {
+    // The hero is the player ("你"); a weapon's cooldown is how often it fires.
+    const what = m.on === 'hero' ? '你的' : obs.content.skills[m.on]?.name ?? m.on;
+    const weapon = m.on !== 'hero' && !!obs.content.skills[m.on]?.weapon;
+    const name = m.key === 'cooldown' && weapon ? '開火間隔' : KEY_NAMES[m.key] ?? m.key;
+    // A switch (a number that is 0 or 1): just says it now does it.
+    if (m.key === 'pierce') return `${what}的子彈會穿過蟲，打到後面的`;
+    const pct = m.mul !== undefined ? Math.round((m.mul - 1) * 100) : 0;
+    return `${what}${name} ${m.add !== undefined ? `${m.add > 0 ? `+${m.add}` : m.add}${IN_TILES.has(m.key) ? ' 格' : ''}` : `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`}`;
+  });
+  // What its hits now also do, in plain words.
+  for (const h of t.hits ?? []) {
+    const what = obs.content.skills[h.on]?.name ?? h.on;
+    const parts = h.effects.map((e) => {
+      if (e.do === 'area' && e.repeat) return '打中的地方燒起來';
+      if (e.do === 'status') {
+        const st = obs.content.statuses[e.id];
+        const how = st?.dot ? `（每秒 ${st.dot} 傷害，一直打就一直燒）` : st?.damageTakenMult ? `（受到的傷害 +${Math.round((st.damageTakenMult - 1) * 100)}%）` : '';
+        return `被打中的蟲${st?.name ?? e.id}${typeof e.duration === 'number' ? ` ${e.duration} 秒` : ''}${how}`;
+      }
+      if (e.do === 'knockback') return '擊退更遠';
+      if (e.do === 'damage') return '多一些傷害';
+      return '';
+    }).filter(Boolean);
+    if (parts.length) nums.push(`${what}：${parts.join('、')}`);
+  }
+  return nums.join('，');
 }
 
+
+const LEVEL_KEY = 'proxy-war:squad-level';
+const CLEARED_KEY = 'proxy-war:squad-cleared';
+function loadKey(k: string): string | null {
+  try { return localStorage.getItem(k); } catch { return null; }
+}
+function saveKey(k: string, v: string): void {
+  try { localStorage.setItem(k, v); } catch { /* not kept */ }
+}
+/** Levels this browser has won (shown with a tick in the list). */
+function loadCleared(): string[] {
+  try { const v = JSON.parse(loadKey(CLEARED_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+function markCleared(id: string): void {
+  const c = loadCleared();
+  if (!c.includes(id)) saveKey(CLEARED_KEY, JSON.stringify([...c, id]));
+}
+
+/** The creature types a level can field: placed ones, waves, crevices and its hunter. */
+function levelCreatures(level: Level, state: GameState): string[] {
+  const out = new Set<string>(Object.values(level.creatures ?? {}));
+  for (const k of level.waves?.kinds ?? []) out.add(k);
+  for (const k of level.crevices?.kinds ?? []) out.add(k);
+  for (const st of level.steps ?? []) for (const k of st.waves?.kinds ?? []) out.add(k);
+  if (level.boss) out.add(level.boss.type);
+  for (const u of state.units) if (u.owner === state.mission?.creatures) out.add(u.type);
+  return [...out].sort();
+}

@@ -37,8 +37,10 @@
   - 這個工作環境不能刪除遠端分支（會被拒絕）：合併後把要刪的分支告訴使用者，或請使用者在 GitHub 開啟 Settings → General →「Automatically delete head branches」。
 - **每個版本都要在 `docs/version-history.md` 新增一筆**：為什麼改、解決什麼、重要決策。README 的功能列表要與實際一致。
 - **和使用者討論出新的玩法方向或決定時，更新 `docs/vision.md`**（標記 ✅ 已決定／💭 構想中／❓ 待討論，並在「討論紀錄」加一行）。使用者的例子是方向示意，記錄時不要擴寫成硬性規格。
+- **外包清單（使用者規定，12/21）**：和程式邏輯無關的內容（設定稿、模型、音效、音樂、地表外觀、台詞等）盡量讓其他對話平行做。發現適合外包的資源類型時，主動在回報裡提出清單；先把格式（資料格式、驗收方式）做好，再寫成 `docs/briefs/` 的工作包，並更新 `docs/briefs/README.md` 的「外包待辦」。每份工作包都要求製作者署名（使用者規定，12/22）：資料類寫在 JSON 裡（最外層 `by`、`date`），文字類第一行「製作：AI 名稱與版本｜日期」；`npm run pack:check` 沒有署名就退件。使用者把成品貼回來時，套上去給使用者看效果。音效與音樂都維持合成（資料，不用音檔）。
 - 遇到會影響玩法或架構的設計決策，停下來問使用者，不要自己猜。使用者給的例子是方向示意，不是硬性規格，不要把它展開成一堆設定或列舉。
-- 提交前執行 `npm run check`（typecheck + test + build）；動到畫面或流程時加跑 `npm run e2e`（無頭瀏覽器走查）。
+- **AI 接入是核心，不能因為改玩法而壞掉或被冷落**（使用者規定，12/25）：讓玩家用自己訂閱的 AI 協助遊戲、指揮 AI 互相對戰，是這個專案存在的理由。每個版本回報前都要跑 AI 這條路的檢查並把結果寫進回報：`node scripts/smoke-mcp.mjs dist-mcp/proxy-war-mcp.mjs --play`（先 `npm run build:mcp`）、`e2e/ai-modes`、`e2e/extension`、`e2e/failures`。新增的模式要說清楚 AI 能從哪裡接進來；還接不進來的，列在回報的缺口裡，不要默默略過。
+- 提交前執行 `npm run check`（typecheck + 程式碼品質 + test + build；品質只擋「新的」問題：超長函式或檔案、錯的依賴方向、新的循環引用、`any`，規範在 `docs/quality-patrol.md`「程式碼品質」）；動到畫面或流程時加跑 `npm run e2e`（無頭瀏覽器走查）。
 - **GitHub Actions 只能手動啟動**（使用者規定，12/20）：這條規則是在倉庫還是私人時定的（當時每次執行都扣付費分鐘數，Windows 2 倍、macOS 10 倍）；倉庫現在公開，公開倉庫的標準執行器不扣付費分鐘，但在使用者另外說之前一樣只能手動。`ci.yml`、`host.yml` 只留 `workflow_dispatch`，不要加回 push／pull_request 觸發；檢查一律在本機跑。只有 `release.yml` 在合併到 main 時執行（合併前會先問使用者）。
 - **品質巡檢**：使用者下巡檢的 goal 時，照 `docs/quality-patrol.md` 做（平行掃描、提 `patrol` issue、沒有使用者的工作才修；使用者一交代新工作就全部停下）。
 - **平衡調查（`npm run balance`）和地圖／對稱性的深入檢查不要每一輪都做**：只有評估會有巨大影響或風險，或使用者主動要求時才做。原則是別讓問題放大到之後規劃正式遊戲內容時難以修正；一般改動只要 `npm run check` 通過即可。
@@ -53,13 +55,20 @@
 - `npm run package:host` — 免安裝主機程式（`dist-host/`）；「Host executables」工作流程可在 Windows、macOS、Linux 打包並試跑，只能手動啟動
 - `npm run agent -- --seat 1 --style rush` — 以 WebSocket 接上腳本代理（`--style lead` 主代理、`--detachment north` 子代理）
 - `npm run map:validate [-- 檔案]` — 檢查地圖檔；`npm run map:new -- --seed N --out maps/x.json` 從種子產生一張當起點（格式見 `docs/maps.md`）
+- `npm run quality [-- --strict]` — 程式碼品質報告（行數、依賴方向、循環引用、`any`、註解），和 `docs/quality-baseline.json` 比較；規範在 `docs/quality-patrol.md`「程式碼品質」
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）
+- `npm run balance:factions -- [種子數] [--mirror]` — 人類對蟲族的腳本 bot 對戰調查（兩種打法 × 兩種打法 × 座位互換；`docs/factions.md`）
+- `npm run hero:versus -- [種子數] [follow|idle]` — 英雄對抗沒有真人時的量測（`docs/hero-versus.md`）
+- `npm run squad:curve [-- 種子數 [關卡…]]` — 照戰役順序量每一關（時間、倒下、結束等級、勝率），標出比上一關短的
+- `npm run arcade:time -- [關卡] [種子數]` — 蟲海：替身隊長帶隊打一局（擊殺占比、撤離成功率、場上蟲數）
+- `npm run squad:time -- <關卡 id> [種子數]` — 四名腳本隊員打一關要多久、每一步花多少秒、倒下幾次、升到幾級
 - `npm run build:mcp` — 打包 MCP 橋接（`dist-mcp/proxy-war-mcp.mjs`，內含遊戲頁面）；給 AI 的工具描述與戰況文字用英文
 - `npm run package:mcpb` — Claude 桌面版擴充套件（`dist-mcpb/proxy-war.mcpb`）；`node scripts/smoke-mcp.mjs` 用 Claude 桌面版的方式跑橋接並檢查能自己開局
 
 ## 除錯回報
 
 - 使用者回報對局問題時，請他按 F10 打開選單、用「匯出這一局」複製重播 JSON 貼給你；存成檔案後用 `npm run replay -- 檔案.json [tick]` 在 Node 重建同一局、列出所有單位狀態。只給種子時，用同種子與相同 bot 組合無頭重現。
+- 小隊闖關：請使用者按上方（或結束畫面）的「匯出這一局」（v0.47.1 起也帶裝置紀錄：順暢度、搖桿、手指，時間軸最後印出「玩家裝置」），把下載的檔案拖進對話；用 `npm run replay -- 檔案.json --timeline [秒] [--from 秒] [--until 秒]` 看時間軸（每幾秒的位置、血量、命令，中間的倒下、閃避、任務點、蟲出現、障礙物破掉、隊長說的話和 Claude 的解讀）。
 - 先重現、找到根因，再修；修正要附上在修正前會失敗的回歸測試。
 
 ## 試玩版 artifact

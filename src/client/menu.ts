@@ -40,16 +40,24 @@ export function mainMenuHtml(version: string): string {
     <div class="mm-left">
       ${LOGO_HTML}
       <nav class="mm-nav">
-        <button data-action="mmPlay" class="mm-primary">開始遊戲<small>你對電腦，選地圖</small></button>
-        <button data-action="mmVsAi">和 Claude 對戰<small>你對 Claude，用你的 Claude 訂閱</small></button>
-        <button data-action="mmWatchAi">看 AI 對打<small>Claude 對 Claude，或 Claude 對電腦</small></button>
-        <button data-action="mmDesktop">在 Claude 對話裡指揮<small>用 Claude 桌面版，邊聊邊打</small></button>
-        <button data-action="mmReplay">觀看重播<small>貼上對局，從頭看或接手</small></button>
+        <div class="mm-ask">你想當哪個角色？</div>
+        <div class="mm-pair">
+          <button data-action="mmSquad" class="mm-role"><b>隊員</b>小隊闖關 <span class="mm-test">測試中</span><small>只操作你自己，帶 3 名 AI 隊友闖關</small></button>
+          <button data-action="mmArcade" class="mm-pill" title="單局：撐過一波波蟲海再殺去撤離，輸贏都算分數">蟲海<small>爽玩一局</small></button>
+        </div>
+        <button data-action="mmHeroVs" class="mm-role"><b>英雄</b>英雄對抗 <span class="mm-test">測試中</span><small>只操作你的英雄，基地和部隊交給電腦副官</small></button>
+        <button data-action="mmPlay" class="mm-role mm-primary"><b>指揮官</b>指揮作戰<small>自己蓋基地、帶部隊，對手是電腦</small></button>
+        <button data-action="mmWatchAi" class="mm-role"><b>總指揮</b>大戰場 <span class="mm-test">先行版</span><small>你只出計畫和喊話，Claude 替你打整場</small></button>
         <div class="mm-sep"></div>
-        <button data-action="mmSettings">設定</button>
-        <button data-action="mmHelp">操作說明</button>
-        <button data-action="mmReport">回報問題</button>
-        <button data-action="mmMore">更多<small>地圖與內容編輯器、進階功能</small></button>
+        <button data-action="mmVsAi">和 Claude 對戰<small>你指揮，對手是 Claude（用你的 Claude 訂閱）</small></button>
+        <button data-action="mmDesktop">在 Claude 對話裡指揮<small>用 Claude 桌面版，邊聊邊打</small></button>
+        <div class="mm-sep"></div>
+        <div class="mm-row">
+          <button data-action="mmSettings">設定</button>
+          <button data-action="mmHelp">操作說明</button>
+          <button data-action="mmReport">回報問題</button>
+          <button data-action="mmMore" title="觀看重播、地圖與內容編輯器、進階功能">更多</button>
+        </div>
       </nav>
       <div class="mm-foot"><button data-action="fullscreen" class="mm-small">全螢幕</button> <claude-share></claude-share> v${esc(version)}・開發中</div>
     </div>
@@ -68,14 +76,17 @@ export interface SkirmishChoices {
   content: string;
   sideNames: string[];
   sideColors: string[];
+  /** Table rows for picking factions ('' when the content has only one). */
+  factionRows?: string;
 }
 
 /** "開始遊戲": who you play, against what, on which map with which content. */
 export function skirmishHtml(c: SkirmishChoices): string {
   const opt = (list: { value: string; name: string }[], cur: string) => list.map((o) => `<option value="${esc(o.value)}" ${o.value === cur ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
-  return `<h2>開始遊戲</h2>
+  return `<h2>指揮作戰</h2>
     <table class="mm-form">
       <tr><td>你是</td><td>${c.sideNames.map((n, i) => `<label class="mm-side"><input type="radio" name="skSide" value="${i}" ${i === c.side ? 'checked' : ''}><span style="color:${c.sideColors[i]}">●</span> ${esc(n)}</label>`).join(' ')}</td></tr>
+      ${c.factionRows ?? ''}
       <tr><td>對手</td><td><select id="skOpp">${opt(c.opponents, c.opponent)}</select></td></tr>
       <tr><td>地圖</td><td><select id="skMap">${opt(c.maps, c.map)}</select>
         <span id="skSeedRow"${c.map === 'random' ? '' : ' hidden'}> 地圖編號 <input id="skSeed" size="10" value="${esc(c.seed)}" placeholder="空白＝每次不同"></span></td></tr>
@@ -83,6 +94,31 @@ export function skirmishHtml(c: SkirmishChoices): string {
     </table>
     <p class="dim">對局中按 F10（或沒有選取東西時按 Esc）打開選單：暫停、重新開始、換對手、匯出重播、回主選單。</p>
     <p><button data-action="skStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
+}
+
+export interface HeroVsChoices {
+  hero: string;
+  heroes: { id: string; name: string; skills: string }[];
+  opponent: string;
+  opponents: { value: string; name: string }[];
+  touch: boolean;
+}
+
+/** "英雄對抗": which hero you drive, and how the other side's computer plays. */
+export function heroVsHtml(c: HeroVsChoices): string {
+  return `<h2>英雄對抗 <span class="mm-test">測試中</span></h2>
+    <p>你只操作一位英雄。蓋基地、出兵、帶部隊都由我方的<b>電腦副官</b>負責；對面也是一位英雄加一位電腦副官。打掉對方主堡就贏。</p>
+    <table class="mm-form">
+      <tr><td>英雄</td><td>${c.heroes.map((h) => `<label class="mm-side"><input type="radio" name="hvHero" value="${esc(h.id)}" ${h.id === c.hero ? 'checked' : ''}> <b>${esc(h.name)}</b> <span class="dim">${esc(h.skills)}</span></label>`).join('<br>')}</td></tr>
+      <tr><td>對手</td><td><select id="hvOpp">${c.opponents.map((o) => `<option value="${esc(o.value)}" ${o.value === c.opponent ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></td></tr>
+    </table>
+    <ul class="mm-tips">
+      ${c.touch ? '<li>左半邊螢幕拖曳：走路。技能、翻滾、佔領在畫面下方的按鈕</li>' : '<li><b>W A S D</b> 走路、<b>空白鍵</b>翻滾（翻滾中不會受傷）、<b>E R</b> 放技能（朝滑鼠的方向）</li>'}
+      <li>英雄會自己攻擊射程內的敵人。全隊共享經驗：部隊在別處打贏，你也會升級</li>
+      <li>走進還不是我方的據點圈，按「佔領據點」；佔下後副官會來蓋採集點</li>
+      <li>「部隊來我這裡」：叫副官把部隊帶過來一分鐘${c.touch ? '' : '（在戰場上按右鍵可以指定別的地點）'}</li>
+    </ul>
+    <p><button data-action="hvStart" class="mm-go">開始</button> <button data-action="mmBack">返回</button></p>`;
 }
 
 /** Settings: camera scrolling now; the LLM endpoint lives in its own dialog. */
@@ -154,21 +190,25 @@ const TIERS: [string, string][] = [['quick', '快速（反應快、比較省用�
 
 /** 和 Claude 對戰／看 AI 對打: everything an everyday player needs, nothing about endpoints or keys. */
 export function aiMatchHtml(c: AiMatchChoices): string {
-  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '看 AI 對打';
+  const title = c.kind === 'vsAi' ? '和 Claude 對戰' : '大戰場（先行版）';
+  /** What the title screen calls it (the button to look for). */
+  const entry = c.kind === 'vsAi' ? '和 Claude 對戰' : '總指揮 大戰場';
+  const what = c.kind === 'vsAi' ? '' : '<p>你是總指揮：只出計畫和喊話，Claude 替你打整場，你在旁邊看、隨時喊話。<b>現在可以</b>：寫下打法、看 Claude 對 Claude（或對電腦）打一場、對任一方喊話。<b>還不行</b>：更大的地圖、多位 AI 參謀分頭帶兵。</p>';
   if (c.claude === null)
     return `<h2>${title}</h2><p>正在確認能不能使用 Claude…</p><p class="dim">通常幾秒內就好。</p><p><button data-action="mmBack">返回</button></p>`;
   if (!c.claude)
-    return `<h2>${title}</h2>
+    return `<h2>${title}</h2>${what}
       <p>這個模式用你的 Claude 訂閱讓 Claude 上場，要在 Claude 裡打開遊戲才能用。</p>
       <p><a class="btn" href="${esc(c.gamePageUrl)}" target="_blank" rel="noopener">在 Claude 打開遊戲</a></p>
-      <p class="dim">打開後登入你的 Claude 帳號，再從主選單選「${title}」。</p>
+      <p class="dim">打開後登入你的 Claude 帳號，再從主選單選「${entry}」。</p>
       <p class="dim">已經有其他 AI 服務的帳號：主選單「更多」→「其他 AI 服務」。</p>
       <p><button data-action="mmBack">返回</button></p>`;
   const tier = (id: string, cur: string) => `<select id="${id}">${TIERS.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const everyOpts = [10, 20, 30, 60].map((v) => `<option value="${v}"${v === c.every ? ' selected' : ''}>${v} 秒</option>`).join('');
   const watch = c.kind === 'watch';
   return `<h2>${title}</h2>
-    <p class="dim">${watch ? '你當觀眾，右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
+    ${what}
+    <p class="dim">${watch ? '右邊會顯示雙方 AI 的想法。' : '你是藍軍，Claude 是紅軍。'}用量算在你的 Claude 訂閱；第一次開始時 Claude 會問你是否允許這個遊戲使用，按允許即可。</p>
     <table class="mm-form">
       ${watch ? `<tr><td style="color:#4da3ff">藍軍</td><td><label><input type="radio" name="aiBlue" value="claude"${c.blue === 'claude' ? ' checked' : ''}> Claude</label> <label><input type="radio" name="aiBlue" value="bot"${c.blue === 'bot' ? ' checked' : ''}> 電腦</label></td></tr>
       <tr class="ai-blue"${c.blue === 'claude' ? '' : ' hidden'}><td>藍軍強度</td><td>${tier('aiTierBlue', c.tier.blue)}</td></tr>` : ''}
@@ -188,12 +228,12 @@ export function aiMatchHtml(c: AiMatchChoices): string {
 export function moreHtml(): string {
   return `<h2>更多</h2>
     <div class="gm">
+      <button data-action="mmReplay">觀看重播<small>貼上對局，從頭看或接手</small></button>
       <button data-action="mmMapEditor">地圖編輯器<small>畫自己的地圖</small></button>
       <button data-action="mmContentEditor">內容編輯器<small>調整單位、建築與數值</small></button>
     </div>
     <h4>測試中 <span class="mm-test">還在做，可能有問題</span></h4>
     <div class="gm">
-      <button data-action="mmSquad">小隊闖關<small>帶 3 名 AI 隊友闖進蟲巢：開門、裝炸彈、撤離</small></button>
       <button data-action="mmHeroLab">英雄測試區<small>操作一個英雄：技能、障礙物、暈眩緩速</small></button>
       <button data-action="mmArtTest">美術測試區<small>用模型做的單位與建築，可以換風格和視角</small></button>
       <button data-action="mmCharEditor">角色編輯器<small>改模型外觀，或請 Claude 做</small></button>

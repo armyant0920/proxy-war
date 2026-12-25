@@ -28,11 +28,13 @@ export interface FakeClaude {
 }
 
 /** A page on the game; with `claude`, inside a fake Claude viewer. */
-export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean } = {}): Promise<Page> {
+/** `noGl`: the browser gives the page no 3D surface until the page sets `window.__gl = true` (a graphics process that is down, then back). */
+export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean; noGl?: boolean } = {}): Promise<Page> {
   const b = await launch();
   const ctx = await b.newContext({ viewport: opts.viewport ?? { width: 1280, height: 800 }, hasTouch: !!opts.touch, isMobile: !!opts.touch });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
+  if (opts.noGl) await page.addInitScript({ content: `(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) && !window.__gl ? null : real.call(this, kind, ...rest); }; })();` });
   if (opts.claude) await page.addInitScript({ content: `(${FAKE_CLAUDE})(${JSON.stringify(opts.claude)});` });
   await page.goto(GAME);
   await page.waitForSelector('#mainmenu:not([hidden])');
@@ -63,6 +65,18 @@ const FAKE_CLAUDE = `(cfg) => {
       const sound = JSON.parse(snd[1]);
       for (const l of sound.layers) { if (l.freq) l.freq = Math.max(20, l.freq / 2); if (l.freqEnd) l.freqEnd = Math.max(20, l.freqEnd / 2); }
       return { text: JSON.stringify({ say: '降低了一個八度，比較沉', sound }), truncated: false };
+    }
+    // The squad's order bar: the captain's words → orders (a few plain rules stand in for reading).
+    const cap = typeof _input === 'string' ? /The captain says: "(.*)"/.exec(_input) : null;
+    if (cap) {
+      window.__squadPrompts = (window.__squadPrompts || 0) + 1;
+      const w = cap[1];
+      const names = ['獵鷹', '山貓', '烏鴉'].filter((n) => w.includes(n));
+      const to = names.length ? names : 'all';
+      const sw = /#(\\d+) switch/.exec(_input);
+      const at = /pointing at \\(([\\d.]+), ([\\d.]+)\\)/.exec(_input);
+      const order = w.includes('手榴彈') && at ? { do: 'throw', x: Number(at[1]), y: Number(at[2]) } : w.includes('開關') && sw ? { do: 'work', spot: Number(sw[1]) } : w.includes('跟') ? { do: 'follow' } : w.includes('自由') ? { do: 'free' } : { do: 'wait' };
+      return { text: JSON.stringify({ orders: [{ to, ...order, reply: '收到！' }] }), truncated: false };
     }
     const tool = (n) => (o.tools || []).find((t) => t.name === n);
     const sig = o.signal || new AbortController().signal;
@@ -115,4 +129,15 @@ export async function toastOnTop(page: Page, text: string): Promise<boolean> {
     box.style.pointerEvents = was;
     return !!hit && box.contains(hit);
   }, text);
+}
+
+/** Press a button on the hero lab's top bar; on a phone that bar is folded into 「☰ 選單」, opened first. */
+export async function topBar(page: Page, sel: string): Promise<void> {
+  const target = `#herolab .hl-top ${sel}`;
+  if (!(await page.isVisible(target)) && (await page.isVisible('#herolab .hl-menu'))) {
+    if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await page.tap('#herolab .hl-menu');
+    else await page.click('#herolab .hl-menu');
+  }
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await page.tap(target);
+  else await page.click(target);
 }

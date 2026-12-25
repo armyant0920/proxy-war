@@ -8,13 +8,13 @@ import { unitDef } from './defs';
 import { dist } from './geometry';
 import { applyDamage, maxHp, unitStats } from './heroes';
 import { canOccupy, tileWalkable } from './map';
-import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, Prop, Unit } from './types';
+import type { Building, EntityId, GameState, Missile, PendingEffects, PlayerId, Prop, Unit, Vec } from './types';
 
 export { cosDeg } from './geometry';
 import { cosDeg } from './geometry';
 import { allied, hostile } from './teams';
 
-const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
+export const secsToTicks = (s: number): number => Math.max(0, Math.round(s * TICK_RATE));
 
 /** Replace "$key" numbers with the skill's (talent-adjusted) params. */
 export function resolveEffects(list: Effect[], params: Record<string, number | undefined>): Effect[] {
@@ -59,6 +59,16 @@ const isProp = (state: GameState, e: Unit | Building | Prop): e is Prop => 'tx' 
 
 export function getProp(state: GameState, id: EntityId): Prop | undefined {
   return state.props.find((p) => p.id === id);
+}
+
+/** Tiles: a shooter this close to a low obstacle (from its edge) fires over it. */
+export const LEAN = 1.25;
+
+/** A low obstacle the shooter at `from` is right behind (so its shot goes over). */
+function leansOver(state: GameState, p: Prop, from: Vec | undefined): boolean {
+  if (!from || !state.content.props[p.type]?.low) return false;
+  const cx = Math.max(p.tx, Math.min(p.tx + p.w, from.x)), cy = Math.max(p.ty, Math.min(p.ty + p.h, from.y));
+  return (cx - from.x) * (cx - from.x) + (cy - from.y) * (cy - from.y) <= LEAN * LEAN;
 }
 
 /** A tile a shot cannot pass: rock, or a standing obstacle. Buildings do not block shots (they are hit). */
@@ -109,7 +119,7 @@ function enterCircle(ax: number, ay: number, bx: number, by: number, cx: number,
 }
 
 /** First tile along a→b that blocks shots: its entry time, or null if the line is clear. */
-export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: number, by: number): number | null {
+export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: number, by: number, from?: Vec): number | null {
   const x0 = Math.floor(Math.min(ax, bx));
   const x1 = Math.floor(Math.max(ax, bx));
   const y0 = Math.floor(Math.min(ay, by));
@@ -118,6 +128,11 @@ export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: numb
   for (let ty = y0; ty <= y1; ty++)
     for (let tx = x0; tx <= x1; tx++) {
       if (!blocksShots(state, tx, ty)) continue;
+      if (from && state.map.terrain[ty * state.map.width + tx] === 0) {
+        const occ = state.occupancy[ty * state.map.width + tx]!;
+        const p = state.props.find((x) => x.id === occ);
+        if (p && leansOver(state, p, from)) continue;
+      }
       // Shrunk a hair so a shot grazing a corner exactly passes (mirrored shots must agree).
       const t = enterBox(ax, ay, bx, by, tx + 1e-7, ty + 1e-7, tx + 1 - 1e-7, ty + 1 - 1e-7);
       if (t !== null && (best === null || t < best)) best = t;
@@ -125,9 +140,12 @@ export function shotBlockedAt(state: GameState, ax: number, ay: number, bx: numb
   return best;
 }
 
-/** Nothing between a and b stops a shot (the end tile itself is not checked). */
-export function clearShot(state: GameState, ax: number, ay: number, bx: number, by: number, endTile?: { tx: number; ty: number; w: number; h: number }): boolean {
-  const t = shotBlockedAt(state, ax, ay, bx, by);
+/**
+ * Nothing between a and b stops a shot (the end tile itself is not checked). `lean`: a shooter
+ * standing at a fires over low obstacles right by it (v0.57).
+ */
+export function clearShot(state: GameState, ax: number, ay: number, bx: number, by: number, endTile?: { tx: number; ty: number; w: number; h: number }, lean = false): boolean {
+  const t = shotBlockedAt(state, ax, ay, bx, by, lean ? { x: ax, y: ay } : undefined);
   if (t === null) return true;
   if (!endTile) return false;
   // The target itself is an obstacle: hitting it is fine.
@@ -173,6 +191,16 @@ function pushPending(state: GameState, kind: PendingEffects['kind'], ctx: Effect
   });
 }
 
+/**
+ * Knocked back or stunned while winding up a blow from its body: the blow is called off (its
+ * warning goes with it). Shots and lobs already on their way still land (v0.59).
+ */
+export function interrupt(state: GameState, u: Unit): void {
+  if (!state.pending.some((p) => p.casterId === u.id && (p.windup || p.kind === 'cast'))) return;
+  state.pending = state.pending.filter((p) => !(p.casterId === u.id && (p.windup || p.kind === 'cast')));
+  u.busyUntil = Math.min(u.busyUntil, state.tick);
+}
+
 function caster(state: GameState, ctx: EffectCtx): Unit | undefined {
   const u = state.units.find((v) => v.id === ctx.casterId);
   return u && u.hp > 0 ? u : undefined;
@@ -189,7 +217,8 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           x: ctx.x, y: ctx.y, dx: ctx.dx, dy: ctx.dy,
           step: n(e.speed, 10) / TICK_RATE,
           left: Number.isNaN(range) ? ctx.range : range,
-          width: n(e.width, 0.15), pierce: !!e.pierce, hit: [], onHit: e.onHit, onEnd: e.onEnd ?? [],
+          width: n(e.width, 0.15), pierce: typeof e.pierce === 'boolean' ? e.pierce : n(e.pierce, 0) > 0, hit: [], onHit: e.onHit, onEnd: e.onEnd ?? [],
+          ox: ctx.x, oy: ctx.y,
         };
         state.missiles.push(m);
         break;
@@ -217,6 +246,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           // The warning shows where it will go off: an area from the caster is fixed where it
           // was cast (docs/skills.md: delay shows the warning first), not where the caster walks to.
           pushPending(state, 'area', { ...ctx, x: origin.x, y: origin.y }, state.tick + delay, [{ ...e, delay: 0, at: 'here' }], {
+            ...(e.at === 'caster' ? { windup: true } : {}),
             shape: { shape: e.shape, radius: n(e.radius), angle: e.shape === 'cone' ? n(e.angle, 60) : undefined, width: e.shape === 'line' ? n(e.width, 1) : undefined },
           });
         } else {
@@ -251,7 +281,11 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
       }
       case 'knockback': {
         const t = ctx.target;
-        if (!t || !isUnit(t) || t.hp <= 0) break;
+        if (!t || !isUnit(t) || t.hp <= 0 || (t.guardUntil ?? 0) > state.tick) break;
+        // A sturdy creature is thrown less far; too little to notice does nothing (it is not even put off its blow).
+        const carry = n(e.distance) * (1 - sturdy(state, t));
+        if (carry < STURDY_MIN.tiles) break;
+        interrupt(state, t);
         // Away from where it came from; from straight on top, along the aim.
         let kx = t.x - ctx.x;
         let ky = t.y - ctx.y;
@@ -264,7 +298,7 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
           ky = ctx.dy;
         }
         const ticks = Math.max(1, secsToTicks(n(e.time, 0.25)));
-        const d = n(e.distance);
+        const d = carry;
         t.push = { vx: (kx * d) / ticks, vy: (ky * d) / ticks, left: ticks, then: null };
         t.dash = null;
         t.path = null;
@@ -275,24 +309,32 @@ export function runEffects(state: GameState, ctx: EffectCtx, list: Effect[]): vo
         const t = ctx.target ?? caster(state, ctx);
         const def = state.content.statuses[e.id];
         if (!t || !isUnit(t) || t.hp <= 0 || !def) break;
+        // Mid-roll: it is not stunned, held or set alight (help from friends still lands).
+        if ((t.guardUntil ?? 0) > state.tick && (def.stun || def.root || def.dot)) break;
         const key = `status:${e.id}`;
+        // A sturdy creature is stunned for less; too short to notice does nothing.
+        const secs = n(e.duration) * (def.stun ? 1 - sturdy(state, t) : 1);
+        if (def.stun && secs < STURDY_MIN.seconds && sturdy(state, t) > 0) break;
         t.buffs = t.buffs.filter((b) => b.skill !== key);
         t.buffs.push({
           skill: key,
-          until: state.tick + secsToTicks(n(e.duration)),
+          until: state.tick + secsToTicks(secs),
           p: {
             ...(def.speedMult !== undefined ? { speedMult: def.speedMult } : {}),
             ...(def.damageMult !== undefined ? { damageMult: def.damageMult } : {}),
             ...(def.damageTakenMult !== undefined ? { damageTakenMult: def.damageTakenMult } : {}),
             ...(def.stun ? { stun: 1 } : {}),
             ...(def.root ? { root: 1 } : {}),
+            ...(def.dot ? { dot: def.dot } : {}),
           },
+          ...(def.dot ? { by: ctx.casterId } : {}),
         });
         t.buffs.sort((a, b) => (a.skill < b.skill ? -1 : a.skill > b.skill ? 1 : 0));
         if (def.stun || def.root) {
           t.path = null;
           t.pathGoal = null;
         }
+        if (def.stun) interrupt(state, t);
         break;
       }
       case 'dash': {
@@ -343,7 +385,9 @@ function area(state: GameState, ctx: EffectCtx, e: Extract<Effect, { do: 'area' 
     ...(e.shape === 'cone' ? { angle: n(e.angle, 60) } : {}), ...(e.shape === 'line' ? { width: halfW * 2 } : {}),
   });
   const side = (owner: PlayerId) => (who === 'all' ? true : who === 'allies' ? allied(state, owner, ctx.owner) : hostile(state, owner, ctx.owner));
-  const hitUnits = state.units.filter((u) => u.hp > 0 && side(u.owner) && inShape(u.x, u.y, unitDef(state, u.type).radius) && (!e.blocked || clearShot(state, ox, oy, u.x, u.y)));
+  // A blast fired from the caster (a shotgun's cone) goes over the caster's own low cover.
+  const lean = e.at === 'caster';
+  const hitUnits = state.units.filter((u) => u.hp > 0 && side(u.owner) && inShape(u.x, u.y, unitDef(state, u.type).radius) && (!e.blocked || clearShot(state, ox, oy, u.x, u.y, undefined, lean)));
   const hitBuildings = structures > 0 && who !== 'allies'
     ? state.buildings.filter((b) => b.hp > 0 && hostile(state, b.owner, ctx.owner) && rectInShape(b, inShape))
     : [];
@@ -396,8 +440,9 @@ export function updateEffects(state: GameState): void {
       if (u.hp > 0 && !u.burrowed && hostile(state, u.owner, m.owner) && !m.hit.includes(u.id)) consider(enterCircle(m.x, m.y, bx, by, u.x, u.y, unitDef(state, u.type).radius + m.width), 'unit', u);
     for (const b of state.buildings)
       if (b.hp > 0 && hostile(state, b.owner, m.owner)) consider(enterBox(m.x, m.y, bx, by, b.tx - m.width, b.ty - m.width, b.tx + b.w + m.width, b.ty + b.h + m.width), 'building', b);
-    for (const p of state.props) if (p.hp > 0) consider(enterBox(m.x, m.y, bx, by, p.tx, p.ty, p.tx + p.w, p.ty + p.h), 'prop', p);
-    const wall = shotBlockedAt(state, m.x, m.y, bx, by);
+    const from = m.ox !== undefined ? { x: m.ox, y: m.oy! } : undefined;
+    for (const p of state.props) if (p.hp > 0 && !leansOver(state, p, from)) consider(enterBox(m.x, m.y, bx, by, p.tx, p.ty, p.tx + p.w, p.ty + p.h), 'prop', p);
+    const wall = shotBlockedAt(state, m.x, m.y, bx, by, from);
     // An obstacle's own tiles count as the obstacle, not as a wall.
     if (wall !== null) {
       const wx = m.x + (bx - m.x) * wall;
@@ -444,12 +489,20 @@ function missileCtx(m: Missile): EffectCtx {
   return { owner: m.owner, casterId: m.casterId, skill: m.skill, x: m.x, y: m.y, dx: m.dx, dy: m.dy, px: m.x, py: m.y, range: m.left };
 }
 
+/** Under these, what is left of a stun or a knockback on a sturdy creature does nothing. */
+const STURDY_MIN = { seconds: 0.2, tiles: 0.16 };
+
+/** How sturdy this unit is, 0..1 (its `creature.sturdy`; heroes and ordinary units 0). */
+function sturdy(state: GameState, u: Unit): number {
+  return state.content.units[u.type]?.creature?.sturdy ?? 0;
+}
+
 export function stunned(u: Unit): boolean {
   return u.buffs.some((b) => b.p.stun);
 }
 
 export function rooted(u: Unit): boolean {
-  return u.buffs.some((b) => b.p.root || b.p.stun);
+  return !!u.downed || u.buffs.some((b) => b.p.root || b.p.stun);
 }
 
 /**
@@ -483,9 +536,10 @@ export function pushStep(state: GameState, u: Unit): boolean {
   return true;
 }
 
-/** Obstacles that fell this tick: free their tiles. */
+/** Obstacles that fell this tick: free their tiles; one that goes off when broken (gas) goes off. */
 export function clearProps(state: GameState): void {
   if (!state.props.some((p) => p.hp <= 0)) return;
+  const fell = state.props.filter((p) => p.hp <= 0);
   for (const p of state.props) {
     if (p.hp > 0) continue;
     for (let y = p.ty; y < p.ty + p.h; y++)
@@ -495,6 +549,13 @@ export function clearProps(state: GameState): void {
       }
   }
   state.props = state.props.filter((p) => p.hp > 0);
+  // After the tiles are free (its blast may break the next one: that goes off next tick).
+  for (const p of fell) {
+    const fx = state.content.props[p.type]?.onBreak;
+    if (!fx?.length) continue;
+    const x = p.tx + p.w / 2, y = p.ty + p.h / 2;
+    runEffects(state, { owner: -1, casterId: 0, skill: `prop:${p.type}`, x, y, dx: 1, dy: 0, px: x, py: y, range: 0 }, fx);
+  }
 }
 
 /** Place an obstacle (maps and scenarios). False if its tiles are not free. */
@@ -508,7 +569,11 @@ export function placeProp(state: GameState, type: string, tx: number, ty: number
   return p;
 }
 
+/** How fast a hero carrying a mission's cargo walks (share of its speed). */
+export const CARRY_PACE = 0.75;
+
 /** Speed after statuses (used by steering). */
 export function moveStep(state: GameState, u: Unit): number {
-  return rooted(u) ? 0 : unitStats(state, u).speed / TICK_RATE;
+  // Carrying a mission's cargo: three quarters of the pace. Down: not at all.
+  return rooted(u) || u.downed ? 0 : (unitStats(state, u).speed / TICK_RATE) * (u.carrying ? CARRY_PACE : 1);
 }

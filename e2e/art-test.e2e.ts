@@ -97,6 +97,34 @@ describe('角色編輯器', () => {
   });
 });
 
+describe('角色編輯器：小隊英雄', () => {
+  it('shows the hero against its budget, checks its silhouette and keeps a two-tone edit for the squad game', async () => {
+    const page = await openGame();
+    await page.click('[data-action=mmMore]');
+    await page.click('#mmPanel [data-action=mmCharEditor]');
+    await page.waitForSelector('#chareditor:not([hidden])');
+    await page.click('[data-pick="heroes:trooper"]');
+    await page.waitForFunction(() => document.querySelector('#chBudget')?.textContent?.includes('英雄的預算內'));
+    const budget = await visibleText(page, '#chBudget');
+    expect(budget).toMatch(/零件 \d+／70/);
+    expect(JARGON.exec(budget)).toBeNull();
+    await page.click('[data-ch=sil]');
+    expect(await page.getAttribute('[data-ch=sil]', 'class')).toContain('on');
+    await page.click('[data-ch=sil]');
+    // A part's lower half fades to another colour; the edit is kept for the squad game.
+    await page.click('#chSide [data-part="0"]');
+    await page.selectOption('[data-f=shade]', 'brass');
+    await page.waitForFunction(() => document.querySelector('[data-pick="heroes:trooper"]')?.textContent?.includes('已修改'));
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('pw-art-heroes-v1') ?? '{}').trooper?.parts?.[0]?.shade);
+    expect(kept).toBe('brass');
+    expect(JARGON.exec(await visibleText(page, '#chareditor'))).toBeNull();
+    // The squad's bugs are there too, against the creatures' budget.
+    await page.click('[data-pick="creatures:bloater"]');
+    await page.waitForFunction(() => document.querySelector('#chBudget')?.textContent?.includes('小怪的預算'));
+    await page.context().close();
+  });
+});
+
 describe('角色編輯器：依設定稿做一套', () => {
   it('reads a pasted brief with two sets, makes the chosen one and lists it in the art test', async () => {
     const page = await openGame({ claude: { delay: 50 } });

@@ -40,7 +40,7 @@ describe('回報問題', () => {
     await page.click('#overlay [data-action=report]');
     await page.waitForSelector('#reportOut');
     const text = await page.inputValue('#reportOut');
-    expect(text).toContain('模式：開始遊戲（你對電腦）');
+    expect(text).toContain('模式：指揮作戰（你對電腦）');
     expect(parseReplay(text).seed).toBeGreaterThan(0);
     await page.context().close();
   });

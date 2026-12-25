@@ -1,9 +1,11 @@
-import { unitDef, buildingDef, skillDef, heroDef, hasDef } from './defs';
+import { unitDef, buildingDef, skillDef, heroDef, hasDef, factionOf, isMain } from './defs';
+import { armourMult } from './boss';
 import { TICK_RATE, type HeroId, type SkillParams } from './config';
 import { createUnit, getUnit, spawnPointFor } from './entities';
 import { dist, distToRect } from './geometry';
 import { nearestFreeSpot } from './map';
 import type { Building, EntityId, GameState, HeroState, PlayerId, Unit } from './types';
+import type { Effect } from '../content/types';
 import { castEffects, resolveEffects, stunned } from './effects';
 import { allied, hostile } from './teams';
 import { missionSpawn } from './mission';
@@ -30,6 +32,20 @@ function talentMod(state: GameState, h: HeroState | null, on: string, key: strin
     }
   }
   return { add, mul };
+}
+
+/**
+ * A switch a talent turns on for the hero (mods `on: "hero"`, any key the rules look for; v0.60):
+ * the sum of what its talents add (0: off). E.g. `rollReload`: a dodge roll fills every magazine.
+ */
+export function heroPerk(state: GameState, h: HeroState | null, key: string): number {
+  return talentMod(state, h, 'hero', key).add;
+}
+
+/** Every magazine full again, now (a reload under way is done). */
+export function refillMagazines(h: HeroState): void {
+  h.ammo = undefined;
+  h.reloadAt = undefined;
 }
 
 /** A skill's numbers for this hero, talents applied. Includes `cooldown` and `range`. */
@@ -67,9 +83,11 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
   const hp = talentMod(state, h, 'hero', 'hp');
   const range = talentMod(state, h, 'hero', 'range');
   const leech = talentMod(state, h, 'hero', 'lifesteal');
+  const pace = talentMod(state, h, 'hero', 'speed');
+  const armour = talentMod(state, h, 'hero', 'taken');
   let damageMult = 1;
   let speedMult = 1;
-  let taken = 1;
+  let taken = armour.mul;
   for (const b of u.buffs) {
     damageMult *= b.p.damageMult ?? 1;
     speedMult *= b.p.speedMult ?? 1;
@@ -81,7 +99,7 @@ export function unitStats(state: GameState, u: Unit): UnitStats {
     damage: def.damage * grow * damageMult * power,
     range: (def.range + range.add) * range.mul,
     cooldown: def.cooldown,
-    speed: def.speed * speedMult,
+    speed: (def.speed + pace.add) * pace.mul * speedMult,
     taken,
     lifesteal: leech.add,
   };
@@ -97,11 +115,14 @@ export function maxHp(state: GameState, u: Unit): number {
  */
 export function applyDamage(state: GameState, target: Unit | Building, amount: number, attacker?: Unit): number {
   let dealt = amount;
+  // Down (a squad hero waiting to be got up): nothing more can hurt it.
+  if (!('tx' in target) && (target.downed || (target.guardUntil ?? 0) > state.tick)) return 0;
   if (!('tx' in target)) {
-    dealt = amount * unitStats(state, target).taken;
+    dealt = amount * unitStats(state, target).taken * armourMult(state, target, attacker);
     target.lastCombat = state.tick;
   }
   target.hp -= dealt;
+  if (attacker && !('tx' in target)) target.hurtBy = { x: attacker.x, y: attacker.y, tick: state.tick, by: attacker.owner };
   if (attacker && attacker.hp > 0) {
     const ls = unitDef(state, attacker.type).hero ? unitStats(state, attacker).lifesteal : 0;
     if (ls > 0) attacker.hp = Math.min(maxHp(state, attacker), attacker.hp + dealt * ls);
@@ -120,7 +141,7 @@ export function pickHero(state: GameState, pid: PlayerId, id: HeroId): boolean {
 
 function spawnHero(state: GameState, pid: PlayerId): boolean {
   const h = state.players[pid]!.hero!;
-  const hq = state.buildings.find((b) => b.owner === pid && b.type === state.content.hq && b.hp > 0);
+  const hq = state.buildings.find((b) => b.owner === pid && isMain(state, b.type) && b.hp > 0);
   let p: { x: number; y: number } | null;
   if (hq) p = spawnPointFor(state, hq, hq.rally ?? { x: state.map.width / 2, y: state.map.height / 2 });
   else if (state.mission) p = missionSpawn(state, pid);
@@ -130,12 +151,17 @@ function spawnHero(state: GameState, pid: PlayerId): boolean {
   const u = createUnit(state, pid, h.id, p.x, p.y);
   h.unitId = u.id;
   h.respawnAt = null;
+  // Back in with full magazines.
+  h.ammo = undefined;
+  h.reloadAt = undefined;
   u.hp = maxHp(state, u);
   return true;
 }
 
 /** Talent options waiting for a choice: the lowest talent level reached but not chosen. */
-export function pendingTalents(state: GameState, h: HeroState): [string, string] | null {
+export function pendingTalents(state: GameState, h: HeroState): string[] | null {
+  // A squad mission's upgrades (v0.55): three on offer at a time.
+  if (h.offers?.length) return h.offers;
   const levels = Object.keys(heroDef(state, h.id).talents).map(Number).sort((a, b) => a - b);
   const reached = levels.filter((l) => l <= h.level);
   if (h.talents.length >= reached.length) return null;
@@ -154,21 +180,24 @@ export function chooseTalent(state: GameState, pid: PlayerId, option: number): b
   return true;
 }
 
-export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS' | 'STUNNED' | 'BUSY';
+export type SkillError = 'NO_HERO' | 'HERO_DEAD' | 'SKILL_LOCKED' | 'ON_COOLDOWN' | 'OUT_OF_RANGE' | 'TARGET_INVALID' | 'BAD_ARGS' | 'STUNNED' | 'BUSY' | 'CARRYING';
 
 /** Cast skill `slot` of pid's hero. Target: a point for point skills, a unit id for unit skills. */
 export function useSkill(state: GameState, pid: PlayerId, slot: number, target: { x?: number; y?: number; unitId?: EntityId }): SkillError | null {
   const h = state.players[pid]?.hero;
   if (!h) return 'NO_HERO';
-  const skill = heroDef(state, h.id).skills[slot];
+  const skill = heroSkills(state, h)[slot];
   if (!skill) return 'BAD_ARGS';
   const def = skillDef(state, skill);
   const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
   if (!u || u.hp <= 0) return 'HERO_DEAD';
-  if (h.level < def.unlock) return 'SKILL_LOCKED';
-  if (state.tick < h.readyAt[slot]!) return 'ON_COOLDOWN';
+  if (h.level < def.unlock && slot < heroDef(state, h.id).skills.length) return 'SKILL_LOCKED';
+  if (state.tick < (h.readyAt[slot] ?? 0)) return 'ON_COOLDOWN';
   if (stunned(u)) return 'STUNNED';
   if (state.tick < u.busyUntil || u.push) return 'BUSY';
+  if (u.downed) return 'HERO_DEAD';
+  // Both hands on the cargo (a squad mission): no weapons, no skills until it is put down.
+  if (u.carrying) return 'CARRYING';
   const n = skillNumbers(state, h, skill);
   if (def.kind === 'effects') {
     let px = u.x;
@@ -185,7 +214,7 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
       }
     }
     const params = n as unknown as Record<string, number | undefined>;
-    castEffects(state, u, skill, resolveEffects(def.effects ?? [], params), Math.max(0, params.windup ?? 0), n.range, px, py);
+    castEffects(state, u, skill, withTalentHits(state, h, skill, resolveEffects(def.effects ?? [], params), params), Math.max(0, params.windup ?? 0), n.range, px, py);
     u.dash = null;
   } else if (def.kind === 'buff') {
     const radius = n.radius ?? 0;
@@ -213,6 +242,85 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
     u.pathGoal = null;
   }
   h.readyAt[slot] = state.tick + Math.max(0, n.cooldown);
+  spendShot(state, h, slot, n);
+  spendSpecial(state, h, slot);
+  return null;
+}
+
+/**
+ * The hero's talents that add to a skill's hits (TalentDef.hits): their effects joined to every
+ * projectile or area of the cast that deals damage. Returns a new list (the content is untouched).
+ */
+function withTalentHits(state: GameState, h: HeroState, skill: string, effects: Effect[], params: Record<string, number | undefined>): Effect[] {
+  const more: Effect[] = [];
+  for (const t of h.talents) for (const hh of state.content.talents[t]?.hits ?? []) if (hh.on === skill) more.push(...resolveEffects(hh.effects, params));
+  if (!more.length) return effects;
+  const walk = (list: Effect[]): Effect[] => list.map((e) => {
+    const x = { ...e } as Effect & { onHit?: Effect[]; onLand?: Effect[]; onEnd?: Effect[] };
+    if (x.onHit) x.onHit = x.onHit.some((y) => y.do === 'damage') ? [...walk(x.onHit), ...more] : walk(x.onHit);
+    if (x.onLand) x.onLand = walk(x.onLand);
+    if (x.onEnd) x.onEnd = walk(x.onEnd);
+    return x;
+  });
+  return walk(effects);
+}
+
+/** Ticks between the hits of a status that hurts over time (burning). */
+const DOT_EVERY = 10;
+
+/** The hero's skills by slot: its own, then a special weapon it picked up (if any). */
+export function heroSkills(state: GameState, h: HeroState): string[] {
+  const own = heroDef(state, h.id).skills;
+  return h.special ? [...own, h.special.skill] : own;
+}
+
+/** A shot of the special weapon used: gone when the last is. */
+function spendSpecial(state: GameState, h: HeroState, slot: number): void {
+  if (!h.special || slot !== heroDef(state, h.id).skills.length) return;
+  h.special.shots--;
+  if (h.special.shots <= 0) { h.special = undefined; h.readyAt.length = heroDef(state, h.id).skills.length; }
+}
+
+/** A skill's magazine (shots before it must reload; 0: none) and reload time in ticks (`p.mag`, `p.reload` seconds). */
+export function magazine(n: Record<string, number | undefined>): { mag: number; reload: number } {
+  return { mag: Math.max(0, Math.round(n.mag ?? 0)), reload: Math.max(0, Math.round((n.reload ?? 0) * TICK_RATE)) };
+}
+
+/** Shots left in a slot's magazine (Infinity: it has none). */
+export function shotsLeft(state: GameState, h: HeroState, slot: number): number {
+  const skill = heroSkills(state, h)[slot];
+  const { mag } = magazine(skill ? (skillNumbers(state, h, skill) as unknown as Record<string, number>) : {});
+  return mag ? Math.min(mag, h.ammo?.[slot] ?? mag) : Infinity;
+}
+
+function spendShot(state: GameState, h: HeroState, slot: number, n: object): void {
+  const { mag, reload } = magazine(n as Record<string, number>);
+  if (!mag) return;
+  const left = Math.min(mag, h.ammo?.[slot] ?? mag) - 1;
+  (h.ammo ??= [])[slot] = Math.max(0, left);
+  // The last shot: it reloads by itself.
+  if (left <= 0) startReload(state, h, slot, reload);
+}
+
+function startReload(state: GameState, h: HeroState, slot: number, reload: number): void {
+  (h.ammo ??= [])[slot] = 0;
+  (h.reloadAt ??= [])[slot] = state.tick + reload;
+  h.readyAt[slot] = Math.max(h.readyAt[slot]!, state.tick + reload);
+}
+
+/** The reload command: refill skill `slot`'s magazine now (it cannot fire until done). */
+export function reloadSkill(state: GameState, pid: PlayerId, slot: number): SkillError | null {
+  const h = state.players[pid]?.hero;
+  if (!h) return 'NO_HERO';
+  const skill = heroSkills(state, h)[slot];
+  if (!skill) return 'BAD_ARGS';
+  const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
+  if (!u || u.hp <= 0) return 'HERO_DEAD';
+  const { mag, reload } = magazine(skillNumbers(state, h, skill) as unknown as Record<string, number>);
+  if (!mag) return 'BAD_ARGS';
+  const left = shotsLeft(state, h, slot);
+  if (left >= mag || (left === 0 && state.tick < (h.reloadAt?.[slot] ?? 0))) return 'BUSY';
+  startReload(state, h, slot, reload);
   return null;
 }
 
@@ -221,10 +329,12 @@ export function useSkill(state: GameState, pid: PlayerId, slot: number, target: 
 /** Auto-pick, respawns, strikes landing, buff upkeep (expiry, regen, burn). */
 export function updateHeroes(state: GameState): void {
   if (state.heroes && state.tick === state.content.heroRules.autoPickAt)
-    for (const p of state.players) if (p.alive && !p.hero) pickHero(state, p.id, state.content.heroIds[0]!);
+    for (const p of state.players) if (p.alive && !p.hero) pickHero(state, p.id, factionOf(state, p.id).heroes[0] ?? state.content.heroIds[0]!);
   for (const p of state.players) {
     const h = p.hero;
     if (h && h.respawnAt !== null && state.tick >= h.respawnAt) spawnHero(state, p.id);
+    // Reloads done: full again.
+    if (h?.reloadAt) h.reloadAt.forEach((t, slot) => { if (t && state.tick >= t) { h.ammo![slot] = shotsLeft(state, { ...h, ammo: undefined }, slot); h.reloadAt![slot] = 0; } });
   }
 
   // Strikes due this tick, in id order. Damage to everyone in the radius at once.
@@ -246,6 +356,8 @@ export function updateHeroes(state: GameState): void {
     u.buffs = u.buffs.filter((b) => b.until > state.tick);
     for (const b of u.buffs) {
       if (b.p.regen) u.hp = Math.min(maxHp(state, u), u.hp + b.p.regen / TICK_RATE);
+      // Burning: every half second, half a second's worth (as the one who set it alight).
+      if (b.p.dot && state.tick % DOT_EVERY === 0) applyDamage(state, u, (b.p.dot * DOT_EVERY) / TICK_RATE, b.by !== undefined ? getUnit(state, b.by) : undefined);
       if (b.p.burnDps && b.p.burnRadius)
         for (const e of state.units)
           if (e.hp > 0 && hostile(state, e.owner, u.owner) && dist(e.x, e.y, u.x, u.y) <= b.p.burnRadius + unitDef(state, e.type).radius)

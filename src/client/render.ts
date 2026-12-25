@@ -14,6 +14,8 @@ import {
 import { Camera, playerColor, SELECT_COLOR } from './view';
 import type { ArtSkin } from '../art/bake';
 import { SkillFx } from './skill-fx';
+import { paintFloor, SAND, withCreep } from './ground';
+import type { GroundDef } from '../content/types';
 
 // Vector view (v0.13). Everything is drawn from shapes; nothing here reads the
 // game state, only observations. A unit's body is drawn exactly at its
@@ -90,6 +92,35 @@ const C = {
   rock: '#857b69', rockTop: '#a39985', rockDark: '#5f574b', ink: '#1c1a17', gold: '#ffc83d', heal: '#4fe08a',
   plinth: '#6f6656', slab: '#9a917e', fog: [18, 20, 28] as const,
 };
+
+/** A crack in the ground creatures crawl out of: a dark split with a faint purple glow inside. */
+export function crevice(g: CanvasRenderingContext2D, x: number, y: number, S: number): void {
+  g.save();
+  const glow = g.createRadialGradient(x, y, 0, x, y, S * 1.1);
+  glow.addColorStop(0, 'rgba(150,70,140,0.45)');
+  glow.addColorStop(1, 'rgba(150,70,140,0)');
+  g.fillStyle = glow;
+  g.fillRect(x - S * 1.2, y - S * 1.2, S * 2.4, S * 2.4);
+  // A jagged split (top edge, then back along the bottom edge), and a few hairline branches.
+  const top = [[-0.8, 0.12], [-0.5, -0.06], [-0.3, 0.02], [-0.05, -0.16], [0.2, -0.08], [0.45, -0.22], [0.75, -0.1]];
+  const bottom = [[0.75, -0.1], [0.42, -0.08], [0.22, 0.06], [-0.04, 0.0], [-0.28, 0.14], [-0.52, 0.06], [-0.8, 0.12]];
+  g.beginPath();
+  [...top, ...bottom].forEach(([px, py], i) => (i ? g.lineTo(x + px! * S, y + py! * S) : g.moveTo(x + px! * S, y + py! * S)));
+  g.closePath();
+  g.fillStyle = '#1b1016';
+  g.fill();
+  g.strokeStyle = '#1b1016';
+  g.lineWidth = Math.max(1, S * 0.04);
+  g.beginPath();
+  g.moveTo(x - 0.3 * S, y + 0.08 * S); g.lineTo(x - 0.42 * S, y + 0.38 * S);
+  g.moveTo(x + 0.2 * S, y - 0.08 * S); g.lineTo(x + 0.3 * S, y - 0.45 * S);
+  g.moveTo(x + 0.55 * S, y - 0.15 * S); g.lineTo(x + 0.82 * S, y + 0.12 * S);
+  g.stroke();
+  g.strokeStyle = 'rgba(205,120,190,0.65)';
+  g.lineWidth = Math.max(1, S * 0.035);
+  g.beginPath(); g.moveTo(x - 0.5 * S, y + 0.03 * S); g.lineTo(x - 0.05 * S, y - 0.06 * S); g.lineTo(x + 0.45 * S, y - 0.14 * S); g.stroke();
+  g.restore();
+}
 
 function shade(hex: string, k: number): string {
   // k < 0 darkens towards black, k > 0 lightens towards white
@@ -349,8 +380,33 @@ export class Renderer {
   }
 
   // ---------- terrain ----------
+  /** The rocks (walls) and their shadows, on their own see-through layer: built once per map. */
+  private rockLayer: HTMLCanvasElement | null = null;
+  private rockRef: Uint8Array | null = null;
+  /** What the floor was last painted from (the grounds and the standing creep-makers). */
+  private floorKey = '';
+
+  /** The floor's grounds per tile, with a hive's creep while it stands (content `grounds`). */
+  private floorOf(obs: Observation): { defs: GroundDef[]; tiles: Uint8Array; key: string } {
+    const { width, height } = obs.map;
+    const grounds = obs.content.grounds ?? {};
+    const mg = obs.map.ground;
+    const names = mg ? mg.names : ['$sand'];
+    const base = mg ? mg.tiles : new Uint8Array(width * height);
+    const creeps: { x: number; y: number; ground: string; radius: number; seed: number }[] = [];
+    for (const p of obs.props) {
+      const c = obs.content.props?.[p.type]?.creep;
+      if (c && grounds[c.ground] && p.hp > 0) creeps.push({ x: p.tx + p.w / 2, y: p.ty + p.h / 2, ground: c.ground, radius: c.radius, seed: p.id * 131 + p.tx * 7 + p.ty });
+    }
+    const { tiles, names: all } = withCreep(base, names, width, height, creeps);
+    const defs = all.map((n) => grounds[n] ?? SAND);
+    return { defs, tiles, key: `${all.join(',')}|${creeps.map((c) => c.seed).join(',')}` };
+  }
+
   private ensureTerrain(obs: Observation): HTMLCanvasElement {
-    if (this.terrainCanvas && this.terrainRef === obs.map.terrain && !isLost(this.terrainCanvas)) return this.terrainCanvas;
+    const floor = this.floorOf(obs);
+    const sameMap = this.terrainRef === obs.map.terrain;
+    if (this.terrainCanvas && sameMap && this.floorKey === floor.key && !isLost(this.terrainCanvas)) return this.terrainCanvas;
     const S = 24;
     const { width, height, terrain } = obs.map;
     const c = document.createElement('canvas');
@@ -360,27 +416,31 @@ export class Renderer {
     const g = c.getContext('2d')!;
     let seed = width * 131 + height;
     for (let i = 0; i < terrain.length; i += 7) seed = (seed * 31 + terrain[i]! + i) | 0;
-    const r = rng(seed);
-    g.fillStyle = C.ground;
-    g.fillRect(0, 0, c.width, c.height);
-    // soft large patches, then specks and tufts for scale
-    g.globalAlpha = 0.35;
-    for (let i = 0; i < (width * height) / 40; i++) {
-      g.fillStyle = r() < 0.5 ? C.ground2 : C.ground3;
-      g.beginPath();
-      g.ellipse(r() * c.width, r() * c.height, (1.5 + r() * 4) * S, (1 + r() * 3) * S, r() * 3, 0, Math.PI * 2);
-      g.fill();
+    paintFloor(g, floor.defs, floor.tiles, width, height, S, seed);
+    if (!this.rockLayer || this.rockRef !== obs.map.terrain || isLost(this.rockLayer)) {
+      this.rockLayer = this.buildRocks(obs, S, seed);
+      this.rockRef = obs.map.terrain;
     }
-    g.globalAlpha = 1;
+    g.drawImage(this.rockLayer, 0, 0);
+    for (const cv of obs.mission?.crevices ?? []) crevice(g, cv.x * S, cv.y * S, S);
+    this.terrainCanvas = c;
+    this.terrainRef = obs.map.terrain;
+    this.floorKey = floor.key;
+    // Blast marks stay when only the floor changed (a hive broke); a new map starts clean.
+    if (!sameMap) this.decals = [];
+    return c;
+  }
+
+  /** Rocks: blur the rock tiles into a smooth field, threshold it, then shade (lit top rim, darker
+   *  south face, cast shadow), so there are no tile corners or bumps; loose stones round them. */
+  private buildRocks(obs: Observation, S: number, seed: number): HTMLCanvasElement {
+    const { width, height, terrain } = obs.map;
+    const c = document.createElement('canvas');
+    c.width = width * S;
+    c.height = height * S;
+    const g = c.getContext('2d')!;
+    const r = rng(seed ^ 0x5bd1e995);
     const rock = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && terrain[y * width + x] === 1;
-    for (let i = 0; i < width * height * 0.6; i++) {
-      const x = r() * width, y = r() * height;
-      if (rock(Math.floor(x), Math.floor(y))) continue;
-      g.fillStyle = r() < 0.7 ? C.speck : C.tuft;
-      g.fillRect(x * S, y * S, S * 0.12, S * 0.07);
-    }
-    // rocks: blur the rock tiles into a smooth field, threshold it, then shade
-    // (lit top rim, darker south face, cast shadow) — no tile corners or bumps
     const Q = 4, fw = width * Q, fh = height * Q;
     let field = new Float32Array(fw * fh);
     for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) field[y * fw + x] = rock(Math.floor(x / Q), Math.floor(y / Q)) ? 1 : 0;
@@ -403,7 +463,7 @@ export class Renderer {
       const i = y0 * fw + x0;
       return (field[i]! * (1 - ax) + field[i + 1]! * ax) * (1 - ay) + (field[i + fw]! * (1 - ax) + field[i + fw + 1]! * ax) * ay;
     };
-    const img = g.getImageData(0, 0, c.width, c.height);
+    const img = g.createImageData(c.width, c.height);
     const d = img.data;
     const hex = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
     const body = hex(C.rock), top = hex(C.rockTop), dark = hex(C.rockDark);
@@ -416,46 +476,54 @@ export class Renderer {
         else if (at(px, py - rim) < TH || at(px - rim, py) < TH) col = top; // lit rim
         const n = ((px * 73856093) ^ (py * 19349663)) & 15;
         const j = (n - 7) * 1.2;
-        d[k] = col[0]! + j; d[k + 1] = col[1]! + j; d[k + 2] = col[2]! + j;
+        d[k] = col[0]! + j; d[k + 1] = col[1]! + j; d[k + 2] = col[2]! + j; d[k + 3] = 255;
       } else if (at(px - S * 0.3, py - S * 0.4) >= TH) {
-        d[k] = d[k]! * 0.78; d[k + 1] = d[k + 1]! * 0.76; d[k + 2] = d[k + 2]! * 0.72; // cast shadow
+        d[k + 3] = 60; // cast shadow (darkens whatever floor lies under it)
       }
     }
     g.putImageData(img, 0, 0);
-    // loose stones around the rocks
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       if (rock(x, y) || !(rock(x + 1, y) || rock(x - 1, y) || rock(x, y + 1) || rock(x, y - 1)) || r() > 0.25) continue;
       const sx = (x + 0.2 + r() * 0.6) * S, sy = (y + 0.2 + r() * 0.6) * S, rr = (0.1 + r() * 0.12) * S;
       g.fillStyle = C.rockDark; g.beginPath(); g.arc(sx + 1, sy + 2, rr, 0, Math.PI * 2); g.fill();
       g.fillStyle = C.rock; g.beginPath(); g.arc(sx, sy, rr, 0, Math.PI * 2); g.fill();
     }
-    this.terrainCanvas = c;
-    this.terrainRef = obs.map.terrain;
-    this.decals = [];
     return c;
   }
 
-  private fogKey: { vision: Uint8Array | null; reveal: boolean; explored: number } = { vision: null, reveal: false, explored: -1 };
+  /** What the fog was last built from (a copy: each observation brings a new vision array). */
+  private fogSeen: Uint8Array | null = null;
+  private fogKey = { reveal: false, explored: -1 };
+  private fogBuf: { a: Float32Array; b: Float32Array; img: ImageData } | null = null;
+  /** How many times the fog was rebuilt (the hero test area's frame meter shows it per second). */
+  fogBuilds = 0;
   private updateFog(obs: Observation, revealAll: boolean): void {
     // Fog is drawn at 2 px per tile and softened, so its edge follows the
     // sight circles instead of a tile staircase. Purely visual: anything
     // outside vision is not in the observation in the first place.
-    // Vision changes once a game step (20 times a second), not every frame: rebuild only then
-    // (rebuilding every frame made garbage that the browser had to stop and clear now and then).
-    const k = this.fogKey;
-    if (k.vision === obs.vision && k.reveal === revealAll && k.explored === this.fogExplored) return;
-    this.fogKey = { vision: obs.vision, reveal: revealAll, explored: this.fogExplored };
+    // Rebuilt only when what is seen changed (compared tile by tile: a 48×30 map is 1,440
+    // bytes), into buffers made once (rebuilding into new ones made garbage to clear).
+    const v = obs.vision, seen = this.fogSeen, k = this.fogKey;
+    let same = !!seen && seen.length === v.length && k.reveal === revealAll && k.explored === this.fogExplored;
+    if (same) for (let i = 0; i < v.length; i++) if (seen![i] !== v[i]) { same = false; break; }
+    if (same) return;
+    if (!seen || seen.length !== v.length) this.fogSeen = new Uint8Array(v.length);
+    this.fogSeen!.set(v);
+    this.fogKey = { reveal: revealAll, explored: this.fogExplored };
+    this.fogBuilds++;
     const { width, height } = obs.map;
     const W2 = width * 2, H2 = height * 2;
     if (this.fogCanvas.width !== W2) this.fogCanvas.width = W2;
     if (this.fogCanvas.height !== H2) this.fogCanvas.height = H2;
-    let a = new Float32Array(W2 * H2);
+    const g = this.fogCanvas.getContext('2d')!;
+    if (!this.fogBuf || this.fogBuf.a.length !== W2 * H2) this.fogBuf = { a: new Float32Array(W2 * H2), b: new Float32Array(W2 * H2), img: g.createImageData(W2, H2) };
+    const { a, b, img } = this.fogBuf;
     for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
-      const v = obs.vision[(y >> 1) * width + (x >> 1)];
-      a[y * W2 + x] = revealAll ? 0 : v === VISIBLE ? 0 : v === UNEXPLORED ? 240 : this.fogExplored;
+      const t = v[(y >> 1) * width + (x >> 1)];
+      a[y * W2 + x] = revealAll ? 0 : t === VISIBLE ? 0 : t === UNEXPLORED ? 240 : this.fogExplored;
     }
+    let out = a;
     if (!revealAll) {
-      const b = new Float32Array(W2 * H2);
       for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
         let sum = 0, n = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -464,13 +532,12 @@ export class Renderer {
         }
         b[y * W2 + x] = sum / n;
       }
-      a = b;
+      out = b;
     }
-    const g = this.fogCanvas.getContext('2d')!;
-    const img = g.createImageData(W2, H2);
+    const d = img.data;
     for (let i = 0; i < W2 * H2; i++) {
-      img.data[i * 4] = C.fog[0]; img.data[i * 4 + 1] = C.fog[1]; img.data[i * 4 + 2] = C.fog[2];
-      img.data[i * 4 + 3] = a[i]!;
+      d[i * 4] = C.fog[0]; d[i * 4 + 1] = C.fog[1]; d[i * 4 + 2] = C.fog[2];
+      d[i * 4 + 3] = out[i]!;
     }
     g.putImageData(img, 0, 0);
   }
@@ -516,6 +583,50 @@ export class Renderer {
     return p;
   }
 
+  /** Pixels per tile of the sight-cone picture (see coneMask). */
+  static CONE_PX = 16;
+  private coneCanvas = document.createElement('canvas');
+
+  /**
+   * The fog as seen by a cone-sighted unit, in a small picture of the map (CONE_PX per tile)
+   * that is then stretched over the field once: the tile fog inside the cone, and outside it
+   * three layers of dark, each a little further out, adding up to the fog's darkness (a soft
+   * edge). Cutting these shapes on the whole screen each frame was slow on the graphics card.
+   */
+  private coneMask(c: NonNullable<Renderer['sightCone']>, obs: Observation): HTMLCanvasElement | null {
+    const P = Renderer.CONE_PX;
+    const W = obs.map.width * P, H = obs.map.height * P;
+    const inner = this.conePath(c, 0, 0, P, 0.75);
+    if (!inner) return null;
+    const cv = this.coneCanvas;
+    if (cv.width !== W) cv.width = W;
+    if (cv.height !== H) cv.height = H;
+    const g = cv.getContext('2d')!;
+    g.clearRect(0, 0, W, H);
+    g.imageSmoothingEnabled = true;
+    g.save();
+    g.clip(inner);
+    g.drawImage(this.fogCanvas, 0, 0, W, H);
+    g.restore();
+    const a = 1 - Math.cbrt(1 - this.fogExplored / 255);
+    g.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${a})`;
+    for (const inset of [0.75, 0.5, 0.25]) {
+      const edge = inset === 0.75 ? inner : this.conePath(c, 0, 0, P, inset);
+      if (!edge) continue;
+      const out = new Path2D();
+      out.rect(0, 0, W, H);
+      out.addPath(edge);
+      g.save();
+      g.clip(out, 'evenodd');
+      g.fillRect(0, 0, W, H);
+      g.restore();
+    }
+    return cv;
+  }
+
+  /** Layers switched off from the hero test area's frame meter, to find what makes a frame slow. */
+  off = { fog: false, fx: false };
+
   render(r: RenderInput): void {
     const t0 = performance.now();
     const { ctx, camera: cam } = this;
@@ -554,7 +665,7 @@ export class Renderer {
     }
 
     this.drawPoints(r, now);
-    this.fx.drawGround(ctx, cam, obs, now);
+    if (!this.off.fx) this.fx.drawGround(ctx, cam, obs, now);
 
     if (r.ghost) {
       ctx.save();
@@ -625,32 +736,16 @@ export class Renderer {
       this.midLayer(ctx, r);
       ctx.restore();
     }
-    this.drawEffects(r, now);
-    this.fx.drawOver(ctx, cam, obs, r.prev, r.alpha, now);
+    if (!this.off.fx) {
+      this.drawEffects(r, now);
+      this.fx.drawOver(ctx, cam, obs, r.prev, r.alpha, now);
+    }
 
+    if (!this.off.fog) {
     this.updateFog(obs, r.debugRevealAll);
     ctx.imageSmoothingEnabled = true;
-    const cone = !r.debugRevealAll && this.sightCone ? this.conePath(this.sightCone, o.x, o.y / k, z, 0.75) : null;
-    if (!cone) ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-    else {
-      ctx.save();
-      ctx.clip(cone);
-      ctx.drawImage(this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-      ctx.restore();
-      // A soft edge: three layers of dark, each a little further out, add up to the fog's darkness.
-      const a = 1 - Math.cbrt(1 - this.fogExplored / 255);
-      ctx.fillStyle = `rgba(${C.fog[0]},${C.fog[1]},${C.fog[2]},${a})`;
-      for (const inset of [0.75, 0.5, 0.25]) {
-        const edge = inset === 0.75 ? cone : this.conePath(this.sightCone!, o.x, o.y / k, z, inset);
-        if (!edge) continue;
-        const out = new Path2D();
-        out.rect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-        out.addPath(edge);
-        ctx.save();
-        ctx.clip(out, 'evenodd');
-        ctx.fillRect(o.x, o.y / k, obs.map.width * z, obs.map.height * z);
-        ctx.restore();
-      }
+    const mask = !r.debugRevealAll && this.sightCone ? this.coneMask(this.sightCone, obs) : null;
+    ctx.drawImage(mask ?? this.fogCanvas, o.x, o.y / k, obs.map.width * z, obs.map.height * z);
     }
 
     // Build ghost (over fog so it is always readable).
@@ -1049,12 +1144,13 @@ export class Renderer {
       ctx.restore();
       return;
     }
-    const big = kind === 'hunter' ? 1.7 : 1;
+    const big = kind === 'hunter' ? 1.7 : kind === 'brute' || kind === 'turret' ? (u.type === 'titan' ? 2.8 : 2) : 1;
     const R = rad * big;
     ctx.translate(s.x, s.y);
     ctx.fillStyle = 'rgba(30,15,10,0.3)';
     ctx.beginPath(); ctx.ellipse(R * 0.1, R * 0.15, R * 1.15, R * 0.85, 0, 0, Math.PI * 2); ctx.fill();
     ctx.rotate(face);
+    if (kind === 'turret') { this.drawMortar(R, now, u.id); ctx.restore(); return; }
     // Legs (scuttling while it moves).
     const step = moving ? Math.sin(now / 60 + u.id) * 0.35 : 0;
     ctx.strokeStyle = '#2a1410'; ctx.lineWidth = Math.max(1.2, R * 0.12); ctx.lineCap = 'round';
@@ -1065,10 +1161,44 @@ export class Renderer {
       ctx.moveTo(bx, by); ctx.lineTo(bx + R * (0.25 + k), by + side * R * 0.75);
     }
     ctx.stroke();
-    const body = kind === 'spitter' ? '#7d8a2c' : kind === 'lurker' ? '#6b4a2e' : kind === 'hunter' ? '#3a1616' : '#8c2a20';
-    const shellHi = kind === 'spitter' ? '#c9d65a' : kind === 'lurker' ? '#a77a4c' : kind === 'hunter' ? '#b0302a' : '#d0503c';
+    const LOOKS: Record<string, [string, string]> = {
+      spitter: ['#7d8a2c', '#c9d65a'], lurker: ['#6b4a2e', '#a77a4c'], hunter: ['#3a1616', '#b0302a'], stinger: ['#3c3f66', '#9aa6ff'],
+      bloater: ['#3e3530', '#ff9a3c'], webber: ['#8a7f96', '#d8d0e8'], brute: ['#1c1b22', '#e8e0cc'],
+    };
+    const [body, shellHi] = LOOKS[kind] ?? ['#8c2a20', '#d0503c'];
     ctx.fillStyle = body; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.08);
-    if (kind === 'spitter') {
+    if (kind === 'bloater') {
+      // A round charred sac; the cracks in its belly glow and pulse (faster when close to bursting is shown by its warning circle).
+      const pulse = 0.55 + 0.45 * Math.sin(now / 180 + u.id);
+      ctx.beginPath(); ctx.arc(-R * 0.1, 0, R * 0.85, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = shellHi; ctx.globalAlpha = pulse; ctx.lineWidth = Math.max(1.2, R * 0.12);
+      ctx.beginPath(); ctx.moveTo(-R * 0.6, -R * 0.2); ctx.lineTo(-R * 0.2, 0.05 * R); ctx.lineTo(R * 0.2, -R * 0.25);
+      ctx.moveTo(-R * 0.45, R * 0.4); ctx.lineTo(-R * 0.05, R * 0.3); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(R * 0.7, 0, R * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (kind === 'webber') {
+      // A lean pale body; spindles on its back.
+      ctx.beginPath(); ctx.ellipse(-R * 0.25, 0, R * 0.7, R * 0.45, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(R * 0.55, 0, R * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      for (const [dx, dy] of [[-0.5, -0.18], [-0.2, 0.2], [-0.05, -0.15]]) { ctx.beginPath(); ctx.ellipse(dx! * R, dy! * R, R * 0.16, R * 0.07, now / 200 + dx!, 0, Math.PI * 2); ctx.fill(); }
+    } else if (kind === 'brute') {
+      // A broad black shell; two ivory hammers held out in front.
+      ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.75, R * 0.62, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      for (const side of [-1, 1]) {
+        ctx.beginPath(); ctx.ellipse(R * 0.55, side * R * 0.5, R * 0.32, R * 0.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = body; ctx.beginPath(); ctx.arc(R * 0.5, 0, R * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (kind === 'stinger') {
+      // A narrow body with a long spine raised over its back, pointing forward (where it shoots).
+      ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.75, R * 0.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(R * 0.6, 0, R * 0.28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = shellHi;
+      ctx.beginPath(); ctx.moveTo(-R * 0.9, -R * 0.08); ctx.lineTo(R * 1.25, 0); ctx.lineTo(-R * 0.9, R * 0.08); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = shellHi; ctx.lineWidth = Math.max(1, R * 0.06);
+      ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = -R * (0.55 - i * 0.3); ctx.moveTo(x, -R * 0.36); ctx.lineTo(x, R * 0.36); } ctx.stroke();
+    } else if (kind === 'spitter') {
       // A swollen acid sac behind a small head.
       ctx.beginPath(); ctx.ellipse(-R * 0.25, 0, R * 0.75, R * 0.65, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = shellHi;
@@ -1100,6 +1230,22 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** The mortar: a low fortress shell pressed to the ground, a glowing purple barrel toward where it aims. */
+  private drawMortar(R: number, now: number, id: number): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = '#5a3a22'; ctx.strokeStyle = '#1a0c08'; ctx.lineWidth = Math.max(1, R * 0.07);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.lineTo(Math.cos(a) * R * 0.85, Math.sin(a) * R * 0.75); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#8a5a34';
+    ctx.beginPath(); ctx.ellipse(-R * 0.15, 0, R * 0.5, R * 0.45, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const pulse = 0.6 + 0.4 * Math.sin(now / 260 + id);
+    ctx.fillStyle = '#5a2a5e'; ctx.beginPath(); ctx.ellipse(R * 0.35, 0, R * 0.55, R * 0.22, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = pulse; ctx.fillStyle = '#d27ae0';
+    ctx.beginPath(); ctx.arc(R * 0.85, 0, R * 0.14, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
   private drawUnit(r: RenderInput, u: ObsUnit, p: ObsUnit | undefined, x: number, y: number, now: number): void {
     const { ctx, camera: cam } = this;
     const z = cam.zoom, obs = r.obs;
@@ -1114,7 +1260,7 @@ export class Renderer {
     const want = aiming ? Math.atan2(f!.y - u.y, f!.x - u.x) : moving ? Math.atan2(u.y - p!.y, u.x - p!.x) : (this.face.get(u.id) ?? (u.owner === 0 ? 0 : Math.PI));
     const face = this.turn(u.id, want, 0.3);
     const sel = r.selection.has(u.id);
-    if (def.creature) return this.drawCreature(u, def.creature.kind, s, rad, face, moving, now);
+    if (def.creature) return this.drawCreature(u, def.creature.look ?? def.creature.kind, s, rad, face, moving, now);
 
     ctx.save();
     // shadow
@@ -1334,29 +1480,44 @@ function flag(ctx: CanvasRenderingContext2D, x: number, y: number, col: string):
 }
 
 /** Minimap: terrain, fog, points, buildings, units and the camera frame. */
+/** A minimap's ground and fog, kept until they change (they were redone every frame before). */
+const minimapBase = new WeakMap<HTMLCanvasElement, { cv: HTMLCanvasElement; img: ImageData; px: Uint32Array; vision: Uint8Array; terrain: Uint8Array | number[]; reveal: boolean }>();
+
 export function renderMinimap(canvas: HTMLCanvasElement, obs: Observation, cam: Camera, revealAll: boolean): void {
   const g = canvas.getContext('2d')!;
   const { width, height, terrain } = obs.map;
   const sx = canvas.width / width;
   const sy = canvas.height / height;
-  const img = g.createImageData(canvas.width, canvas.height);
-  for (let py = 0; py < canvas.height; py++)
-    for (let px = 0; px < canvas.width; px++) {
-      const tx = Math.floor(px / sx);
-      const ty = Math.floor(py / sy);
-      const i = ty * width + tx;
-      const v = revealAll ? VISIBLE : obs.vision[i];
-      let r = 203, gg = 187, b = 145;
-      if (terrain[i] === 1) [r, gg, b] = [118, 109, 94];
-      if (v === UNEXPLORED) [r, gg, b] = [18, 20, 28];
-      else if (v !== VISIBLE) [r, gg, b] = [r * 0.5, gg * 0.5, b * 0.55];
-      const k = (py * canvas.width + px) * 4;
-      img.data[k] = r;
-      img.data[k + 1] = gg;
-      img.data[k + 2] = b;
-      img.data[k + 3] = 255;
+  let base = minimapBase.get(canvas);
+  const v = obs.vision;
+  let same = !!base && base.img.width === canvas.width && base.img.height === canvas.height && base.terrain === terrain && base.reveal === revealAll && base.vision.length === v.length;
+  if (same) for (let i = 0; i < v.length; i++) if (base!.vision[i] !== v[i]) { same = false; break; }
+  if (!same) {
+    if (!base || base.img.width !== canvas.width || base.img.height !== canvas.height || base.vision.length !== v.length) {
+      const img = g.createImageData(canvas.width, canvas.height);
+      const cv = document.createElement('canvas');
+      cv.width = canvas.width; cv.height = canvas.height;
+      base = { cv, img, px: new Uint32Array(img.data.buffer), vision: new Uint8Array(v.length), terrain, reveal: revealAll };
+      minimapBase.set(canvas, base);
     }
-  g.putImageData(img, 0, 0);
+    base.vision.set(v); base.terrain = terrain; base.reveal = revealAll;
+    const le = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+    const pack = (r: number, gg: number, b: number) => (le ? (255 << 24) | (b << 16) | (gg << 8) | r : (r << 24) | (gg << 16) | (b << 8) | 255) >>> 0;
+    for (let py = 0; py < canvas.height; py++)
+      for (let px = 0; px < canvas.width; px++) {
+        const tx = Math.floor(px / sx);
+        const ty = Math.floor(py / sy);
+        const i = ty * width + tx;
+        const t = revealAll ? VISIBLE : v[i];
+        let r = 203, gg = 187, b = 145;
+        if (terrain[i] === 1) { r = 118; gg = 109; b = 94; }
+        if (t === UNEXPLORED) { r = 18; gg = 20; b = 28; }
+        else if (t !== VISIBLE) { r = Math.round(r * 0.5); gg = Math.round(gg * 0.5); b = Math.round(b * 0.55); }
+        base.px[py * canvas.width + px] = pack(r, gg, b);
+      }
+    base.cv.getContext('2d')!.putImageData(base.img, 0, 0);
+  }
+  g.drawImage(base!.cv, 0, 0);
   g.font = '700 10px system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';

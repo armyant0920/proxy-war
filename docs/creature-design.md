@@ -1,5 +1,7 @@
 # 蟲族設定（第一關最終版）
 
+> 第 3 版（之後關卡的新怪物）：三家 AI 的設定稿綜合成 10 種，見 `docs/briefs/integration.md`。
+
 12/20 依工作包 `docs/briefs/creatures.md` 收到四份設定稿（Claude、Gemini、Muse、ChatGPT GPT-6），由開發端的 Claude 綜合（使用者授權決定）。比較與各家紀錄見 `docs/briefs/scorecard.md`。
 
 原則（各家共通、採為硬規則）：

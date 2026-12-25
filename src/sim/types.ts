@@ -20,6 +20,8 @@ export interface GameMap {
   points: Vec[];
   /** Set for maps loaded from a map file (src/maps); generated maps have none. */
   file?: { id: string; name: string; hash: string; source: unknown };
+  /** How the floor looks where (ground ids from content `grounds`, an index per tile); picture only. */
+  ground?: { names: string[]; tiles: Uint8Array };
 }
 
 export type Order =
@@ -36,7 +38,17 @@ export type Order =
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
   | { type: 'retreat'; x: number; y: number; resume: Order | null }
   /** A squad mission: go to a mission spot and work it (flip a switch, plant the bomb). No shooting meanwhile. */
-  | { type: 'interact'; objectiveId: EntityId; x: number; y: number; reach: number };
+  | { type: 'interact'; objectiveId: EntityId; x: number; y: number; reach: number }
+  /**
+   * Out of the way of a blast it saw coming (or a pool on the ground): step to a safe spot, wait
+   * there until `until`, then go back to `resume`. Given by the unit's instincts (squad heroes).
+   */
+  | { type: 'dodge'; x: number; y: number; until: number; resume: Order | null }
+  /**
+   * Shoot a thing down (an obstacle: a nest, a gas canister): get within reach of it, and its
+   * weapons fire at it whenever nothing alive is closer to deal with (squad heroes' instincts).
+   */
+  | { type: 'breakProp'; propId: EntityId; x: number; y: number };
 
 export interface Unit {
   id: EntityId;
@@ -73,6 +85,40 @@ export interface Unit {
   radius: number;
   /** Last tick it hit something or was hit (medic stations heal only units out of combat). */
   lastCombat: number;
+  /** Where the one that last hurt it stood, and when (instincts turn to look). */
+  hurtBy?: { x: number; y: number; tick: number; by?: PlayerId };
+  /** Who last threw a blast it had to step out of, from where, and when (it shoots that one first). */
+  shelledBy?: { id: EntityId; x: number; y: number; tick: number };
+  /** The nest (an obstacle id) it came out of (each nest keeps only so many out at once). */
+  home?: EntityId;
+  /**
+   * A creature's job when it sees no hero (squad missions, v0.47): guard its nest, wander near
+   * its crevice, go with its pack to where the squad was last noticed, or follow a leader.
+   */
+  task?: 'guard' | 'wander' | 'pack' | 'escort';
+  /** Its pack (Mission.packs), its crevice (Mission.crevices index), the leader it follows. */
+  pack?: number;
+  crevice?: number;
+  leader?: EntityId;
+  /** Creatures that hold a spot (a brute's room, a mortar's nest): where they keep to. */
+  post?: Vec;
+  /** An armoured creature: where its hard front faces (turns slowly; v0.55.2), and the hp phases it has passed. */
+  face?: Vec;
+  phase?: number;
+  /** A squad hero down, not dead (v0.58.1): it dies at `until` unless a teammate gets it up first (`progress` ticks of help). */
+  downed?: { until: number; progress: number };
+  /** A dodge roll (v0.59): nothing hurts it before this tick; it is in the roll before `rollUntil`. */
+  guardUntil?: number;
+  rollUntil?: number;
+  /** Sent by a step's waves (the step's index; v0.56.2). */
+  stepWave?: number;
+  /** A hero carrying a mission's cargo (its objective id): it cannot fire and walks slower. */
+  carrying?: EntityId;
+  /** A bloater swelling: it bursts (and is gone) at this tick. Already burst: popped. */
+  popAt?: number;
+  popped?: boolean;
+  /** A mortar firing a volley: shots left, when the next goes, at whom. */
+  volley?: { left: number; next: number; target: EntityId };
   /** Timed effects from skills (sorted by skill name; one per skill). */
   buffs: Buff[];
   /** A hero charging an enemy (skill kind "dash"). */
@@ -91,6 +137,8 @@ export interface PendingEffects {
   id: EntityId;
   /** What it is, for the picture: a lob in the air, an area about to go off, a skill being wound up. */
   kind: 'lob' | 'area' | 'cast' | 'then';
+  /** A blow wound up from the caster's body (a slam, a sweep): knocking the caster back or stunning it calls it off (v0.59). */
+  windup?: boolean;
   owner: PlayerId;
   casterId: EntityId;
   skill: string;
@@ -131,6 +179,9 @@ export interface Missile {
   pierce: boolean;
   /** Units already hit (pierce). */
   hit: EntityId[];
+  /** Where it was fired from (a low obstacle right by it does not stop it; v0.57). */
+  ox?: number;
+  oy?: number;
   onHit: Effect[];
   onEnd: Effect[];
 }
@@ -151,6 +202,8 @@ export interface Buff {
   skill: string;
   until: number;
   p: SkillParams;
+  /** Who put it on (a status that hurts over time counts as their damage). */
+  by?: EntityId;
 }
 
 /** A player's hero: progress survives the body's death. */
@@ -166,6 +219,19 @@ export interface HeroState {
   respawnAt: number | null;
   /** Per skill slot: tick it is ready again. */
   readyAt: number[];
+  /**
+   * Skills with a magazine (`p.mag`; v0.58): shots left per slot (absent: full), and the tick each
+   * slot's reload is done (while reloading, its shots left are 0).
+   */
+  ammo?: number[];
+  reloadAt?: number[];
+  /** A special weapon picked up in a squad mission (v0.58.2): an extra skill slot after the hero's own, until its shots run out. */
+  special?: { skill: string; shots: number };
+  /** Tick its next dodge roll is ready (v0.59). */
+  rollAt?: number;
+  /** A squad mission's upgrades on offer now (pick one), and how many level-ups are still owed one (v0.55). */
+  offers?: string[];
+  owed?: number;
 }
 
 /** A delayed area hit (skill kind "strike"). */
@@ -206,6 +272,8 @@ export interface Building {
   complete: boolean;
   queue: UnitType[];
   produceProgress: number;
+  /** A hatching building (def.hatch): ticks each egg of `queue` has been hatching (same order). */
+  eggs?: number[];
   rally: Vec | null;
   /** The capture point whose zone it was built in (null: built by the HQ). */
   pointId: EntityId | null;
@@ -231,6 +299,11 @@ export interface Player {
   hero: HeroState | null;
   /** The side this player is on (head-to-head: its own id; a squad shares one). */
   team: number;
+  /** Its faction (a key of content.factions; v0.60). */
+  faction: string;
+  /** Larvae in its pool and ticks gathered toward the next (factions whose HQ hatches; v0.60). */
+  larvae?: number;
+  larvaProgress?: number;
 }
 
 /** What a player last saw of an enemy building (shown under fog). */
@@ -270,8 +343,19 @@ export interface ShotEvent {
 /** One thing to do on a squad mission. */
 export interface MissionObjective {
   id: EntityId;
-  /** switch: held together with the other switches to open the doors; bomb: plant it; extract: everyone gets here. */
-  kind: 'switch' | 'bomb' | 'extract';
+  /**
+   * switch: held together with the other switches of its step to open doors; bomb: plant it;
+   * extract: everyone gets here; hold: keep a hero in the zone (no creature in it) until the time
+   * is up; cargo: pick it up and carry it to the `drop`; sample: walk over it; hunt: these
+   * creatures fall (v0.55); survive: stay alive until the time is up (v0.60; nothing to stand on).
+   */
+  kind: 'switch' | 'bomb' | 'extract' | 'hold' | 'cargo' | 'drop' | 'sample' | 'hunt' | 'survive';
+  /** Which step of the mission it belongs to (only that step's objectives can be worked). */
+  step: number;
+  /** cargo: the hero carrying it (0: on the ground). */
+  carrier?: EntityId;
+  /** hunt: the creatures to bring down. */
+  targets?: EntityId[];
   x: number;
   y: number;
   /** How close a hero must stand. */
@@ -280,15 +364,27 @@ export interface MissionObjective {
   hold: number;
   /** Ticks of work done. */
   progress: number;
-  /** The hero working it now (0: nobody), and its hp then (taking damage stops the work). */
+  /** The hero working it now (0: nobody), and its hp then (taking damage slows the work). */
   by: EntityId;
   byHp: number;
+  /** Until this tick the work goes at half speed: the worker was hit (v0.48). */
+  slowUntil: number;
   done: boolean;
 }
 
 export interface Mission {
-  /** door: open the doors (switches); bomb: plant it; extract: get out before it goes off. */
-  phase: 'door' | 'bomb' | 'extract' | 'won' | 'lost';
+  /**
+   * What the current step is about (door: switches; bomb: plant it; extract: get out; hold:
+   * hold a zone; carry: carry cargo; hunt: bring down creatures; collect: pick up samples).
+   */
+  phase: MissionPhase;
+  /** The level's steps in order (each: what it is and what to tell the squad), and the current one. */
+  steps: { do: LevelStep['do']; text: string; opens?: string; waves?: LevelStep['waves'] }[];
+  /** When the current step started, for its waves, and how many it has sent (v0.56.2). */
+  stepAt?: { step: number; tick: number; sent: number };
+  step: number;
+  /** Doors by group (layout character): opened by a switches step. */
+  doorGroups: Record<string, EntityId[]>;
   objectives: MissionObjective[];
   /** The squad's seats (one hero each) and the creatures' seat. */
   squad: PlayerId[];
@@ -300,16 +396,42 @@ export interface Mission {
   bombTimer: number;
   /** Tick the bomb goes off (once planted). */
   bombAt: number | null;
-  /** Props that open when the switches are done. */
-  doors: string;
   /** Seats played by a person: their heroes get no instincts (they move them). The first one leads. */
   humans: PlayerId[];
+  /** The mission's clock is running (see Level.waitForOrders); until then nextWave and boss.at count from its start. */
+  begun: boolean;
   /** Where creatures come from (nests), the waves' settings in ticks, and the next wave. */
   nests: Vec[];
-  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number } | null;
+  /** How many built nests (obstacles marked `nest`) the level started with. */
+  builtNests: number;
+  waves: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery: number; perNest: number; rallyAt: number } | null;
   nextWave: number;
+  /** Ticks a hit slows work on a switch or the bomb. */
+  hurtSlow: number;
+  /** Where the creatures last noticed the squad (seen, heard firing, hurt by it), and when (v0.47). */
+  lastSeen: { x: number; y: number; tick: number } | null;
+  /** Packs out of a nest: where they are going, since when, and until when they search there. */
+  packs: { id: number; x: number; y: number; at: number; searchUntil: number | null }[];
+  nextPack: number;
+  /** The newest sighting a pack has already searched (no pack is sent after it again). */
+  searched: number;
+  /** Cracks in the ground that let out a few wandering creatures now and then (ticks; v0.47). */
+  crevices: Vec[];
+  creviceWaves: { every: number; size: number; cap: number; kinds: string[] } | null;
+  nextCrevice: number;
   /** The hunter: its settings in ticks, the unit now on the field, when it comes (back), how often it fell. */
   boss: { type: string; back: number; grow: number; unitId: EntityId | null; at: number | null; falls: number } | null;
+  /** Supplies on the ground (what left them: a prop type), and the last ones taken (v0.55.1). */
+  pickups?: { id: EntityId; kind: string; x: number; y: number }[];
+  taken?: { by: PlayerId; kind: string; tick: number };
+  /** Heroes go down before they die (ticks: how long they last down, how long a teammate takes to get them up; v0.58.1). */
+  downed?: { bleed: number; revive: number };
+  /** Squad XP and level for this mission only (v0.55; see Level.growth). */
+  growth?: { xp: number; level: number; levels: number[]; pool: string[]; step: number };
+  /** Creatures each squad seat brought down (index: place in `squad`; the last hit counts; v0.60). */
+  tally: { kills: number[] };
+  /** Teammates leave what is in front of the leader to the leader (see Level.leaderFirst). */
+  leaderFirst?: boolean;
 }
 
 /**
@@ -318,16 +440,88 @@ export interface Mission {
  * site, `X` the way out, `r` `c` `x` obstacles (rocks, cover 2 wide, crate), `n` a nest, and any
  * character listed in `creatures` a creature of that type.
  */
+export type MissionPhase = 'door' | 'bomb' | 'extract' | 'hold' | 'carry' | 'hunt' | 'collect' | 'survive' | 'won' | 'lost';
+
+/**
+ * One step of a level's mission (v0.55), done in order. `at`/`to`/`target`: layout characters
+ * (defaults: switches S opening doors D, bomb B, extract X, hold Z, carry K to Y, collect Q).
+ * `text`: what the squad is told when the step starts (plain words; a default otherwise).
+ */
+export interface LevelStep {
+  do: 'switches' | 'bomb' | 'hold' | 'carry' | 'hunt' | 'collect' | 'extract' | 'survive';
+  at?: string;
+  to?: string;
+  /** hunt: the layout character of the creatures to bring down. */
+  target?: string;
+  /** switches: the door group (layout character) they open. */
+  opens?: string;
+  /**
+   * hold: seconds to hold the zone; its radius in tiles (default 3). collect: seconds to take each
+   * sample (0: walk over it). survive (v0.60): seconds to stay alive; then the next step (nothing
+   * to stand on or work: its `waves` are the point, and they come for whichever hero is nearest).
+   */
+  /**
+   * While this step runs (v0.56.2): every `every` seconds `size` creatures (of `kinds`) come out
+   * of the hidden spots and cracks (`n`, `v`) out of sight and charge its spot; at most `cap`
+   * of them out at once (default 3 × size).
+   */
+  waves?: { every: number; size: number; kinds: string[]; cap?: number };
+  seconds?: number;
+  radius?: number;
+  text?: string;
+}
+
 export interface Level {
+  /**
+   * Supplies lying on the ground from the start: a layout character → the prop type whose `drop`
+   * says what they give (v0.60.2). Not given: `{ W: 'arms' }`, as before.
+   */
+  supplies?: Record<string, string>;
   name: string;
+  /** The mission, step by step (v0.55). Absent: switches (if any), the bomb, then the way out. */
+  steps?: LevelStep[];
+  /**
+   * Squad growth in this level only (v0.55): squad XP needed for each level (index = level - 1,
+   * so it starts at 0), XP for each step done, and the upgrades (talent ids) offered three at a
+   * time. Bugs give their `creature.xp`, obstacles their `xp` (a hive). `kit` (v0.60): talents
+   * every hero has from the start of this level.
+   */
+  growth?: { levels: number[]; step?: number; pool: string[]; kit?: string[] };
+  /**
+   * With a person leading (v0.60): teammates do not pick, by themselves, bugs that are in front
+   * of the leader and not yet close to anyone: those are the leader's to shoot. Off while the
+   * leader is down or badly hurt. Absent: teammates shoot whatever they see, as before.
+   */
+  leaderFirst?: boolean;
+  /** A one-round game (menus and the end screen only: a score, a best list, "again"; v0.60). */
+  arcade?: boolean;
+  /** A hero brought to 0 hp goes down first (v0.58.1): seconds it lasts down, seconds a teammate next to it takes to get it up. */
+  downed?: { bleed: number; revive: number };
+  /** One or two plain sentences for the level list: what is special here. */
+  brief?: string;
   /** The squad's hero (all four the same for now). */
   hero: string;
   /** Creatures placed on the map: layout character → unit type (e.g. "m": a swarm creature). */
   creatures: Record<string, string>;
   /** Fresh creatures over time from the nests (`n`), out of the squad's sight. */
-  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number };
+  waves?: { first: number; every: number; size: number; cap: number; kinds: string[]; extractEvery?: number; perNest?: number; rallyAt?: number };
+  /** Crevices (`v`): every so often a few creatures crawl out of each and wander near it, at most `cap` per crevice. */
+  crevices?: { first: number; every: number; size: number; cap: number; kinds: string[] };
   /** A hunter that comes for the squad, and comes back stronger each time it falls. */
   boss?: { type: string; after: number; back: number; grow: number };
+  /**
+   * The mission's clock (waves, the hunter) waits for the squad to start it (a `startMission`
+   * command, or the first `interact`): the leader gives orders first. Creatures placed on the
+   * map are there from the start all the same.
+   */
+  waitForOrders?: boolean;
+  /** Seconds a hit slows a switch or the bomb to half speed (default 1.5; v0.48). */
+  hurtSlow?: number;
+  /**
+   * How the floor looks (content `grounds`; picture only): `default` everywhere, and in
+   * `layout` (same size as the level's) each character listed in `key` is that ground.
+   */
+  ground?: { default: string; key?: Record<string, string>; layout?: string[] };
   /** Seconds. */
   respawn: number;
   switchHold: number;

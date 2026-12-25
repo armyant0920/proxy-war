@@ -201,6 +201,16 @@
         "$ref": "#/definitions/prop"
       }
     },
+    "grounds": {
+      "type": "object",
+      "description": "地表外觀（選填，只影響畫面）：底色、斑塊、花紋、散落的痕跡；格式見 docs/content.md「地表」",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/ground"
+      }
+    },
     "heroRules": {
       "type": "object",
       "required": [
@@ -290,6 +300,37 @@
           "minimum": 0,
           "maximum": 600,
           "description": "多久沒受傷才開始回血（秒）"
+        }
+      }
+    },
+    "factions": {
+      "type": "object",
+      "description": "陣營（選填）；key 是 id，第一個是預設。建築與英雄用 faction 欄位標明屬於哪個陣營；每個陣營要有一座自己的主堡（main），所有主堡大小相同。沒有這張表就是單一陣營",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "名稱"
+          },
+          "startUnits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "開局送的單位 id（沒寫就用最外層的 startUnits）"
+          },
+          "text": {
+            "type": "string",
+            "description": "給 AI 看的一句英文說明（這個陣營怎麼打）"
+          }
         }
       }
     }
@@ -414,6 +455,32 @@
               "maximum": 50
             }
           }
+        },
+        "splash": {
+          "type": "object",
+          "required": [
+            "radius",
+            "mult"
+          ],
+          "description": "選填：濺射。打中目標時，目標周圍 radius 格內的其他敵方單位也受 mult 倍傷害（建築不受影響）",
+          "properties": {
+            "radius": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 10,
+              "description": "濺射半徑（格）"
+            },
+            "mult": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "濺射傷害倍率"
+            }
+          }
+        },
+        "text": {
+          "type": "string",
+          "description": "給 AI 看的一句英文說明（這個單位或建築拿來做什麼）；不影響遊戲"
         }
       }
     },
@@ -544,6 +611,54 @@
             }
           },
           "description": "範圍治療；沒有這欄就不治療"
+        },
+        "income": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "選填：每秒收入。主堡寫了就取代經濟的主堡收入；採集點寫了就取代據點收入"
+        },
+        "hatch": {
+          "type": "object",
+          "required": [
+            "every",
+            "max"
+          ],
+          "description": "選填：幼體池。這座建築不排隊生產，而是花幼體成批孵化：自己和每個有收入的據點每 every 秒各補 1 隻幼體，上限 max ＋ 每個有收入的據點 perPoint；下令生產扣幼體（人口數，至少 1），所有卵同時孵",
+          "properties": {
+            "every": {
+              "type": "number",
+              "minimum": 0.05,
+              "maximum": 600,
+              "description": "幾秒補一隻幼體"
+            },
+            "max": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "幼體上限（沒有據點時）"
+            },
+            "perPoint": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 200,
+              "description": "每個有收入的據點多幾隻上限"
+            },
+            "start": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 200,
+              "description": "開局有幾隻"
+            }
+          }
+        },
+        "text": {
+          "type": "string",
+          "description": "給 AI 看的一句英文說明（這個單位或建築拿來做什麼）；不影響遊戲"
+        },
+        "faction": {
+          "type": "string",
+          "description": "屬於哪個陣營（factions 的 id）；沒寫就是第一個陣營"
         }
       }
     },
@@ -714,6 +829,10 @@
           },
           "additionalProperties": false,
           "description": "等級 → 兩個天賦二選一"
+        },
+        "faction": {
+          "type": "string",
+          "description": "屬於哪個陣營（factions 的 id）；沒寫就是第一個陣營"
         }
       }
     },
@@ -796,6 +915,27 @@
         "unbreakable": {
           "type": "boolean",
           "description": "打不壞（例如只有任務能打開的閘門）"
+        },
+        "creep": {
+          "type": "object",
+          "required": [
+            "ground",
+            "radius"
+          ],
+          "properties": {
+            "ground": {
+              "type": "string"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 12
+            }
+          },
+          "description": "站著時周圍地面變成這種地表（例如蟲巢的肉質）"
+        },
+        "nest": {
+          "type": "boolean"
         }
       }
     },
@@ -1344,6 +1484,101 @@
           }
         }
       ]
+    },
+    "ground": {
+      "type": "object",
+      "required": [
+        "name",
+        "base"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "patches": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        },
+        "pattern": {
+          "type": "object",
+          "required": [
+            "kind",
+            "color"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "plates",
+                "grate",
+                "cells",
+                "stripes"
+              ]
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "light": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 8
+            }
+          }
+        },
+        "marks": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "color",
+              "density"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "speck",
+                  "tuft",
+                  "pebble",
+                  "crack",
+                  "stain",
+                  "rivet",
+                  "bubble",
+                  "vein",
+                  "scratch"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "density": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0.03,
+                "maximum": 2
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

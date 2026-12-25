@@ -18,13 +18,19 @@ function context(): AudioContext | null {
   return ctx;
 }
 
+/** The page's audio, once the player has let it start (null before that, or without Web Audio). */
+export function runningContext(): AudioContext | null {
+  const c = context();
+  return c && c.state === 'running' ? c : null;
+}
+
 /** Call from a touch or key handler: lets sound play from then on. */
 export function unlockAudio(): void {
   const c = context();
   if (c && c.state === 'suspended') void c.resume();
 }
 
-function noiseBuffer(c: BaseAudioContext): AudioBuffer {
+export function noiseBuffer(c: BaseAudioContext): AudioBuffer {
   if (noise && noise.sampleRate === c.sampleRate) return noise;
   const b = c.createBuffer(1, c.sampleRate, c.sampleRate);
   const d = b.getChannelData(0);

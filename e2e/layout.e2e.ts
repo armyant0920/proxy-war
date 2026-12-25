@@ -59,6 +59,10 @@ describe('layout', () => {
       await page.tap('[data-action=mmMore]');
       await page.tap('#mmPanel [data-action=mmHeroLab]');
       await page.waitForSelector('#herolab:not([hidden])');
+      // Folded into 「☰ 選單」 on a phone (v0.47.2): the field gets the whole screen; opened, every button is on screen.
+      const full = await page.evaluate(() => document.querySelector('#herolab .hl-stage')!.getBoundingClientRect().height);
+      expect(full).toBeGreaterThan(vp.height * 0.95);
+      await page.tap('#herolab .hl-menu');
       const n = await page.locator('#herolab .hl-top button').count();
       expect(n).toBeGreaterThan(8);
       const off = await page.evaluate(() => [...document.querySelectorAll('#herolab .hl-top button')]
@@ -66,8 +70,6 @@ describe('layout', () => {
         .filter((el) => { const r = el.getBoundingClientRect(); return !(r.width > 0 && r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5); })
         .map((el) => el.textContent));
       expect(off).toEqual([]);
-      const stage = await page.evaluate(() => document.querySelector('#herolab .hl-stage')!.getBoundingClientRect().height);
-      expect(stage).toBeGreaterThan(vp.height * 0.6);
       await page.tap('#herolab [data-hl=close]');
       await page.waitForSelector('#herolab', { state: 'hidden' });
       await page.context().close();

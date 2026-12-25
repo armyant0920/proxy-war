@@ -1,15 +1,17 @@
-import { unitDef, buildingDef, heroDef, hasDef } from './defs';
+import { unitDef, buildingDef, heroDef, hasDef, factionOf, isMain } from './defs';
 import { DETACHMENT, MODES, STANCES, TACTICS, type HeroId, type BuildingType, type Stance, type UnitType } from './config';
 import { buildingCenter, dist } from './geometry';
 import { createBuilding, footprintFree, getBuilding, getEntity, populationOf } from './entities';
 import { buildingVisibleTo, unitVisibleTo, UNEXPLORED } from './fog';
-import { zoneBuildings } from './economy';
-import { chooseTalent, pendingTalents, pickHero, useSkill } from './heroes';
+import { larvaCost, zoneBuildings } from './economy';
+import { chooseTalent, pendingTalents, pickHero, reloadSkill, useSkill } from './heroes';
 import { nearestWalkable } from './map';
 import { resetMotion } from './units';
 import type { EntityId, GameState, PlayerId, Unit } from './types';
 import { allied } from './teams';
-import { startInteract } from './mission';
+import { beginMission, startInteract } from './mission';
+import { chooseUpgrade } from './growth';
+import { roll } from './roll';
 
 /**
  * Every way of controlling the game. Human UI, scripted bots and AI agents
@@ -24,6 +26,10 @@ export type CommandBody =
   | { type: 'steer'; unitIds: EntityId[]; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
   /** Squad mission: your hero goes to a mission spot and works it (see Mission). Moving or new orders stop it. */
   | { type: 'interact'; objectiveId: EntityId }
+  /** Squad missions: start the mission's clock (waves, the hunter) when the level waits for orders. */
+  | { type: 'startMission' }
+  /** Shoot an obstacle down (a nest, a gas canister): units go within reach, their weapons do the rest. */
+  | { type: 'breakProp'; unitIds: EntityId[]; propId: EntityId }
   | { type: 'capture'; unitIds: EntityId[]; pointId: EntityId }
   /** Hold a post (a spot, or a capture point): fight what comes near, chase no further, return. */
   | { type: 'guard'; unitIds: EntityId[]; x?: number; y?: number; pointId?: EntityId }
@@ -32,10 +38,14 @@ export type CommandBody =
   | { type: 'build'; buildingType: BuildingType; tx: number; ty: number }
   | { type: 'setRally'; buildingId: EntityId; x: number; y: number }
   | { type: 'setStance'; unitIds: EntityId[]; stance: Stance }
-  /** Heroes: pick one (once; the hero appears at the HQ), cast a skill slot, take a talent option (0 or 1). */
+  /** Heroes: pick one (once; the hero appears at the HQ), cast a skill slot, take a talent option (0 or 1; a squad mission's upgrades 0, 1 or 2). */
   | { type: 'pickHero'; hero: HeroId }
   | { type: 'useSkill'; slot: number; x?: number; y?: number; targetId?: EntityId }
   | { type: 'chooseTalent'; option: number }
+  /** Reload a hero skill with a magazine (v0.58). */
+  | { type: 'reload'; slot: number }
+  /** A dodge roll the way given (zero: the way the hero faces); v0.59. */
+  | { type: 'roll'; dx: number; dy: number }
   /** Lead only: hand units to a new detachment with a mission and a share (%) of the side's order budget. */
   | { type: 'createDetachment'; name: string; unitIds: EntityId[]; share: number; mission?: string }
   | { type: 'updateDetachment'; detachmentId: EntityId; name?: string; mission?: string; share?: number }
@@ -51,6 +61,7 @@ export type Command = CommandBody & { note?: string };
 
 export type RejectReason =
   | 'GAME_OVER'
+  | 'CARRYING'
   | 'BAD_ARGS'
   | 'NO_UNITS'
   | 'TARGET_INVALID'
@@ -58,6 +69,7 @@ export type RejectReason =
   | 'BUILDING_NOT_READY'
   | 'CANNOT_PRODUCE'
   | 'QUEUE_FULL'
+  | 'NO_LARVAE'
   | 'NOT_ENOUGH_RESOURCES'
   | 'POP_CAP'
   | 'QUEUE_EMPTY'
@@ -267,11 +279,19 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       if (!b || b.owner !== pid) return reject('NOT_YOUR_BUILDING');
       if (!b.complete) return reject('BUILDING_NOT_READY');
       if (!(hasDef(state.content.units, cmd.unitType)) || !buildingDef(state, b.type).produces.includes(cmd.unitType)) return reject('CANNOT_PRODUCE');
-      if (b.queue.length >= state.content.economy.maxQueue) return reject('QUEUE_FULL');
+      // A hatching building takes larvae instead of a place in a queue (as many eggs as there are larvae).
+      const hatches = !!buildingDef(state, b.type).hatch;
+      if (!hatches && b.queue.length >= state.content.economy.maxQueue) return reject('QUEUE_FULL');
       const def = unitDef(state, cmd.unitType);
       if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
       const pop = populationOf(state, pid);
       if (pop.used + pop.queued + def.pop > state.content.economy.popCap) return reject('POP_CAP');
+      if (hatches) {
+        const need = larvaCost(state, cmd.unitType);
+        if ((player.larvae ?? 0) < need) return reject('NO_LARVAE');
+        player.larvae = (player.larvae ?? 0) - need;
+        (b.eggs ??= []).push(0);
+      }
       player.resources -= def.cost;
       b.queue.push(cmd.unitType);
       return { ok: true };
@@ -282,13 +302,17 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
       const t = b.queue.pop();
       if (!t) return reject('QUEUE_EMPTY');
       player.resources += unitDef(state, t).cost;
+      if (buildingDef(state, b.type).hatch) {
+        b.eggs?.pop();
+        player.larvae = (player.larvae ?? 0) + larvaCost(state, t);
+      }
       if (b.queue.length === 0) b.produceProgress = 0;
       return { ok: true };
     }
     case 'build': {
       if (!hasDef(state.content.buildings, cmd.buildingType)) return reject('NOT_BUILDABLE');
       const def = buildingDef(state, cmd.buildingType);
-      if (!def.buildable) return reject('NOT_BUILDABLE');
+      if (!def.buildable || !factionOf(state, pid).buildings.includes(cmd.buildingType)) return reject('NOT_BUILDABLE');
       if (!Number.isInteger(cmd.tx) || !Number.isInteger(cmd.ty)) return reject('BAD_ARGS');
       if (player.resources < def.cost) return reject('NOT_ENOUGH_RESOURCES');
       const r = canPlaceBuilding(state, pid, cmd.buildingType, cmd.tx, cmd.ty);
@@ -301,10 +325,41 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     case 'pickHero': {
       if (player.hero) return reject('ALREADY_PICKED');
       if (!hasDef(state.content.heroes, cmd.hero)) return reject('BAD_HERO');
+      // (A mission or the test area hands out its own heroes: no faction there.)
+      if (!state.mission && !state.sandbox && !factionOf(state, pid).heroes.includes(cmd.hero)) return reject('BAD_HERO');
       return pickHero(state, pid, cmd.hero) ? { ok: true } : reject('BLOCKED');
+    }
+    case 'startMission': {
+      if (!state.mission) return reject('NO_MISSION');
+      if (!state.mission.squad.includes(pid)) return reject('NOT_NOW');
+      beginMission(state);
+      return { ok: true };
+    }
+    case 'breakProp': {
+      const p = state.props.find((x) => x.id === cmd.propId && x.hp > 0);
+      if (!p || state.content.props[p.type]?.unbreakable) return reject('TARGET_INVALID');
+      const units = ownUnits(state, pid, cmd.unitIds);
+      if (!units.length) return reject('NO_UNITS');
+      for (const u of units) {
+        u.order = { type: 'breakProp', propId: p.id, x: p.tx + p.w / 2, y: p.ty + p.h / 2 };
+        u.targetId = null;
+        u.path = null;
+        u.pathGoal = null;
+      }
+      return { ok: true };
     }
     case 'interact': {
       const err = startInteract(state, pid, cmd.objectiveId);
+      return err ? reject(err) : { ok: true };
+    }
+    case 'roll': {
+      if (!Number.isFinite(cmd.dx) || !Number.isFinite(cmd.dy)) return reject('BAD_ARGS');
+      const err = roll(state, pid, cmd.dx, cmd.dy);
+      return err ? reject(err) : { ok: true };
+    }
+    case 'reload': {
+      if (!Number.isInteger(cmd.slot)) return reject('BAD_ARGS');
+      const err = reloadSkill(state, pid, cmd.slot);
       return err ? reject(err) : { ok: true };
     }
     case 'useSkill': {
@@ -315,6 +370,7 @@ export function applyCommand(state: GameState, pid: PlayerId, cmd: Command): Com
     case 'chooseTalent': {
       if (!player.hero) return reject('NO_HERO');
       if (!pendingTalents(state, player.hero)) return reject('NO_TALENT_PENDING');
+      if (player.hero.offers?.length) return chooseUpgrade(state, pid, cmd.option) ? { ok: true } : reject('BAD_ARGS');
       return chooseTalent(state, pid, cmd.option) ? { ok: true } : reject('BAD_ARGS');
     }
     case 'setStance': {
@@ -411,6 +467,6 @@ export function canPlaceBuilding(
     return { ok: true, zone: zone.id };
   }
   if (zone) return { ok: true, zone: zone.id };
-  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && b.type === state.content.hq && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= state.content.buildRadius);
+  const nearHq = state.buildings.some((b) => b.owner === pid && b.hp > 0 && isMain(state, b.type) && dist(buildingCenter(b).x, buildingCenter(b).y, c.x, c.y) <= state.content.buildRadius);
   return nearHq ? { ok: true } : reject('OUT_OF_RANGE');
 }

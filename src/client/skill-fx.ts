@@ -5,7 +5,9 @@ import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { Camera, playerColor } from './view';
 
 interface Flash {
-  kind: 'area' | 'impact' | 'muzzle' | 'crumble';
+  kind: 'area' | 'impact' | 'muzzle' | 'crumble' | 'splat';
+  /** impact: it hit a bug (ichor sprays out, not sparks). */
+  bug?: boolean;
   x: number;
   y: number;
   dx: number;
@@ -51,14 +53,23 @@ export class SkillFx {
   private flashes: Flash[] = [];
   /** Hit flash per unit id (ms), for the white blink. */
   readonly hitAt = new Map<number, number>();
+  /** The way the last shot that hit each unit was flying (a 3D body flinches with it). */
+  readonly hitDir = new Map<number, { dx: number; dy: number }>();
   /** Obstacles drawn by something else (3D): only their cracks' health bar is drawn here. */
   propBodies = true;
   /** Pixels from a unit's feet up to where marks over its head go. */
   headLift: (u: ObsUnit, zoom: number) => number = (_u, z) => z * 0.75;
+  /** Draw bullets in flight here (false: a 3D layer draws them at gun height). */
+  drawShots: () => boolean = () => true;
+  /** How far up from the ground a hit's flash goes (where the shot was flying, in the 3D view). */
+  impactLift: (zoom: number) => number = () => 0;
+  /** Draw the flash where a shooter fires (false: its 3D model flashes at its own gun). */
+  flashFor: (shooterId: number) => boolean = () => true;
 
   reset(): void {
     this.flashes = [];
     this.hitAt.clear();
+    this.hitDir.clear();
   }
 
   /** Events of one tick: the ones with `fx` are ours (returns true if this event was handled). */
@@ -68,11 +79,15 @@ export class SkillFx {
     const dx = (e.x2 - e.x1) / len, dy = (e.y2 - e.y1) / len;
     const owner = obs.units.find((u) => u.id === e.shooterId)?.owner ?? 0;
     if (e.fx === 'area') {
+      // A field that stands and works quietly (a thing thrown down to use, e.g. stasis): no blast each time it acts.
+      if (obs.content.skills[e.skill ?? '']?.item) return true;
       this.flashes.push({ kind: 'area', x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: e.shape === 'circle' ? 650 : 380, seed });
     } else if (e.fx === 'impact') {
-      this.flashes.push({ kind: 'impact', x: e.x2, y: e.y2, dx, dy, r: 0.5, owner, born: now, life: 320, seed });
-      if (e.targetId) this.hitAt.set(e.targetId, now);
-    } else if (e.fx === 'cast') {
+      const t = e.targetId ? obs.units.find((u) => u.id === e.targetId) : undefined;
+      const bug = !!t && !obs.allies.includes(t.owner);
+      this.flashes.push({ kind: 'impact', x: e.x2, y: e.y2, dx, dy, r: 0.5, owner, born: now, life: bug ? 420 : 320, seed, bug });
+      if (e.targetId) { this.hitAt.set(e.targetId, now); this.hitDir.set(e.targetId, { dx, dy }); }
+    } else if (e.fx === 'cast' && this.flashFor(e.shooterId)) {
       this.flashes.push({ kind: 'muzzle', x: e.x1, y: e.y1, dx, dy, r: 0.6, owner, born: now, life: 160, seed });
     }
     return true;
@@ -91,6 +106,14 @@ export class SkillFx {
       const h = was.get(p.id);
       if (h !== undefined && p.hp < h) this.flashes.push({ kind: 'crumble', x: p.tx + p.w / 2, y: p.ty + p.h / 2, dx: p.w, dy: p.h, r: Math.max(p.w, p.h) * 0.35, owner: 0, born: now, life: 450, seed: p.id + now });
     }
+    // Bugs killed where you can see them: a burst of ichor.
+    const live2 = new Set(obs.units.map((u) => u.id));
+    const w = obs.map.width;
+    for (const u of prev.units) {
+      if (live2.has(u.id) || obs.allies.includes(u.owner) || obs.vision[Math.floor(u.y) * w + Math.floor(u.x)] !== 2) continue;
+      const big = Math.max(0.5, (obs.content.units[u.type]?.radius ?? 0.35) * 2.2);
+      this.flashes.push({ kind: 'splat', x: u.x, y: u.y, dx: 0, dy: 0, r: big, owner: u.owner, born: now, life: 650, seed: u.id });
+    }
     // Hit flashes for units whose hp dropped (skills hurt without a shot event of their own).
     const before = new Map(prev.units.map((u) => [u.id, u.hp]));
     for (const u of obs.units) {
@@ -106,7 +129,17 @@ export class SkillFx {
     for (const p of obs.pending ?? []) {
       const k = p.totalTicks > 0 ? 1 - p.inTicks / p.totalTicks : 1;
       const col = playerColor(p.owner);
-      if (p.kind === 'area' && p.shape) {
+      if (p.kind === 'area' && p.shape && obs.content.skills[p.skill]?.item) {
+        // A helpful field standing on the ground: calm blue, slowly breathing (not a warning).
+        ctx.save();
+        shapePath(ctx, cam, p.shape.shape, p.x, p.y, p.dx, p.dy, p.shape.radius, p.shape.angle, p.shape.width);
+        ctx.fillStyle = `rgba(80,160,255,${0.1 + 0.04 * Math.sin(now / 260)})`;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.5, z * 0.06);
+        ctx.strokeStyle = 'rgba(140,200,255,0.75)';
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.kind === 'area' && p.shape) {
         // A warning: the shape, filling up until it goes off.
         ctx.save();
         shapePath(ctx, cam, p.shape.shape, p.x, p.y, p.dx, p.dy, p.shape.radius, p.shape.angle, p.shape.width);
@@ -140,7 +173,8 @@ export class SkillFx {
         const at = u ? { x: u.x, y: u.y } : { x: p.x, y: p.y };
         const c = cam.toScreen(at.x, at.y);
         ctx.save();
-        ctx.strokeStyle = '#fff2b0';
+        // An enemy's wind-up is a warning (where its shot will go): red.
+        ctx.strokeStyle = obs.allies?.includes(p.owner) === false ? '#ff6a4a' : '#fff2b0';
         ctx.lineWidth = Math.max(2, z * 0.09);
         ctx.globalAlpha = 0.9;
         ctx.beginPath(); ctx.arc(c.x, c.y, z * (1.2 - 0.6 * k), 0, TAU); ctx.stroke();
@@ -160,7 +194,7 @@ export class SkillFx {
     const z = cam.zoom;
     // Shots in flight: a bright tracer.
     const before = new Map((prev?.missiles ?? []).map((m) => [m.id, m]));
-    for (const m of obs.missiles ?? []) {
+    for (const m of this.drawShots() ? obs.missiles ?? [] : []) {
       const p = before.get(m.id);
       const x = p ? p.x + (m.x - p.x) * alpha : m.x;
       const y = p ? p.y + (m.y - p.y) * alpha : m.y;
@@ -249,8 +283,33 @@ export class SkillFx {
             ctx.stroke();
           }
         }
+      } else if (f.kind === 'impact' && f.bug) {
+        // Into a bug: a white pop, and ichor spraying out the far side.
+        const c = cam.toScreen(f.x, f.y);
+        c.y -= this.impactLift(z) * 0.8;
+        if (a < 0.35) { ctx.fillStyle = `rgba(255,255,240,${1 - a / 0.35})`; ctx.beginPath(); ctx.arc(c.x, c.y, z * 0.22 * (1 + a * 2), 0, TAU); ctx.fill(); }
+        const base = Math.atan2(f.dy, f.dx);
+        for (let i = 0; i < 7; i++) {
+          const ang = base + (((f.seed * 7 + i * 13) % 11) / 11 - 0.5) * 1.6;
+          const d = z * (0.15 + a * (0.5 + ((i * 5 + f.seed) % 4) * 0.12));
+          ctx.fillStyle = `rgba(${150 + (i % 3) * 20},${215 - (i % 2) * 30},70,${k})`;
+          const s = Math.max(1.5, z * 0.07 * (1 - a * 0.5));
+          ctx.beginPath(); ctx.arc(c.x + Math.cos(ang) * d, c.y + Math.sin(ang) * d + z * a * a * 0.4, s, 0, TAU); ctx.fill();
+        }
+      } else if (f.kind === 'splat') {
+        // A bug killed: a wet burst and a stain that fades.
+        const c = cam.toScreen(f.x, f.y);
+        ctx.fillStyle = `rgba(110,160,50,${0.35 * k})`;
+        ctx.beginPath(); ctx.ellipse(c.x, c.y, z * f.r * (0.6 + a * 0.4), z * f.r * (0.45 + a * 0.3), 0, 0, TAU); ctx.fill();
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * TAU + f.seed;
+          const d = z * f.r * (0.3 + a * (0.9 + (i % 3) * 0.25));
+          ctx.fillStyle = `rgba(${160 + (i % 3) * 25},220,80,${k})`;
+          ctx.beginPath(); ctx.arc(c.x + Math.cos(ang) * d, c.y + Math.sin(ang) * d - z * a * (1 - a) * 1.2, Math.max(1.5, z * 0.09 * (1 - a * 0.6)), 0, TAU); ctx.fill();
+        }
       } else if (f.kind === 'impact') {
         const c = cam.toScreen(f.x, f.y);
+        c.y -= this.impactLift(z);
         ctx.fillStyle = `rgba(255,245,200,${k})`;
         ctx.beginPath(); ctx.arc(c.x, c.y, z * 0.25 * (1 + a), 0, TAU); ctx.fill();
         ctx.strokeStyle = `rgba(255,200,90,${k})`;
@@ -309,7 +368,7 @@ export class SkillFx {
         star(ctx, sx, sy, Math.max(3, z * 0.13), '#ffe066');
       }
     }
-    if (st.includes('slow')) {
+    if (st.includes('slow') || st.includes('stasis')) {
       ctx.strokeStyle = 'rgba(120,200,255,0.85)';
       ctx.lineWidth = Math.max(1.5, z * 0.06);
       ctx.setLineDash([z * 0.12, z * 0.1]);
@@ -423,6 +482,23 @@ function drawProp(ctx: CanvasRenderingContext2D, cam: Camera, p: NonNullable<Obs
     ctx.strokeRect(s.x + z * 0.08, s.y + z * 0.08, w - z * 0.16, h - z * 0.16);
     ctx.beginPath(); ctx.moveTo(s.x + z * 0.1, s.y + z * 0.1); ctx.lineTo(s.x + w - z * 0.1, s.y + h - z * 0.1);
     ctx.moveTo(s.x + w - z * 0.1, s.y + z * 0.1); ctx.lineTo(s.x + z * 0.1, s.y + h - z * 0.1); ctx.stroke();
+  } else if (p.type === 'hive') {
+    // A purple mound with glowing openings.
+    const cx = s.x + w / 2, cy = s.y + h / 2;
+    ctx.fillStyle = '#5a2a4a'; ctx.strokeStyle = '#2a1020'; ctx.lineWidth = Math.max(1, z * 0.06);
+    ctx.beginPath(); ctx.ellipse(cx, cy, w * 0.46, h * 0.42, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#7a3a62';
+    ctx.beginPath(); ctx.ellipse(cx + w * 0.05, cy - h * 0.06, w * 0.28, h * 0.24, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c8ff5a';
+    for (const [fx, fy] of [[0.3, 0.6], [0.68, 0.66], [0.52, 0.35]]) { ctx.beginPath(); ctx.arc(s.x + fx! * w, s.y + fy! * h, z * 0.12, 0, TAU); ctx.fill(); }
+  } else if (p.type === 'gas') {
+    // A red canister with a yellow hazard band (it goes off when shot).
+    const cx = s.x + w / 2, cy = s.y + h / 2, r = Math.min(w, h) * 0.34;
+    ctx.fillStyle = '#b8382a'; ctx.strokeStyle = '#4a120c'; ctx.lineWidth = Math.max(1, z * 0.05);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#f2c230'; ctx.lineWidth = Math.max(1.5, z * 0.08);
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.62, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#d8d2c4'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.25, 0, TAU); ctx.fill();
   } else {
     ctx.fillStyle = '#7d776c';
     ctx.fillRect(s.x, s.y, w, h);

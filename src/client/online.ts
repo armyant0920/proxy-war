@@ -72,7 +72,7 @@ async function call(url: string, init: RequestInit & { timeoutMs?: number } = {}
   try {
     return await fetch(url, { ...init, signal: ctl.signal });
   } catch {
-    throw new OnlineError(`連不上 ${new URL(url).host}`, ['確認主機有開、位址和埠號正確，兩台電腦在同一個網路（或主機的防火牆允許連入）']);
+    throw new OnlineError(`連不上 ${new URL(url).host}`, ['確認主機有開、位址和埠號正確，兩台電腦在同一個網路（或主機的防火牆允許連入）', '主機只接受同一個網路裡打開的遊戲：請用主機視窗顯示的網址打開遊戲，不要從檔案或其他網站打開']);
   } finally {
     clearTimeout(t);
   }
@@ -100,6 +100,7 @@ export interface CreateRoom {
 export async function createRoom(base: string, req: CreateRoom): Promise<RoomSummary> {
   const r = await call(`${base}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req) });
   const j = (await r.json().catch(() => ({}))) as RoomSummary & { error?: string; details?: string[] };
+  if (r.status === 429) throw new OnlineError('建立房間太頻繁了，等一分鐘再試');
   if (!r.ok) throw new OnlineError(j.error ?? `主機回應 ${r.status}`, j.details ?? []);
   return j;
 }

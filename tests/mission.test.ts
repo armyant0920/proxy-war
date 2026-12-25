@@ -42,10 +42,11 @@ describe('squad mission', () => {
     expect(s.props.some((p) => p.type === 'door')).toBe(false);
   });
 
-  it('the bomb: getting hit stops the work (progress kept); planting starts the clock; everyone out wins', () => {
+  it('the bomb: getting hit slows the work to half speed a moment (v0.48: it used to stop); planting starts the clock; everyone out wins', () => {
     const s = quiet();
     for (const o of obj(s, 'switch')) o.done = true;
     s.mission!.phase = 'bomb';
+    s.mission!.step = 1;
     const bomb = obj(s, 'bomb')[0]!;
     // Not yet: the way out only counts after planting.
     expect(applyCommand(s, 2, { type: 'interact', objectiveId: obj(s, 'extract')[0]!.id })).toEqual({ ok: false, reason: 'NOT_NOW' });
@@ -56,10 +57,16 @@ describe('squad mission', () => {
     const done = bomb.progress;
     expect(done).toBeGreaterThan(20);
     h.hp -= 50; // hit
-    run(s, 3);
-    expect(h.order.type).not.toBe('interact'); // stopped (its instincts take over)
-    expect(bomb.progress).toBe(done);
-    applyCommand(s, 2, { type: 'interact', objectiveId: bomb.id });
+    run(s, 1);
+    expect(observe(s, 0).mission!.objectives.find((o) => o.id === bomb.id)!.slowed).toBe(true);
+    const at = bomb.progress;
+    run(s, 20);
+    expect(h.order.type).toBe('interact'); // still at it
+    expect(bomb.progress - at).toBe(10); // half speed
+    run(s, 20);
+    expect(observe(s, 0).mission!.objectives.find((o) => o.id === bomb.id)!.slowed).toBeUndefined();
+    expect(bomb.progress - at).toBe(26); // 1.5 s at half speed (15 of 29 ticks), then full speed (11)
+    void done;
     run(s, bomb.hold);
     expect(s.mission!.phase).toBe('extract');
     expect(observe(s, 0).mission!.bombIn).toBeGreaterThan(50);
@@ -73,13 +80,16 @@ describe('squad mission', () => {
   it('too slow getting out: lost when the bomb goes off', () => {
     const s = quiet();
     s.mission!.phase = 'extract';
+    s.mission!.step = 2;
     s.mission!.bombAt = s.tick + 10;
     run(s, 12);
     expect(s.mission!.phase).toBe('lost');
   });
 
   it('a fallen hero comes back next to a teammate; all down at once loses', () => {
+    // (No going down first: tests/downed.test.ts has that.)
     const s = quiet();
+    s.mission!.downed = undefined;
     const h0 = hero(s, 0);
     h0.hp = 0;
     run(s, 2);

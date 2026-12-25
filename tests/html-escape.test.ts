@@ -24,7 +24,7 @@ function interpolations(src: string): string[] {
   return out;
 }
 
-/** The body of a class method in main.ts (two-space indent, ends at the first `  }` line). */
+/** The body of a class method in main.ts or one of the files split from it (two-space indent, ends at the first `  }` line). */
 function method(src: string, name: string): string {
   const start = src.search(new RegExp(`\\n  (private |async )*${name}\\(`));
   expect(start, `method ${name} not found`).toBeGreaterThan(0);
@@ -45,7 +45,7 @@ describe('HTML escaping (#58)', () => {
   });
 
   it('HUD, lobby and art-bar HTML escapes names from content packs and the server', () => {
-    const main = read('src/client/main.ts');
+    const main = read('src/client/main.ts') + read('src/client/hud.ts') + read('src/client/app-online.ts');
     const methods = ['updateHud', 'infoHtml', 'heroButtons', 'commandsHtml', 'renderArtBar', 'openOnlineDialog', 'onlineLabel', 'showLobby', 'showExport'];
     const raw = methods.flatMap((m) =>
       interpolations(method(main, m))
