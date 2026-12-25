@@ -341,7 +341,8 @@ export function laneFeedback(obs: Observation, prev: Observation | null): LaneFe
     if (e.shooterId !== me) continue;
     if (e.fx === 'impact' && e.targetId && heavyShot(obs, e.skill)) { out.hold = Math.max(out.hold, 60); out.shake = Math.max(out.shake, 9); }
     // Every shot of the player's that lands gives the view a small jolt (a heavy one much more, above).
-    else if (e.fx === 'impact' && e.targetId) out.shake = Math.max(out.shake, 2.5);
+    // (v0.64: a basic attack lands once a second, so each hit can also stop the picture for a blink.)
+    else if (e.fx === 'impact' && e.targetId) { out.shake = Math.max(out.shake, 3); out.hold = Math.max(out.hold, 25); }
     if (e.fx === 'area') {
       // A blast of the player's: how many enemies it hurt.
       const hurt = obs.units.filter((u) => foe(u.owner) && (was.get(u.id)?.hp ?? u.hp) > u.hp + 1 && Math.hypot(u.x - e.x1, u.y - e.y1) <= (e.r ?? 0) + 1).length;
