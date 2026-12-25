@@ -214,7 +214,7 @@ describe('what the screen reads from the content', () => {
     const obs = observe(s, 0);
     expect(kitNumbers(obs, 'es_frost').length).toBeCloseTo(6.7, 6);
     expect(aimShape(obs, 2)).toMatchObject({ shape: 'cone', radius: 6.7, angle: 100 });
-    expect(aimShape(obs, 1)!.radius).toBeCloseTo(3.1, 6);
+    expect(aimShape(obs, 1)!.radius).toBeCloseTo(C.skills.es_fireball!.p.radius! + 0.7, 6);
   });
 
   it('bolts: a ranged troop\'s and a tower\'s shots are the lane screen\'s to draw; a hero\'s skills and hand-to-hand blows are not', () => {
