@@ -8,6 +8,7 @@ import { maxHp } from '../src/sim/heroes';
 import { laneShielded } from '../src/sim/lanes';
 import { LANES_CONTENT, LANE_LEVELS } from '../src/content/lanes';
 import { LocalAgents } from '../src/bots/local';
+import { wayAlong } from '../src/client/lanes-ui';
 import { makeReplay, parseReplay, runReplay, type LoggedCommand } from '../src/bots/replay';
 
 const LEVEL = LANE_LEVELS[0]!.level;
@@ -345,5 +346,20 @@ describe('determinism', () => {
     const again = runReplay(r);
     expect(again.tick).toBe(s.tick);
     expect(hashState(again)).toBe(hashState(s));
+  });
+});
+
+describe('the arrow to the next building shows the way to walk', () => {
+  it('points along the lane from the base (not through the rock between the lanes), and at the building once it is near', () => {
+    const path = LEVEL.lanes[0]!.path.map(([x, y]) => ({ x, y }));
+    const base = { x: path[0]!.x - 3, y: path[0]!.y + 2 };
+    const tower = { x: 40, y: path[1]!.y };
+    const way = wayAlong(path, base, tower);
+    // On the lane, a few tiles on; the straight line to the tower would head east into the rock.
+    expect(alongLane(path, way).off).toBeLessThan(1e-6);
+    expect(alongLane(path, way).at).toBeCloseTo(8, 6);
+    expect(Math.abs(way.y - base.y)).toBeGreaterThan(Math.abs(way.x - base.x));
+    const near = { x: 34, y: path[1]!.y };
+    expect(wayAlong(path, near, tower)).toEqual(tower);
   });
 });

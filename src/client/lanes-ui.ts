@@ -3,7 +3,8 @@
 // the field for it — each enemy building's reach, the locked target, bars over buildings, the
 // heroes' names and levels, an arrow to the next building to bring down, and a small map.
 // Reads observations only; the screen (hero-lab.ts) owns the camera, the controls and the game.
-import { TICK_RATE, type Observation, type ObsLanes, type ObsLaneStructure, type ObsUnit } from '../sim/index';
+import { TICK_RATE, alongLane, lanePoint, type Observation, type ObsLanes, type ObsLaneStructure, type ObsUnit } from '../sim/index';
+import type { Vec } from '../sim/types';
 import { laneMates, laneNear } from '../bots/lane-talk';
 import { nextTarget } from '../bots/lane-orders';
 import { esc } from './html';
@@ -261,13 +262,18 @@ export function drawLaneOver(ctx: CanvasRenderingContext2D, obs: Observation, pr
     ctx.fillStyle = LANE_COLORS[u.owner] ?? '#fff';
     ctx.fillText(text, p.x, top);
   }
-  // Off screen: an arrow at the edge to the building to bring down next on the hero's lane.
-  const next = nextTarget(L, myLane(obs, L), L.side);
+  // Off screen: an arrow at the edge to the building to bring down next on the hero's lane. It shows the way to walk
+  // (along the lane), not the straight line: that one runs through the rock between the two lanes.
+  const lane = myLane(obs, L);
+  const next = nextTarget(L, lane, L.side);
   if (next && obs.hero?.unitId != null) {
     const p = v.toScreen(next.x, next.y);
     const W = v.viewW, H = v.viewH;
     if (!(p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30)) {
-      const cx = W / 2, cy = H / 2, dx = p.x - cx, dy = p.y - cy;
+      const me = obs.units.find((u) => u.id === obs.hero!.unitId);
+      const from = me ? v.toScreen(me.x, me.y) : { x: W / 2, y: H / 2 };
+      const q = me ? v.toScreen(...xy(wayAlong(L.lanes[lane]!.path, me, next))) : p;
+      const cx = W / 2, cy = H / 2, dx = q.x - from.x, dy = q.y - from.y;
       const k = Math.min((W / 2 - 34) / Math.abs(dx || 1), (H / 2 - 34) / Math.abs(dy || 1));
       const ex = cx + dx * k, ey = cy + dy * k, a = Math.atan2(dy, dx);
       ctx.save();
@@ -285,6 +291,15 @@ export function drawLaneOver(ctx: CanvasRenderingContext2D, obs: Observation, pr
       ctx.fillText(label, ex - Math.cos(a) * 30, ey - Math.sin(a) * 30 + 4);
     }
   }
+}
+
+const xy = (p: Vec): [number, number] => [p.x, p.y];
+
+/** Where to head for a place further along a lane: a point on the lane a few tiles on from where you are (the place itself once it is near). */
+export function wayAlong(path: Vec[], from: Vec, to: Vec, ahead = 8): Vec {
+  const here = alongLane(path, from).at, there = alongLane(path, to).at;
+  if (Math.abs(there - here) <= ahead) return { x: to.x, y: to.y };
+  return lanePoint(path, here + (there > here ? ahead : -ahead));
 }
 
 /** The small map: rock, lanes, buildings (a square each, hollow once fallen), troops and heroes in sight, and the view. */
