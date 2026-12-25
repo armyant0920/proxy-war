@@ -17,7 +17,7 @@ const HEAVY = { width: 0.2, tail: 30, color: 0x8fe8ff };
 const SWELL = { ms: 260, from: 1.7, to: 0.3 };
 const AFTER = 160;
 /** The flash of a heavy shot: the whole line it will fly, lit at once the moment it leaves the gun, gone in `ms`. */
-const FLASH = { ms: 200, width: 1.9 };
+const FLASH = { ms: 200, width: 1.0 };
 
 /** How far a shot from (x, y) along (dx, dy) can fly before rock or a building, up to `max` tiles (for the flash only). */
 function reach(obs: Observation, x: number, y: number, dx: number, dy: number, max: number): number {

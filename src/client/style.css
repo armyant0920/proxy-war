@@ -708,6 +708,8 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 /* A lane game (英雄對抗, v0.64): the layer over the 3D bodies, the scoreboard, each skill's colour on its button. */
 #herolab canvas.hl-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #herolab canvas.hl-over[hidden] { display: none; }
+/* Messages drop below the scoreboard instead of covering it. */
+body:has(#herolab.lanes:not([hidden])) #toasts { top: 52px; }
 #herolab .lk-score { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 5px 14px; background: rgba(12,15,10,0.86); border: 1px solid #4b5640; border-radius: 10px; color: #e9e4d0; font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 3; }
 #herolab .lk-score[hidden] { display: none; }
 #herolab .lk-score .us b:first-child { color: #7fe08a; }
