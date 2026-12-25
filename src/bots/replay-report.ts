@@ -142,6 +142,11 @@ export function timeline(r: ReplayFile, opts: TimelineOptions = {}): string {
 /** The player's device during the match (exported from the page): smoothness, sticks, fingers. */
 export function deviceReport(c: import('../client/client-log').ClientLog): string {
   const out: string[] = ['', '—— 玩家裝置 ——', `${c.device.ua}`, `畫面 ${c.device.view}（螢幕 ${c.device.screen}，像素比 ${c.device.dpr}）${c.device.cores ? `，${c.device.cores} 核` : ''}${c.device.memory ? `，記憶體約 ${c.device.memory} GB` : ''}`];
+  if (c.gl) {
+    const g = c.gl;
+    out.push(`3D：${g.state === 'ok' ? '有' : g.state === 'lost' ? '被收走' : '沒有'}${g.gpu ? `（${g.gpu}）` : ''}${g.losses ? `，被收走 ${g.losses} 次` : ''}${g.blank ? '，試畫是空白' : ''}${g.plain ? '，玩家切到簡化畫法' : ''}${g.softMs !== undefined ? `，簡化畫法每張 ${g.softMs} ms、${g.softTris} 個面` : ''}`);
+    if (g.probe) out.push(`  瀏覽器的回答：webgl2 ${g.probe.webgl2 ? '給' : '不給'}、webgl ${g.probe.webgl ? '給' : '不給'}${g.probe.framed ? '，頁面在別的頁面裡' : ''}${g.probe.why ? `，「${g.probe.why}」` : ''}`);
+  }
   out.push('', '順暢度（每 5 秒）：秒  每秒張數  最慢一張  遊戲/畫面/3D/其他 ms  卡住(>50ms)  每張步數');
   for (const f of c.fps) out.push(`  ${(f.t / 1000).toFixed(0).padStart(4)}s  ${String(f.fps).padStart(3)}  ${String(f.worst).padStart(5)}ms  ${f.sim}/${f.draw}/${f.gl}/${f.other}  ${f.stalls}  ${f.steps}`);
   // Seconds the aim stick was pushed but nothing was fired, or shots were refused.

@@ -9,7 +9,7 @@ import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
 import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
-import { glDraws, Soft3D } from './soft-3d';
+import { glDraws, glProbe, Soft3D, type GlProbe } from './soft-3d';
 import { creatureModels } from '../art/heroes';
 import { Tracers, type Muzzle } from './tracers-3d';
 
@@ -150,12 +150,18 @@ export class Hero3D {
       this.gl = this.makeRenderer(true);
     } catch {
       this.failed = true;
+      this.probe = glProbe();
     }
   }
 
   private makeRenderer(antialias: boolean): THREE.WebGLRenderer {
     const gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     gl.setClearColor(0x000000, 0);
+    try {
+      const c = gl.getContext();
+      const ext = c.getExtension('WEBGL_debug_renderer_info');
+      this.gpu = String(c.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : c.RENDERER));
+    } catch { /* not told: fine */ }
     // A surface that is there but draws nothing counts as none (the bodies would be invisible).
     this.blank = !glDraws(gl);
     if (this.blank) { gl.dispose(); throw new Error('blank'); }
@@ -174,6 +180,10 @@ export class Hero3D {
 
   /** The surface was there but drew nothing when tried. */
   private blank = false;
+  /** What draws the surface (the last one given, even one that turned out blank). */
+  private gpu: string | undefined;
+  /** None given: what the browser said when asked (for problem reports). */
+  private probe: GlProbe | null = null;
 
   /** Bodies are drawn here: by the graphics card, or (without it) painted the plain way. */
   readonly usable = true;
@@ -214,6 +224,7 @@ export class Hero3D {
       this.lost = false;
     } catch {
       this.failed = true;
+      this.probe = glProbe();
     }
     return this.hardware;
   }
@@ -224,15 +235,10 @@ export class Hero3D {
   }
 
   /** For problem reports: is there 3D, was it lost, and what draws it. */
-  report(): { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string; blank?: boolean; plain?: boolean; softMs?: number; softTris?: number } {
-    let gpu: string | undefined;
-    try {
-      const c = this.gl?.getContext();
-      const ext = c?.getExtension('WEBGL_debug_renderer_info');
-      gpu = c ? String(c.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : c.RENDERER)) : undefined;
-    } catch { /* not told: fine */ }
+  report(): { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string; blank?: boolean; plain?: boolean; softMs?: number; softTris?: number; probe?: GlProbe } {
+    const gpu = this.gpu;
     const soft = this.hardware ? {} : { softMs: Math.round(this.soft.ms * 10) / 10, softTris: this.soft.tris };
-    return { state: this.failed ? 'none' : this.lost ? 'lost' : 'ok', losses: this.losses, ...(gpu ? { gpu } : {}), ...(this.blank ? { blank: true } : {}), ...(this.plain ? { plain: true } : {}), ...soft };
+    return { state: this.failed ? 'none' : this.lost ? 'lost' : 'ok', losses: this.losses, ...(gpu ? { gpu } : {}), ...(this.blank ? { blank: true } : {}), ...(this.plain ? { plain: true } : {}), ...soft, ...(this.failed && this.probe ? { probe: this.probe } : {}) };
   }
 
   /**
