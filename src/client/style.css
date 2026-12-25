@@ -405,6 +405,9 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #chareditor .ch-color input { width: 40px; height: 26px; padding: 0; }
 #chareditor .ch-ref { max-width: 120px; max-height: 90px; vertical-align: middle; border-radius: 4px; }
 #chareditor #chStatus:empty { display: none; }
+#chareditor .me-stage { position: relative; }
+#chareditor .ch-nogl { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: min(460px, 86%); padding: 12px 16px; border: 1px solid #c98a2b; border-radius: 10px; background: rgba(40,26,10,0.94); color: #f1ead2; font-size: 14px; line-height: 1.6; }
+#chareditor .ch-nogl[hidden] { display: none; }
 @media (max-width: 700px) {
   #chareditor .ce-list { width: auto; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: 64px; border-right: none; border-bottom: 1px solid #2c3326; padding: 4px; flex: none; }
   #chareditor .ce-list button { flex: none; white-space: nowrap; font-size: 12px; }
@@ -521,8 +524,16 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 /* Command's words over the field: what this step asks for, long enough to read; a tap puts it away. */
 #herolab .hl-radio { position: absolute; z-index: 4; top: 86px; left: 50%; transform: translateX(-50%); max-width: min(540px, 72%); background: rgba(14,18,12,0.88); border: 1px solid #a6c46a; border-radius: 10px; padding: 6px 12px; color: #f1ead2; font-size: 14px; line-height: 1.5; }
 #herolab .hl-radio[hidden] { display: none; }
+/* The 3D layer is not there: said in plain words, with what to try. */
+#herolab .hl-glnote { position: absolute; z-index: 6; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; max-width: min(640px, 92%); background: rgba(40,26,10,0.94); border: 1px solid #c98a2b; border-radius: 10px; padding: 8px 12px; color: #f1ead2; font-size: 13.5px; line-height: 1.5; }
+#herolab .hl-glnote small { display: block; color: #c9b88a; font-size: 12px; }
+#herolab .hl-glnote button { flex: none; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid #c98a2b; background: #3a2a12; color: #ffe2a8; }
 #herolab .hl-radio b { color: #a6c46a; margin-right: 8px; }
 @media (max-width: 900px), (max-height: 500px) {
+  /* The no-3D note on a phone: one line at the top, out of the fight (the rest is said when "再試一次" fails). */
+  #herolab .hl-glnote { bottom: auto; top: 44px; font-size: 12px; padding: 5px 8px; max-width: 70%; }
+  #herolab .hl-glnote small { display: none; }
+  #herolab .hl-glnote button { font-size: 12px; padding: 4px 8px; }
   /* Below the "an upgrade is waiting" button (it sat on command's words on a phone). */
   #herolab .hl-radio { top: 84px; font-size: 12.5px; padding: 4px 10px; max-width: 64%; line-height: 1.4; }
   #herolab .hl-chapters { grid-template-columns: 1fr 1fr 1fr; }

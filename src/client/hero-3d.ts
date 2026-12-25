@@ -151,7 +151,50 @@ export class Hero3D {
   private makeRenderer(antialias: boolean): THREE.WebGLRenderer {
     const gl = new THREE.WebGLRenderer({ canvas: this.canvas, antialias, alpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     gl.setClearColor(0x000000, 0);
+    // The browser can take the drawing surface away mid-game (the graphics driver restarted, too
+    // many 3D pages open) and give it back later. While it is gone the bodies are drawn flat (as
+    // when there is no 3D at all), not left invisible; when it is back, three.js sets itself up again.
+    this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.losses++; });
+    this.canvas.addEventListener('webglcontextrestored', () => { this.lost = false; });
     return gl;
+  }
+
+  /** The surface is gone for now (it may come back). */
+  private lost = false;
+  /** How many times it was taken away (for problem reports). */
+  private losses = 0;
+
+  /** Bodies are drawn here now: there is a 3D surface and the browser has not taken it away. */
+  get usable(): boolean {
+    return !this.failed && !this.lost && !!this.gl;
+  }
+
+  /** No 3D surface: ask the browser again (it refuses while its graphics process is down, and gives one later). True: there is one now. */
+  retry(): boolean {
+    if (!this.failed) return this.usable;
+    const old = this.canvas;
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = old.className;
+    old.replaceWith(this.canvas);
+    try {
+      this.gl = this.makeRenderer(true);
+      this.failed = false;
+      this.lost = false;
+    } catch {
+      this.failed = true;
+    }
+    return this.usable;
+  }
+
+  /** For problem reports: is there 3D, was it lost, and what draws it. */
+  report(): { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string } {
+    let gpu: string | undefined;
+    try {
+      const c = this.gl?.getContext();
+      const ext = c?.getExtension('WEBGL_debug_renderer_info');
+      gpu = c ? String(c.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : c.RENDERER)) : undefined;
+    } catch { /* not told: fine */ }
+    return { state: this.failed ? 'none' : this.lost ? 'lost' : 'ok', losses: this.losses, ...(gpu ? { gpu } : {}) };
   }
 
   /**
@@ -175,7 +218,7 @@ export class Hero3D {
 
   /** This unit's body is drawn here (the 2D renderer then only draws its ground marks). */
   has(u: ObsUnit): boolean {
-    return !this.failed && (!!this.models[u.type] || (!u.burrowed && !!this.creatureDefs[u.type]));
+    return this.usable && (!!this.models[u.type] || (!u.burrowed && !!this.creatureDefs[u.type]));
   }
 
   /** Where a unit's body faces now (radians, as atan2(dx, dy) on the ground), if drawn here. */
@@ -185,7 +228,7 @@ export class Hero3D {
 
   /** Bullets are drawn here (the 2D layer leaves them out) while this layer draws. */
   get drawsShots(): boolean {
-    return !this.failed && !this.canvas.hidden;
+    return this.usable && !this.canvas.hidden;
   }
 
   /** Does this unit's model show its own flash at the gun (the 2D flash at its feet is left out)? */
@@ -278,7 +321,7 @@ export class Hero3D {
    * that ground point shows at screen pixel (sx, sy). Without it: north up, as the 2D camera.
    */
   render(obs: Observation, prev: Observation | null, alpha: number, cam: Camera, now: number, dpr: number, follow?: { hx: number; hy: number; fx: number; fy: number; sx: number; sy: number }): HTMLCanvasElement | null {
-    if (!this.gl) return null;
+    if (!this.gl || this.lost) return null;
     // Turning goes by time, not frames: a phone drawing 30 frames a second turns as fast as a PC at 144.
     const dt = Math.min(0.1, Math.max(0, (now - (this.lastNow || now)) / 1000));
     this.lastNow = now;

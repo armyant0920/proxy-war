@@ -160,6 +160,7 @@ export class CharEditor {
         <div class="ce-list" id="chList"></div>
         <div class="me-stage" id="chStage">
           <canvas id="chCanvas"></canvas>
+          <div id="chNoGl" class="ch-nogl" hidden></div>
           <div class="ch-bar">
             <span>動作 ${CLIPS.map(([c, n]) => `<button data-clip="${c}">${n}</button>`).join('')}</span>
             <span>隊伍 <button data-team="0">藍</button><button data-team="1">紅</button></span>
@@ -224,10 +225,19 @@ export class CharEditor {
     this.creatures = creatureModels();
     if (!this.id) this.pick('units', Object.keys(this.models.units)[0] ?? '');
     this.root.hidden = false;
+    // The preview needs a 3D surface. None given, or taken away later: said where the preview
+    // would be (a note in the side panel was wiped by the next thing that wrote there).
+    const cv = this.q<HTMLCanvasElement>('chCanvas');
+    const note = (text: string) => { const el = this.q('chNoGl'); el.textContent = text; el.hidden = !text; };
     try {
-      this.gl ??= new THREE.WebGLRenderer({ canvas: this.q<HTMLCanvasElement>('chCanvas'), antialias: true, alpha: true });
+      if (!this.gl) {
+        this.gl = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+        cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); note('3D 預覽被瀏覽器暫時收走了，通常幾秒內會自己回來。沒有回來的話，重新整理頁面，或把瀏覽器整個關掉再開。'); });
+        cv.addEventListener('webglcontextrestored', () => note(''));
+      }
+      note('');
     } catch {
-      this.status = '這台電腦的瀏覽器沒辦法顯示 3D 畫面（可能關掉了硬體加速），所以看不到預覽。';
+      note('這個瀏覽器現在沒辦法顯示 3D 畫面，所以看不到預覽（零件和顏色還是可以改）。重新整理頁面，或把瀏覽器整個關掉再開，通常就會回來；一直這樣的話，看看瀏覽器設定裡的「硬體加速」有沒有打開。');
     }
     void claudeApp().then(async (s) => {
       this.canSee = !!s && !!(await s.limits().catch(() => null))?.images;
