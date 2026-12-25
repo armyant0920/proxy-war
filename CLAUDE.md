@@ -44,6 +44,12 @@
 - **品質巡檢**：使用者下巡檢的 goal 時，照 `docs/quality-patrol.md` 做（平行掃描、提 `patrol` issue、沒有使用者的工作才修；使用者一交代新工作就全部停下）。
 - **平衡調查（`npm run balance`）和地圖／對稱性的深入檢查不要每一輪都做**：只有評估會有巨大影響或風險，或使用者主動要求時才做。原則是別讓問題放大到之後規劃正式遊戲內容時難以修正；一般改動只要 `npm run check` 通過即可。
 
+## 開發鎖（品質巡檢用）
+- 使用者要求修改程式碼、且這不是巡檢任務時：動手前先確認有一筆 open、帶 dev-active label 的 issue（標題「開發中」），沒有就建立。
+- 使用者明確表示這段開發結束時，關閉該 issue。
+- 巡檢任務（分支為 claude/patrol-*）不受此規則影響，也不得建立或關閉該 issue。
+- `/quality-patrol` 的巡檢以 `dev` 為基準：scan 掃 `dev` 的 HEAD，fix 從 `dev` 拉 `claude/patrol-<issue 編號>`、PR 開到 `dev`，不碰 `main`。
+
 ## 指令
 
 - `npm run dev` — 本地開發（瀏覽器開 Vite 給的網址）
