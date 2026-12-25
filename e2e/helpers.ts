@@ -28,11 +28,13 @@ export interface FakeClaude {
 }
 
 /** A page on the game; with `claude`, inside a fake Claude viewer. */
-export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean } = {}): Promise<Page> {
+/** `noGl`: the browser gives the page no 3D surface until the page sets `window.__gl = true` (a graphics process that is down, then back). */
+export async function openGame(opts: { claude?: FakeClaude; viewport?: { width: number; height: number }; touch?: boolean; noGl?: boolean } = {}): Promise<Page> {
   const b = await launch();
   const ctx = await b.newContext({ viewport: opts.viewport ?? { width: 1280, height: 800 }, hasTouch: !!opts.touch, isMobile: !!opts.touch });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
+  if (opts.noGl) await page.addInitScript({ content: `(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) && !window.__gl ? null : real.call(this, kind, ...rest); }; })();` });
   if (opts.claude) await page.addInitScript({ content: `(${FAKE_CLAUDE})(${JSON.stringify(opts.claude)});` });
   await page.goto(GAME);
   await page.waitForSelector('#mainmenu:not([hidden])');

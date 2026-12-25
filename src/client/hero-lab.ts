@@ -21,6 +21,7 @@ import type { Effect, SkillDef } from '../content/types';
 import { Renderer } from './render';
 import { Camera, playerColor, setPalette, SQUAD_COLORS } from './view';
 import { Hero3D } from './hero-3d';
+import { GlNote } from './gl-note';
 import { shapePath } from './skill-fx';
 import { esc } from './html';
 import { CampaignUi, radio } from './campaign';
@@ -94,6 +95,7 @@ export class HeroLab {
   private cam = new Camera();
   private renderer: Renderer;
   private h3d: Hero3D;
+  private glNote = new GlNote();
   private state!: GameState;
   private obs!: Observation;
   private prev: Observation | null = null;
@@ -236,6 +238,9 @@ export class HeroLab {
     this.h3d.canvas.className = 'hl-3d';
     this.canvas.after(this.h3d.canvas);
     this.renderer.midLayer = (_ctx, r) => {
+      // No 3D surface (never given, or taken away): props and bodies are drawn flat, and the player is told.
+      this.renderer.fx.propBodies = !this.h3d.usable;
+      this.glNote.render(this.root, this.h3d.report().state);
       if (this.diag.gl) { this.h3d.canvas.hidden = true; return; }
       const t0 = performance.now();
       const pv = this.pivot;
@@ -283,7 +288,7 @@ export class HeroLab {
   /** Save this squad mission as a replay file (to drop into a chat with Claude and look at together). */
   private async exportMatch(): Promise<void> {
     if (this.scene !== 'squad' || !this.state.mission) return;
-    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) }, talk: this.talkLog, pid: 0 }), client: this.dlog.log };
+    const r = { ...makeReplay(this.state, this.matchLog, { mission: { level: this.level().level, humans: [0], ...(this.camp.start ? { start: this.camp.start } : {}) }, talk: this.talkLog, pid: 0 }), client: { ...this.dlog.log, gl: this.h3d.report() } };
     const secs = Math.floor(this.state.tick / TICK_RATE);
     const name = `proxy-war 小隊闖關 ${this.state.seed} ${Math.floor(secs / 60)}m${String(secs % 60).padStart(2, '0')}s.json`;
     const msg = await saveFile(name, JSON.stringify(r));
@@ -350,6 +355,8 @@ export class HeroLab {
   }
 
   private newField(): void {
+    // No 3D surface last time: the browser may give one now (a new level is a good moment to ask again).
+    this.h3d.retry();
     this.matchLog = [];
     this.talkLog = [];
     this.bubbles = [];
@@ -2082,6 +2089,10 @@ export class HeroLab {
       case 'talent':
         this.queue.push({ type: 'chooseTalent', option: Number(v) });
         this.talentOpen = false;
+        return;
+      case 'glnote':
+        if (v === 'retry') this.toast(this.h3d.retry() ? '3D 角色回來了' : '還是沒辦法：重新整理頁面，或把瀏覽器整個關掉再開');
+        else this.glNote.close(this.h3d.report().state);
         return;
       case 'talentopen':
         this.talentOpen = !this.talentOpen;
