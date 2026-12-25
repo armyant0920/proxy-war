@@ -156,7 +156,7 @@ const play = async (seconds, o, until) => {
   return false;
 };
 const want = (n) => !only || only.includes(n);
-const O = { back: Number(arg('back') ?? 3.2), melee: has('melee') };
+const O = { back: Number(arg('back') ?? 5.2), melee: has('melee') };
 
 // The three heroes at their base, before anything moves.
 if (!only || only.includes('0')) await shoot('0-start');

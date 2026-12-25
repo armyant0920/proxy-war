@@ -4,7 +4,7 @@ export { createGame, step, type QueuedCommand, type GameOptions } from './game';
 export { applyCommand, canPlaceBuilding, type Command, type CommandBody, type CommandResult, type RejectReason } from './commands';
 export { observe, type Observation, type ObsUnit, type ObsBuilding, type ObsPoint, type ObsDetachment, type ObsMission, type ObsObjective } from './observe';
 export { hashState } from './hash';
-export { createLanes, alongLane, lanePoint, laneLength, laneSide } from './lanes';
+export { createLanes, alongLane, lanePoint, laneLength, laneRoster, laneSide } from './lanes';
 export { mainWeapon } from './lock';
 export type { ObsLanes, ObsLaneStructure } from './observe';
 export { createMission, startInteract, objectiveActive, SQUAD_SEATS, CREATURE_SEAT, type MissionStart } from './mission';

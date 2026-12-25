@@ -31,6 +31,12 @@ function reach(obs: Observation, x: number, y: number, dx: number, dy: number, m
 }
 const PLAIN = 0xfff2b0;
 
+/** How thick a skill's bolt is drawn: the width of its first projectile (tiles). */
+function boltWidth(obs: Observation, skill: string): number {
+  const e = (obs.content.skills[skill]?.effects ?? []).find((x) => x.do === 'projectile');
+  return e && e.do === 'projectile' && typeof e.width === 'number' ? e.width * 0.9 : 0.09;
+}
+
 export interface Muzzle {
   /** Height of the gun's mouth (tiles), and how far to the right of the body's middle it is (tiles, signed). */
   h: number;
@@ -93,7 +99,11 @@ export class Tracers {
         w = HEAVY.width * (SWELL.from + (SWELL.to - SWELL.from) * age);
         this.last.set(b.id, b);
       }
-      this.mesh.setColorAt(n, this.col.setHex(heavy ? HEAVY.color : PLAIN));
+      // A skill with a colour of its own (a lane hero's) flies in it; a slow, fat bolt is drawn fatter.
+      const own = obs.content.skills[b.skill]?.color;
+      if (own && !heavy) w = Math.max(0.09, boltWidth(obs, b.skill));
+      if (own) this.mesh.setColorAt(n, this.col.set(own));
+      else this.mesh.setColorAt(n, this.col.setHex(heavy ? HEAVY.color : PLAIN));
       this.place(n++, b, before.get(b.id), alpha, f, first, heavy, w);
     }
     for (const [id, b] of this.last) {

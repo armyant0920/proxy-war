@@ -20,9 +20,17 @@ interface Flash {
   born: number;
   life: number;
   seed: number;
+  /** The skill's own colour (content `color`), when it has one. */
+  color?: string;
 }
 
 const TAU = Math.PI * 2;
+
+/** `#rrggbb` with an opacity. */
+function tint(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
 
 /** One outline of a skill's shape: a circle, a cone (full angle in degrees) or a line (width). */
 export function shapePath(ctx: CanvasRenderingContext2D, cam: Camera, shape: 'circle' | 'cone' | 'line', x: number, y: number, dx: number, dy: number, r: number, angle = 60, width = 1): void {
@@ -63,6 +71,8 @@ export class SkillFx {
   drawShots: () => boolean = () => true;
   /** How far up from the ground a hit's flash goes (where the shot was flying, in the 3D view). */
   impactLift: (zoom: number) => number = () => 0;
+  /** Enemies that are hit and killed spray ichor (they are bugs); false: sparks and no stain (a lane game's soldiers). */
+  ichor = true;
   /** Draw the flash where a shooter fires (false: its 3D model flashes at its own gun). */
   flashFor: (shooterId: number) => boolean = () => true;
 
@@ -81,10 +91,10 @@ export class SkillFx {
     if (e.fx === 'area') {
       // A field that stands and works quietly (a thing thrown down to use, e.g. stasis): no blast each time it acts.
       if (obs.content.skills[e.skill ?? '']?.item) return true;
-      this.flashes.push({ kind: 'area', x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: e.shape === 'circle' ? 650 : 380, seed });
+      this.flashes.push({ kind: 'area', x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: e.shape === 'circle' ? 650 : 380, seed, color: obs.content.skills[e.skill ?? '']?.color });
     } else if (e.fx === 'impact') {
       const t = e.targetId ? obs.units.find((u) => u.id === e.targetId) : undefined;
-      const bug = !!t && !obs.allies.includes(t.owner);
+      const bug = this.ichor && !!t && !obs.allies.includes(t.owner);
       this.flashes.push({ kind: 'impact', x: e.x2, y: e.y2, dx, dy, r: 0.5, owner, born: now, life: bug ? 420 : 320, seed, bug });
       if (e.targetId) { this.hitAt.set(e.targetId, now); this.hitDir.set(e.targetId, { dx, dy }); }
     } else if (e.fx === 'cast' && this.flashFor(e.shooterId)) {
@@ -110,7 +120,7 @@ export class SkillFx {
     const live2 = new Set(obs.units.map((u) => u.id));
     const w = obs.map.width;
     for (const u of prev.units) {
-      if (live2.has(u.id) || obs.allies.includes(u.owner) || obs.vision[Math.floor(u.y) * w + Math.floor(u.x)] !== 2) continue;
+      if (!this.ichor || live2.has(u.id) || obs.allies.includes(u.owner) || obs.vision[Math.floor(u.y) * w + Math.floor(u.x)] !== 2) continue;
       const big = Math.max(0.5, (obs.content.units[u.type]?.radius ?? 0.35) * 2.2);
       this.flashes.push({ kind: 'splat', x: u.x, y: u.y, dx: 0, dy: 0, r: big, owner: u.owner, born: now, life: 650, seed: u.id });
     }
@@ -143,17 +153,19 @@ export class SkillFx {
         // A warning: the shape, filling up until it goes off.
         ctx.save();
         shapePath(ctx, cam, p.shape.shape, p.x, p.y, p.dx, p.dy, p.shape.radius, p.shape.angle, p.shape.width);
-        ctx.fillStyle = 'rgba(255,70,40,0.14)';
+        // (An enemy's is a danger: red. One of your own side's with a colour of its own (a lane hero's skill) is shown in that colour.)
+        const own = obs.allies.includes(p.owner) ? obs.content.skills[p.skill]?.color : undefined;
+        ctx.fillStyle = own ? tint(own, 0.12) : 'rgba(255,70,40,0.14)';
         ctx.fill();
         ctx.lineWidth = Math.max(1.5, z * 0.07);
-        ctx.strokeStyle = 'rgba(255,80,50,0.9)';
+        ctx.strokeStyle = own ? tint(own, 0.85) : 'rgba(255,80,50,0.9)';
         ctx.setLineDash([z * 0.25, z * 0.18]);
         ctx.lineDashOffset = -now / 40;
         ctx.stroke();
         ctx.setLineDash([]);
         if (p.shape.shape === 'circle') {
           const c = cam.toScreen(p.x, p.y);
-          ctx.fillStyle = 'rgba(255,70,40,0.28)';
+          ctx.fillStyle = own ? tint(own, 0.22) : 'rgba(255,70,40,0.28)';
           ctx.beginPath(); ctx.arc(c.x, c.y, p.shape.radius * z * k, 0, TAU); ctx.fill();
         }
         ctx.restore();
@@ -202,12 +214,14 @@ export class SkillFx {
       const tail = cam.toScreen(x - m.dx * 1.1, y - m.dy * 1.1);
       ctx.save();
       const g = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
-      g.addColorStop(0, 'rgba(255,220,120,0)');
-      g.addColorStop(1, '#fff6c8');
+      const col = obs.content.skills[m.skill]?.color;
+      g.addColorStop(0, col ? tint(col, 0) : 'rgba(255,220,120,0)');
+      g.addColorStop(1, col ?? '#fff6c8');
       ctx.strokeStyle = g;
       ctx.lineCap = 'round';
       ctx.lineWidth = Math.max(2, z * 0.12);
       ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+      if (col) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(head.x, head.y, Math.max(2, z * 0.09), 0, TAU); ctx.fill(); }
       ctx.restore();
     }
     // Grenades: an arc through the air, with a shadow on the ground.
@@ -223,11 +237,12 @@ export class SkillFx {
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(s.x, s.y, z * 0.18, z * 0.09, 0, 0, TAU); ctx.fill();
       const b = { x: s.x, y: s.y - h * z };
-      ctx.fillStyle = '#3d4a2c';
+      const lc = obs.content.skills[p.skill]?.color;
+      ctx.fillStyle = lc ?? '#3d4a2c';
       ctx.strokeStyle = '#11150d';
       ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(3, z * 0.16), 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffcf5a';
+      ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(3, z * (lc ? 0.22 : 0.16)), 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = lc ? '#ffffff' : '#ffcf5a';
       ctx.beginPath(); ctx.arc(b.x + z * 0.08, b.y - z * 0.1, Math.max(1.2, z * 0.05), 0, TAU); ctx.fill();
       ctx.restore();
     }
@@ -245,11 +260,11 @@ export class SkillFx {
           const R = f.r * z;
           const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, R * (0.4 + a * 0.8));
           g.addColorStop(0, `rgba(255,250,220,${0.95 * k})`);
-          g.addColorStop(0.35, `rgba(255,170,60,${0.85 * k})`);
+          g.addColorStop(0.35, f.color ? tint(f.color, 0.85 * k) : `rgba(255,170,60,${0.85 * k})`);
           g.addColorStop(1, 'rgba(120,40,10,0)');
           ctx.fillStyle = g;
           ctx.beginPath(); ctx.arc(c.x, c.y, R * (0.4 + a * 0.8), 0, TAU); ctx.fill();
-          ctx.strokeStyle = `rgba(255,230,180,${0.8 * k})`;
+          ctx.strokeStyle = f.color ? tint(f.color, 0.9 * k) : `rgba(255,230,180,${0.8 * k})`;
           ctx.lineWidth = Math.max(2, z * 0.12 * k);
           ctx.beginPath(); ctx.arc(c.x, c.y, R * (0.6 + a * 0.7), 0, TAU); ctx.stroke();
           for (let i = 0; i < 10; i++) {
@@ -261,9 +276,9 @@ export class SkillFx {
         } else {
           // A cone of pellets or a shock line: the shape flashes, then streaks fly out.
           shapePath(ctx, cam, f.shape ?? 'cone', f.x, f.y, f.dx, f.dy, f.r * (0.6 + 0.4 * Math.min(1, a * 3)), f.angle, f.width);
-          ctx.fillStyle = f.shape === 'line' ? `rgba(160,220,255,${0.6 * k})` : `rgba(255,214,120,${0.6 * k})`;
+          ctx.fillStyle = f.color ? tint(f.color, 0.55 * k) : f.shape === 'line' ? `rgba(160,220,255,${0.6 * k})` : `rgba(255,214,120,${0.6 * k})`;
           ctx.fill();
-          ctx.strokeStyle = f.shape === 'line' ? `rgba(220,245,255,${k})` : `rgba(255,246,210,${k})`;
+          ctx.strokeStyle = f.color ? tint(f.color, k) : f.shape === 'line' ? `rgba(220,245,255,${k})` : `rgba(255,246,210,${k})`;
           ctx.lineWidth = Math.max(2, z * 0.08);
           ctx.stroke();
           const base = Math.atan2(f.dy, f.dx);
@@ -368,7 +383,7 @@ export class SkillFx {
         star(ctx, sx, sy, Math.max(3, z * 0.13), '#ffe066');
       }
     }
-    if (st.includes('slow') || st.includes('stasis')) {
+    if (st.includes('slow') || st.includes('stasis') || st.includes('chill')) {
       ctx.strokeStyle = 'rgba(120,200,255,0.85)';
       ctx.lineWidth = Math.max(1.5, z * 0.06);
       ctx.setLineDash([z * 0.12, z * 0.1]);
@@ -382,6 +397,12 @@ export class SkillFx {
         const a = (i * TAU) / 4 + 0.4;
         ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * z * 0.55, c.y + Math.sin(a) * z * 0.3 + z * 0.3); ctx.quadraticCurveTo(c.x, c.y + z * 0.1, c.x + Math.cos(a) * z * 0.2, c.y + Math.sin(a) * z * 0.1); ctx.stroke();
       }
+    }
+    if (st.includes('ward')) {
+      // Guarded: a pale shell round the body.
+      ctx.strokeStyle = `rgba(190,230,255,${0.6 + 0.3 * Math.sin(now / 110)})`;
+      ctx.lineWidth = Math.max(2, z * 0.08);
+      ctx.beginPath(); ctx.ellipse(c.x, c.y - this.headLift(u, z) * 0.45, z * 0.75, this.headLift(u, z) * 0.62, 0, 0, TAU); ctx.stroke();
     }
     if (st.includes('exposed')) {
       ctx.strokeStyle = 'rgba(255,90,70,0.9)';

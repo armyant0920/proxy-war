@@ -9,6 +9,8 @@ import { laneMates, laneNear } from '../bots/lane-talk';
 import { nextTarget } from '../bots/lane-orders';
 import { esc } from './html';
 import { heavyShot } from './hero-feel';
+import { drawLaneBars } from './lane-draw';
+import { ATTACK_KEY, HERO_HELP, LANE_KEYS, SKILL_HELP } from './lane-kit';
 
 /** Colours by seat: our three heroes (blues and greens), theirs (reds), then each side's troops and buildings. */
 export const LANE_COLORS = ['#4da3ff', '#45d1c4', '#8fd66b', '#ff6b57', '#ff9a4d', '#ff6fa8', '#5b8fd6', '#d9574a'];
@@ -77,47 +79,61 @@ export function lanePanelHtml(obs: Observation, open: boolean, orderOf: (seat: n
   return `${now}${rows}${wave}${order}<div class="roster">${mates}</div>`;
 }
 
-/** The card shown before the game starts (and again from 「操作說明」): what the game is and how to play it. */
-export function laneHelpHtml(obs: Observation, touch: boolean): string {
-  const L = obs.lanes!;
-  const H = obs.hero;
-  const C = obs.content;
-  const keys = ['左鍵', 'Q', 'E', 'R'];
-  const skills = (H?.skills ?? []).map((s, i) => `<li><b>${touch ? '' : `${keys[i] ?? ''}　`}${esc(s.name)}</b>${C.skills[s.id]!.unlock > 1 ? `（${C.skills[s.id]!.unlock} 級才能用）` : ''}：${SKILL_HELP[s.id] ?? ''}</li>`).join('');
-  const how = touch
-    ? `<li><b>走路</b>：左半邊螢幕拖曳</li>
-       <li><b>開火</b>：右半邊螢幕往要打的方向推，推著就連續開槍</li>
-       <li><b>鎖定目標</b>：<b>點一下敵人或敵方建築</b>，英雄會一直打它（腳下有黃圈），不用一直按；點空地取消</li>
-       <li><b>技能</b>：右下的技能按鈕按住、往要放的方向拖、放開就施放；只點一下就朝面向施放</li>
-       <li><b>翻滾</b>：「翻滾」按鈕，翻滾中不會受傷</li>`
-    : `<li><b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>開火</li>
-       <li><b>右鍵點敵人或敵方建築：鎖定它</b>，英雄會一直打它（腳下有黃圈），不用一直按；右鍵點空地取消</li>
-       <li><b>Q E R</b> 放技能（朝滑鼠的位置）、<b>Shift</b> 或<b>空白鍵</b>翻滾（翻滾中不會受傷）</li>`;
-  return `<h3>英雄對抗 <small>${esc(L.name)}・測試中</small></h3>
-    <p>你操作一位英雄，和兩名電腦隊友（<b style="color:${LANE_COLORS[1]}">獵鷹</b>、<b style="color:${LANE_COLORS[2]}">山貓</b>）一隊，對面也是三位英雄。兩邊的<b>小兵</b>會自己一波一波出發、沿著${L.lanes.map((l) => esc(l.name)).join('和')}往前打。<b>打掉對方主堡就贏</b>。</p>
-    <ul>
-      <li><b>照順序拆</b>：每條路上先是<b>防禦塔</b>，再來是主堡前的<b>堡壘</b>，最後才是<b>主堡</b>。前面的還在，後面的打不動（血條上有鎖）</li>
-      <li><b>別自己衝塔</b>：走進塔的紅圈、圈裡沒有我方小兵，塔就打你，撐不了幾秒。<b>跟著小兵進去</b>，塔會先打小兵</li>
-      <li>在塔的圈裡打對方英雄，塔會轉過來打你</li>
-      <li>敵人倒在你附近就有經驗；升級時畫面上方出現「可以選天賦」，三選一</li>
-      <li>倒下後過幾秒在主堡回來（等級越高等越久）；站在自己主堡旁邊會慢慢補血</li>
-      <li>拆掉一條路的堡壘之後，那條路每一波都會多一名攻城兵</li>
-    </ul>
-    <p><b>操作</b></p><ul>${how}
-      <li>站著不動被打，英雄會自己還擊</li></ul>
-    <p><b>技能</b></p><ul>${skills}</ul>
-    <p><b>指揮隊友</b>：${touch ? '點「📣 下令」，上下左右是四個常用指令' : '按<b>方向鍵</b>直接下四個常用指令（也可以點「📣 下令」、按 <b>Enter</b> 打字、按住 <b>V</b> 說話）'}，例如「大家推我這條路」「回防」「跟著我」。隊友沒收到命令時會自己各顧一條路。要在 Claude 裡打開遊戲，隊友才聽得懂你的話。</p>
-    <p class="dim">說明打開時遊戲會暫停。${touch ? '' : '隨時可以按 H 再看一次。'}</p>
-    <div class="hl-gobar"><button class="hl-go" data-hl="help">開始</button></div>`;
+/** The hero picked for the next game, and what the card's buttons need to draw each choice. */
+export interface LanePick {
+  /** Hero ids on offer (the level's roster), and the one chosen. */
+  roster: string[];
+  chosen: string;
+  /** A hero's picture as an image address (empty: none). */
+  portrait(id: string): string;
 }
 
-/** What each of the hero's skills does, in the player's words (by skill id; an unknown one gets none). */
-const SKILL_HELP: Record<string, string> = {
-  assault_rifle: '連發步槍，打到第一個擋路的敵人。主要的攻擊',
-  frag: '丟到指定位置，一下子後爆炸，傷一圈敵人',
-  concussion: '前方一道衝擊波，把敵人推遠並暈住一下',
-  railgun: '蓄力半秒，一發貫穿整排敵人的重擊，要等很久才能再用',
-};
+/**
+ * The card shown before the game starts (and again from 「操作說明」): pick one of the heroes (its
+ * picture, how it plays, its basic attack and four abilities in plain words), then what the game
+ * is and how to play it.
+ */
+export function laneHelpHtml(obs: Observation, touch: boolean, pick: LanePick): string {
+  const L = obs.lanes!;
+  const C = obs.content;
+  const started = obs.tick > 0;
+  const cards = pick.roster.map((id) => {
+    const img = pick.portrait(id);
+    return `<button class="lk-hero${id === pick.chosen ? ' on' : ''}" data-hl="pick:${esc(id)}"${started ? ' disabled' : ''}>
+      ${img ? `<img src="${img}" alt="">` : ''}<b>${esc(C.units[id]?.name ?? id)}</b><small>${esc(HERO_HELP[id]?.role ?? '')}</small></button>`;
+  }).join('');
+  const skills = C.heroes[pick.chosen]?.skills ?? [];
+  const kit = skills.map((id, i) => {
+    const def = C.skills[id];
+    if (!def) return '';
+    const key = def.weapon ? ATTACK_KEY : LANE_KEYS[skills.slice(0, i).filter((x) => !C.skills[x]?.weapon).length] ?? '';
+    return `<li><i class="lk-dot" style="background:${def.color ?? '#fff2b0'}"></i><b>${touch ? '' : `${key}　`}${esc(def.name)}</b>${def.unlock > 1 ? `（${def.unlock} 級才能用）` : ''}：${SKILL_HELP[id] ?? ''}</li>`;
+  }).join('');
+  const how = touch
+    ? `<li><b>走路</b>：左半邊螢幕拖曳</li>
+       <li><b>普通攻擊</b>：右半邊螢幕往要打的方向推；或<b>點一下敵人或敵方建築鎖定它</b>（腳下有黃圈），英雄會一直打它，點空地取消</li>
+       <li><b>技能</b>：右下的技能按鈕按住、往要放的方向拖（地上會標出打得到的範圍）、放開就施放；只點一下就朝面向施放</li>`
+    : `<li><b>W A S D</b> 走路、<b>滑鼠</b>瞄準、按住<b>左鍵</b>普通攻擊（大約一秒一下）</li>
+       <li><b>右鍵點敵人或敵方建築：鎖定它</b>，英雄會一直打它（腳下有黃圈），不用一直按；右鍵點空地取消</li>
+       <li><b>Q、E、R</b>：按住時地上標出打得到的範圍，<b>放開就施放</b>在滑鼠的位置（按 Esc 取消）；R 是大招，4 級才有</li>
+       <li><b>Shift</b> 或<b>空白鍵</b>：這位英雄自己的位移或保命技能，按下馬上施放</li>`;
+  return `<h3>英雄對抗 <small>${esc(L.name)}・測試中</small></h3>
+    <p>${started ? '' : '<b>先選一位英雄</b>，'}另外兩位由電腦隊友（<b style="color:${LANE_COLORS[1]}">獵鷹</b>、<b style="color:${LANE_COLORS[2]}">山貓</b>）操作，對面也是這三位英雄。兩邊的<b>小兵</b>會自己一波一波出發、沿著${L.lanes.map((l) => esc(l.name)).join('和')}往前打。<b>打掉對方主堡就贏</b>。</p>
+    <div class="lk-pick">${cards}</div>
+    <div class="lk-about"><p><b>${esc(C.units[pick.chosen]?.name ?? '')}</b>：${esc(HERO_HELP[pick.chosen]?.how ?? '')}</p><ul>${kit}</ul></div>
+    <div class="lk-cols"><div><p><b>怎麼打</b></p><ul>
+      <li><b>小兵</b>：每波前排三名近戰兵、後排三名遠程兵，每第三波多一台<b>攻城車</b>（打建築特別痛）</li>
+      <li><b>照順序拆</b>：每條路上先是<b>防禦塔</b>，再來是主堡前的<b>堡壘</b>，最後才是<b>主堡</b>。前面的還在，後面的打不動（血條上有鎖）</li>
+      <li><b>別自己衝塔</b>：走進塔的紅圈、圈裡沒有我方小兵，塔就打你，撐不了幾秒。<b>跟著小兵進去</b>，塔會先打小兵；在塔的圈裡打對方英雄，塔會轉過來打你</li>
+      <li>地上的<b>紅色範圍</b>是敵人的技能快要打下來的地方，走出去就躲得掉</li>
+      <li>敵人倒在你附近就有經驗；升級時上方出現「可以選天賦」，三選一</li>
+      <li>倒下後過幾秒在主堡回來；站在自己主堡旁邊會慢慢補血</li>
+    </ul></div><div><p><b>操作</b></p><ul>${how}
+      <li>站著不動被打，英雄會自己還擊</li></ul>
+    <p><b>指揮隊友</b>：${touch ? '點「📣 下令」，上下左右是四個常用指令' : '按<b>方向鍵</b>直接下四個常用指令（也可以點「📣 下令」、按 <b>Enter</b> 打字、按住 <b>V</b> 說話）'}，例如「大家推我這條路」「回防」「跟著我」。隊友沒收到命令時會自己各顧一條路。要在 Claude 裡打開遊戲，隊友才聽得懂你的話。</p></div></div>
+    <p class="dim">說明打開時遊戲會暫停。${touch ? '' : '隨時可以按 H 再看一次。'}</p>
+    <div class="hl-gobar"><button class="hl-go" data-hl="help">${started ? '繼續' : `用${esc(C.units[pick.chosen]?.name ?? '這位英雄')}開始`}</button></div>`;
+}
 
 /** The end card. */
 export function laneEndHtml(obs: Observation): string {
@@ -168,7 +184,7 @@ export class LaneNews {
     if (H && PH) {
       if (H.level > PH.level) out.push(`升到 ${H.level} 級！${H.talentChoice ? (touch ? '點上方「可以選天賦」' : '按 T 選天賦') : ''}`);
       if (H.respawnIn !== null && PH.respawnIn === null) out.push(`你倒下了，${Math.ceil(H.respawnIn / TICK_RATE)} 秒後在主堡回來`);
-      for (const [i, s] of H.skills.entries()) if (s.unlocked && PH.skills[i] && !PH.skills[i]!.unlocked) out.push(`${s.name}可以用了${touch ? '' : `（${['左鍵', 'Q', 'E', 'R'][i] ?? ''}）`}`);
+      for (const [i, s] of H.skills.entries()) if (s.unlocked && PH.skills[i] && !PH.skills[i]!.unlocked) out.push(`大招「${s.name}」可以用了${touch ? '' : '（按住 R 瞄準，放開施放）'}`);
     }
     for (const r of L.returning) if (r.player !== obs.playerId && !P.returning.some((x) => x.player === r.player)) out.push(`${laneMates(L, obs.playerId).find((n) => n.seat === r.player)?.name ?? '隊友'}倒下了，${Math.ceil(r.inSeconds)} 秒後回來`);
     if (L.tally.heroes[L.side]! > P.tally.heroes[L.side]!) out.push('打倒一名敵方英雄！趁現在推進');
@@ -223,48 +239,11 @@ export function drawLaneGround(g: CanvasRenderingContext2D, obs: Observation, v:
   }
 }
 
-/** Over everything (screen space): bars and locks over buildings, heroes' names and levels, the arrow to the next building. */
+/** Over everything (screen space): bars over buildings, troops and heroes (lane-draw.ts), and the arrow to the next building. */
 export function drawLaneOver(ctx: CanvasRenderingContext2D, obs: Observation, prev: Observation | null, alpha: number, v: LaneView): void {
   const L = obs.lanes!;
-  const z = v.zoom;
   ctx.textAlign = 'center';
-  for (const b of obs.buildings) {
-    const s = L.structures.find((x) => x.id === b.id);
-    if (!s || !b.visible || b.hp === undefined) continue;
-    const p = v.toScreen(b.tx + b.w / 2, b.ty + b.h / 2);
-    const top = p.y - v.rise(v.buildingHeight(b.id)) - 12;
-    const w = Math.max(46, b.w * z * 0.8);
-    ctx.fillStyle = 'rgba(0,0,0,0.7)';
-    ctx.fillRect(p.x - w / 2 - 1, top - 1, w + 2, 8);
-    ctx.fillStyle = s.shielded ? '#8d93a0' : LANE_COLORS[b.owner] ?? '#ccc';
-    ctx.fillRect(p.x - w / 2, top, w * Math.max(0, b.hp / b.maxHp), 6);
-    ctx.font = 'bold 12px system-ui, sans-serif';
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-    const label = `${s.shielded ? '🔒 ' : ''}${ROLE[s.role]}`;
-    ctx.strokeText(label, p.x, top - 5);
-    ctx.fillStyle = s.side === L.side ? '#cfe6ff' : '#ffd0c8';
-    ctx.fillText(label, p.x, top - 5);
-  }
-  // Heroes: a name for ours, 敵 for theirs, and everyone's level.
-  const mates = laneMates(L, obs.playerId);
-  ctx.font = 'bold 12px system-ui, sans-serif';
-  for (const u of obs.units) {
-    if (!obs.content.units[u.type]?.hero) continue;
-    const pu = prev?.units.find((x) => x.id === u.id);
-    const mine = v.own && v.own.id === u.id ? v.own : null;
-    const x = mine ? mine.x : pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = mine ? mine.y : pu ? pu.y + (u.y - pu.y) * alpha : u.y;
-    const p = v.toScreen(x, y);
-    const top = p.y - v.rise(v.unitHeight(u)) - z * 0.35 - 6;
-    const ally = obs.allies.includes(u.owner);
-    const name = u.owner === obs.playerId ? '你' : ally ? mates.find((n) => n.seat === u.owner)?.name ?? '隊友' : '敵方英雄';
-    const text = `${name} ${u.heroLevel ?? L.levels[u.owner] ?? 1}級`;
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-    ctx.strokeText(text, p.x, top);
-    ctx.fillStyle = LANE_COLORS[u.owner] ?? '#fff';
-    ctx.fillText(text, p.x, top);
-  }
+  drawLaneBars(ctx, obs, prev, alpha, v);
   // Off screen: an arrow at the edge to the building to bring down next on the hero's lane. It shows the way to walk
   // (along the lane), not the straight line: that one runs through the rock between the two lanes.
   const lane = myLane(obs, L);
