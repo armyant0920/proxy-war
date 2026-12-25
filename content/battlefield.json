@@ -1,0 +1,40 @@
+{
+  "by": "Claude Fable 5.2",
+  "date": "2026-12-25",
+  "notes": "How the command modes' battlefield is dressed (v0.62.1). Picture only: nothing here changes play. Grounds are the squad missions' recipes (content/squad.json `grounds`); scenery ids are models in src/art/scenery.ts. A map takes one theme, by its seed. Accents stay close to the base in brightness (or lighter): a dark patch reads as fog of war. Checked by tests/battlefield.test.ts.",
+  "themes": [
+    {
+      "id": "desert", "name": "沙漠",
+      "base": "sand", "accents": ["gravel_quarry", "cracked_concrete"], "point": "cracked_concrete",
+      "rock": { "rock": "#857b69", "rockLight": "#a39985", "rockDark": "#5f574b" },
+      "scrap": { "rock": "#7d7566", "rockLight": "#958b78", "rockDark": "#575044" },
+      "stone": { "rock": "#998f7b", "rockLight": "#b3a992", "rockDark": "#746b5b" }
+    },
+    {
+      "id": "quarry", "name": "礦場",
+      "base": "gravel_quarry", "accents": ["sand", "cracked_concrete"], "point": "metal",
+      "rock": { "rock": "#6f6a62", "rockLight": "#8e887e", "rockDark": "#4a4640" },
+      "scrap": { "rock": "#666158", "rockLight": "#7e786d", "rockDark": "#45413b" },
+      "stone": { "rock": "#928c81", "rockLight": "#aca69a", "rockDark": "#6b665d" }
+    },
+    {
+      "id": "frost", "name": "霜原",
+      "base": "frost_ground", "accents": ["gravel_quarry", "sand"], "point": "metal",
+      "rock": { "rock": "#626a70", "rockLight": "#8a9399", "rockDark": "#42484d" },
+      "scrap": { "rock": "#63686c", "rockLight": "#7d8388", "rockDark": "#42464a" },
+      "stone": { "rock": "#929a9f", "rockLight": "#b3bbc0", "rockDark": "#6b7277" }
+    }
+  ],
+  "patch": 9,
+  "accentShare": 0.26,
+  "accentStrength": 0.5,
+  "pointPad": 1.1,
+  "factions": {
+    "human": { "footing": { "ground": "cracked_concrete", "edge": "slab", "reach": 0.3, "mainReach": 0.9 } },
+    "swarm": { "footing": { "ground": "flesh", "edge": "creep", "reach": 1.4, "mainReach": 2.6 } }
+  },
+  "scenery": {
+    "rock": { "inner": ["boulder", "spire", "boulder", "slab", "rocks"], "innerChance": 0.5, "edge": ["rocks"], "edgeChance": 0.16 },
+    "scrap": { "maxTiles": 12, "centre": ["wreck", "ruin", "wreck", "crate"], "around": ["crate", "barrels", "cover", "rocks", "ruin"], "aroundChance": 0.45 }
+  }
+}

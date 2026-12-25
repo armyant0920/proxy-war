@@ -1,0 +1,1091 @@
+{
+ "name": "主巢",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "flesh": "#6a3b5c",
+  "fleshDark": "#43233b",
+  "fleshLight": "#8f5a7c",
+  "chitin": "#2c2531",
+  "chitinLight": "#4c4254",
+  "bone": "#d9cfba",
+  "boneDark": "#a2977f",
+  "maw": "#1a0f17",
+  "pale": "#f4ecd2"
+ },
+ "bones": [
+  {
+   "id": "body",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "sacs",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "core",
+   "parent": "body",
+   "at": [
+    0.08,
+    1.8800000000000001,
+    0.2
+   ]
+  },
+  {
+   "id": "spit",
+   "parent": "core",
+   "at": [
+    0,
+    0.1,
+    0
+   ],
+   "scale": 0
+  }
+ ],
+ "parts": [
+  {
+   "shape": "sphere",
+   "size": [
+    2.95,
+    0.62,
+    2.95
+   ],
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "color": "fleshDark",
+   "cut": 0.5,
+   "seg": 12
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.17,
+    0.95
+   ],
+   "at": [
+    1.141,
+    0.1,
+    0.371
+   ],
+   "color": "flesh",
+   "rot": [
+    71.22,
+    0,
+    -71.06
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.14,
+    0.75
+   ],
+   "at": [
+    0.417,
+    0.1,
+    1.146
+   ],
+   "color": "flesh",
+   "rot": [
+    83.62,
+    0,
+    -19.89
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.18,
+    1.0
+   ],
+   "at": [
+    -0.708,
+    0.1,
+    0.906
+   ],
+   "color": "flesh",
+   "rot": [
+    82.4,
+    0,
+    37.76
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.15,
+    0.8
+   ],
+   "at": [
+    -1.154,
+    0.1,
+    -0.331
+   ],
+   "color": "flesh",
+   "rot": [
+    -69.13,
+    0,
+    72.94
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.16,
+    0.95
+   ],
+   "at": [
+    -0.404,
+    0.1,
+    -1.109
+   ],
+   "color": "flesh",
+   "rot": [
+    -83.62,
+    0,
+    19.89
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.15,
+    0.8
+   ],
+   "at": [
+    0.816,
+    0.1,
+    -0.907
+   ],
+   "color": "flesh",
+   "rot": [
+    -81.95,
+    0,
+    -41.72
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    2.05,
+    1.85,
+    1.95
+   ],
+   "at": [
+    0.05,
+    0.98,
+    -0.08
+   ],
+   "color": "flesh",
+   "shade": "fleshDark",
+   "seg": 14
+  },
+  {
+   "bone": "body",
+   "shape": "rock",
+   "size": [
+    1.15,
+    0.95,
+    1.05
+   ],
+   "at": [
+    -0.72,
+    0.62,
+    0.52
+   ],
+   "color": "fleshLight",
+   "shade": "flesh",
+   "detail": 1
+  },
+  {
+   "bone": "body",
+   "shape": "rock",
+   "size": [
+    1.0,
+    0.8,
+    0.95
+   ],
+   "at": [
+    0.85,
+    0.55,
+    -0.5
+   ],
+   "color": "flesh",
+   "shade": "fleshDark",
+   "detail": 1
+  },
+  {
+   "bone": "body",
+   "shape": "rock",
+   "size": [
+    0.8,
+    0.7,
+    0.8
+   ],
+   "at": [
+    0.6,
+    0.5,
+    0.75
+   ],
+   "color": "fleshLight",
+   "shade": "flesh",
+   "detail": 1
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    1.1,
+    0.075
+   ],
+   "at": [
+    0.05,
+    0.7,
+    -0.08
+   ],
+   "color": "bone",
+   "rot": [
+    0,
+    12,
+    0
+   ],
+   "arc": 74,
+   "seg": 9,
+   "shade": "boneDark"
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    1.08,
+    0.075
+   ],
+   "at": [
+    0.05,
+    0.74,
+    -0.08
+   ],
+   "color": "bone",
+   "rot": [
+    0,
+    58,
+    0
+   ],
+   "arc": 66,
+   "seg": 9,
+   "shade": "boneDark"
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    1.08,
+    0.075
+   ],
+   "at": [
+    0.05,
+    0.74,
+    -0.08
+   ],
+   "color": "bone",
+   "rot": [
+    0,
+    122,
+    0
+   ],
+   "arc": 66,
+   "seg": 9,
+   "shade": "boneDark"
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    1.1,
+    0.075
+   ],
+   "at": [
+    0.05,
+    0.7,
+    -0.08
+   ],
+   "color": "bone",
+   "rot": [
+    0,
+    168,
+    0
+   ],
+   "arc": 74,
+   "seg": 9,
+   "shade": "boneDark"
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    1.1,
+    0.075
+   ],
+   "at": [
+    0.05,
+    0.62,
+    -0.08
+   ],
+   "color": "bone",
+   "rot": [
+    0,
+    -38,
+    0
+   ],
+   "arc": 52,
+   "seg": 9,
+   "shade": "boneDark"
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    1.1,
+    0.075
+   ],
+   "at": [
+    0.05,
+    0.62,
+    -0.08
+   ],
+   "color": "bone",
+   "rot": [
+    0,
+    218,
+    0
+   ],
+   "arc": 52,
+   "seg": 9,
+   "shade": "boneDark"
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    1.72,
+    1.35,
+    1.5
+   ],
+   "at": [
+    0.02,
+    1.22,
+    -0.5
+   ],
+   "color": "chitin",
+   "cut": 0.5,
+   "rot": [
+    -38,
+    6,
+    4
+   ],
+   "shade": "chitinLight",
+   "seg": 10
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    1.2,
+    0.95,
+    1.1
+   ],
+   "at": [
+    0.1,
+    1.62,
+    -0.62
+   ],
+   "color": "team",
+   "cut": 0.5,
+   "rot": [
+    -30,
+    -10,
+    -6
+   ],
+   "seg": 9,
+   "shade": "teamDark"
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.11,
+    0.95
+   ],
+   "at": [
+    -0.45,
+    1.75,
+    -0.85
+   ],
+   "color": "bone",
+   "rot": [
+    -32.37,
+    0,
+    11.03
+   ],
+   "seg": 6
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.11,
+    0.8
+   ],
+   "at": [
+    0.5,
+    1.7,
+    -0.9
+   ],
+   "color": "bone",
+   "rot": [
+    -35.3,
+    0,
+    -15.08
+   ],
+   "seg": 6
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.11,
+    1.1
+   ],
+   "at": [
+    0.05,
+    2.0,
+    -0.75
+   ],
+   "color": "bone",
+   "rot": [
+    -20.0,
+    0,
+    0.0
+   ],
+   "seg": 6
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.11,
+    0.7
+   ],
+   "at": [
+    -0.95,
+    1.3,
+    -0.55
+   ],
+   "color": "bone",
+   "rot": [
+    -26.73,
+    0,
+    43.97
+   ],
+   "seg": 6
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.11,
+    0.65
+   ],
+   "at": [
+    1.0,
+    1.25,
+    -0.6
+   ],
+   "color": "bone",
+   "rot": [
+    -28.41,
+    0,
+    -45.58
+   ],
+   "seg": 6
+  },
+  {
+   "bone": "body",
+   "shape": "torus",
+   "size": [
+    0.56,
+    0.15
+   ],
+   "at": [
+    0.08,
+    1.86,
+    0.2
+   ],
+   "color": "fleshLight",
+   "rot": [
+    72,
+    0,
+    0
+   ],
+   "seg": 10
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    1.0,
+    0.36,
+    1.0
+   ],
+   "at": [
+    0.08,
+    1.82,
+    0.18
+   ],
+   "color": "maw",
+   "rot": [
+    -18,
+    0,
+    0
+   ],
+   "seg": 10,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    0.592,
+    1.972,
+    0.287
+   ],
+   "color": "pale",
+   "rot": [
+    -5.73,
+    0,
+    29.5
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    0.329,
+    1.859,
+    0.639
+   ],
+   "color": "pale",
+   "rot": [
+    -26.89,
+    0,
+    13.84
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    -0.122,
+    1.853,
+    0.661
+   ],
+   "color": "pale",
+   "rot": [
+    -28.01,
+    0,
+    -11.2
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    -0.421,
+    1.957,
+    0.335
+   ],
+   "color": "pale",
+   "rot": [
+    -8.89,
+    0,
+    -28.77
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    -0.342,
+    2.093,
+    -0.092
+   ],
+   "color": "pale",
+   "rot": [
+    18.63,
+    0,
+    -23.95
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    0.054,
+    2.16,
+    -0.299
+   ],
+   "color": "pale",
+   "rot": [
+    29.97,
+    0,
+    -1.43
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.34
+   ],
+   "at": [
+    0.47,
+    2.106,
+    -0.131
+   ],
+   "color": "pale",
+   "rot": [
+    20.91,
+    0,
+    22.02
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "core",
+   "shape": "sphere",
+   "size": [
+    0.66,
+    0.3,
+    0.66
+   ],
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "color": "team",
+   "glow": true,
+   "seg": 10
+  },
+  {
+   "bone": "spit",
+   "shape": "gem",
+   "size": [
+    0.3,
+    0.75,
+    0.3
+   ],
+   "at": [
+    0,
+    0.3,
+    0.05
+   ],
+   "color": "pale",
+   "glow": true
+  },
+  {
+   "bone": "spit",
+   "shape": "gem",
+   "size": [
+    0.7,
+    0.16,
+    0.16
+   ],
+   "at": [
+    0,
+    0.22,
+    0.05
+   ],
+   "color": "pale",
+   "glow": true
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.6,
+    0.57,
+    0.6
+   ],
+   "at": [
+    0.563,
+    0.36,
+    1.06
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.46,
+    0.437,
+    0.46
+   ],
+   "at": [
+    -0.465,
+    0.3,
+    1.15
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.62,
+    0.589,
+    0.62
+   ],
+   "at": [
+    -1.174,
+    0.38,
+    0.249
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.44,
+    0.418,
+    0.44
+   ],
+   "at": [
+    1.205,
+    0.3,
+    0.487
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.475,
+    0.5
+   ],
+   "at": [
+    -0.377,
+    0.32,
+    -1.16
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.475,
+    0.5
+   ],
+   "at": [
+    0.836,
+    0.34,
+    -0.929
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacs",
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.285,
+    0.3
+   ],
+   "at": [
+    0.05,
+    0.2,
+    1.419
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    0.2,
+    0.2,
+    0.2
+   ],
+   "at": [
+    0.751,
+    0.95,
+    0.63
+   ],
+   "color": "fleshLight",
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    0.24,
+    0.24,
+    0.24
+   ],
+   "at": [
+    -0.781,
+    0.85,
+    0.656
+   ],
+   "color": "fleshLight",
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    0.16,
+    0.16,
+    0.16
+   ],
+   "at": [
+    -0.156,
+    1.3,
+    0.886
+   ],
+   "color": "fleshLight",
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "bone": "body",
+   "shape": "sphere",
+   "size": [
+    0.18,
+    0.18,
+    0.18
+   ],
+   "at": [
+    1.034,
+    0.9,
+    -0.182
+   ],
+   "color": "fleshLight",
+   "seg": 6,
+   "outline": false
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 2.4,
+   "tracks": {
+    "body.scale.y": [
+     [
+      0,
+      1
+     ],
+     [
+      1.2,
+      1.045
+     ],
+     [
+      2.4,
+      1
+     ]
+    ],
+    "body.scale.x": [
+     [
+      0,
+      1
+     ],
+     [
+      1.2,
+      0.985
+     ],
+     [
+      2.4,
+      1
+     ]
+    ],
+    "sacs.scale.all": [
+     [
+      0,
+      1
+     ],
+     [
+      0.6,
+      1.06
+     ],
+     [
+      1.2,
+      1
+     ],
+     [
+      1.8,
+      1.06
+     ],
+     [
+      2.4,
+      1
+     ]
+    ],
+    "core.scale.all": [
+     [
+      0,
+      0.85
+     ],
+     [
+      1.2,
+      1.2
+     ],
+     [
+      2.4,
+      0.85
+     ]
+    ]
+   }
+  },
+  "attack": {
+   "length": 0.6,
+   "loop": false,
+   "tracks": {
+    "core.scale.all": [
+     [
+      0,
+      1
+     ],
+     [
+      0.06,
+      1.8,
+      "out"
+     ],
+     [
+      0.35,
+      1
+     ]
+    ],
+    "body.scale.y": [
+     [
+      0,
+      1
+     ],
+     [
+      0.08,
+      0.93,
+      "out"
+     ],
+     [
+      0.4,
+      1
+     ]
+    ],
+    "spit.scale.all": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.03,
+      1,
+      "linear"
+     ],
+     [
+      0.16,
+      0.5,
+      "linear"
+     ],
+     [
+      0.24,
+      0,
+      "linear"
+     ]
+    ]
+   }
+  }
+ }
+}

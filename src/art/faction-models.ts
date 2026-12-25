@@ -1,8 +1,13 @@
 // Which models each faction's units and buildings wear on the battlefield (v0.61.2). The human
-// side has its own set; the swarm borrows the squad missions' creatures for its units and the
-// "bugs" set for its hero and buildings until it has models of its own (a work package:
-// docs/briefs). A unit with no model here is drawn as the plain shape, as before.
+// side has its own set. The swarm's three buildings are its own (v0.62.1: grown, not built), as
+// is the human grenadier; the swarm's units still borrow the squad missions' creatures and its
+// broodmother the "bugs" set's commander (a work package: docs/briefs). A unit with no model
+// here is drawn as the plain shape, as before.
 import type { ModelDef } from './rig';
+import grenadier from './models/grim/grenadier.json';
+import hive from './models/swarm/hive.json';
+import node from './models/swarm/node.json';
+import spine from './models/swarm/spine.json';
 import { defaultModels, type ModelSet } from './bake';
 import { defaultCreatures } from './heroes';
 
@@ -19,8 +24,7 @@ export function factionModels(faction: string | undefined): ModelSet {
 function make(faction: string): ModelSet {
   const grim = defaultModels('grim');
   if (faction !== 'swarm') {
-    // (The grenadier has no model yet: the wasteland set's rifleman stands in, so it is told apart from the rifleman.)
-    return { units: { ...grim.units, grenadier: defaultModels('waste').units.rifleman! }, buildings: { ...grim.buildings } };
+    return { units: { ...grim.units, grenadier: grenadier as unknown as ModelDef }, buildings: { ...grim.buildings } };
   }
   const bugs = defaultModels('bugs');
   const c = defaultCreatures() as Record<string, ModelDef>;
@@ -29,6 +33,6 @@ function make(faction: string): ModelSet {
       grub: c.swarmling!, acid_spitter: c.spitter!, shellbug: c.brute!, tunneler: c.burrower!,
       broodmother: bugs.units.commander!, hunter_hero: c.hunter!,
     },
-    buildings: { swarm_hive: bugs.buildings.hq!, biomass_node: bugs.buildings.collector!, spine_tower: bugs.buildings.tower! },
+    buildings: { swarm_hive: hive as unknown as ModelDef, biomass_node: node as unknown as ModelDef, spine_tower: spine as unknown as ModelDef },
   };
 }

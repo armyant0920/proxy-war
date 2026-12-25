@@ -12,6 +12,14 @@ const TILE = 32;
 /** Light in steps, as the cartoon shading does. */
 const step = (d: number) => (d < 0.18 ? 0.56 : d < 0.55 ? 0.78 : 1);
 
+/**
+ * A corner colour as the picture shows it. Corner colours (a part's two-tone `shade`, a body's
+ * parts joined into one mesh) are kept the way the graphics card wants them, in linear light;
+ * painted as they are they came out far too dark (v0.62.1: every shaded part, every joined body).
+ */
+const SHOWN = Float32Array.from({ length: 1025 }, (_, i) => { const c = i / 1024; return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055; });
+const shown = (v: number) => SHOWN[Math.max(0, Math.min(1024, Math.round(v * 1024)))]!;
+
 const MV = new THREE.Matrix4();
 const WM = new THREE.Matrix4();
 const IM = new THREE.Matrix4();
@@ -149,9 +157,9 @@ export class Soft3D {
       }
       let r = r0 * k, g = g0 * k, bl = b0 * k;
       if (col) {
-        r *= (col.getX(a) + col.getX(b) + col.getX(c)) / 3;
-        g *= (col.getY(a) + col.getY(b) + col.getY(c)) / 3;
-        bl *= (col.getZ(a) + col.getZ(b) + col.getZ(c)) / 3;
+        r *= shown((col.getX(a) + col.getX(b) + col.getX(c)) / 3);
+        g *= shown((col.getY(a) + col.getY(b) + col.getY(c)) / 3);
+        bl *= shown((col.getZ(a) + col.getZ(b) + col.getZ(c)) / 3);
       }
       const rgba = 0xff000000 | (Math.min(255, bl) << 16) | (Math.min(255, g) << 8) | Math.min(255, r);
       this.fill(ax, ay, az, bx, by, bz, qx, qy, qz, rgba >>> 0);
