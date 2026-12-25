@@ -62,6 +62,22 @@ describe('dodge roll', () => {
     h.carrying = 1;
     expect(applyCommand(s, 0, { type: 'roll', dx: 1, dy: 0 })).toEqual({ ok: false, reason: 'CARRYING' });
   });
+
+  it('held fast in a web: walking does nothing, a roll tears free and carries it out (v0.60.4)', () => {
+    const s = fresh();
+    const h = hero(s, 0);
+    const web = () => { if (!h.buffs.some((b) => b.p.root) && (h.guardUntil ?? 0) <= s.tick && Math.abs(h.x - x0) < 1.4) h.buffs.push({ skill: 'status:root', until: s.tick + 12, p: { root: 1 } }); };
+    const x0 = h.x;
+    h.buffs.push({ skill: 'status:root', until: s.tick + 12, p: { root: 1 } });
+    applyCommand(s, 0, { type: 'steer', unitIds: [h.id], dx: 1, dy: 0 });
+    for (let i = 0; i < 30; i++) { web(); step(s); } // the web keeps holding while it stands in it
+    expect(Math.abs(h.x - x0)).toBeLessThan(0.05);
+    expect(applyCommand(s, 0, { type: 'roll', dx: 1, dy: 0 })).toEqual({ ok: true });
+    expect(h.buffs.some((b) => b.p.root)).toBe(false);
+    for (let i = 0; i < ROLL_TICKS + 4; i++) { web(); step(s); }
+    expect(h.x - x0).toBeGreaterThan(1.4); // past the web's edge
+    expect(h.buffs.some((b) => b.p.root)).toBe(false);
+  });
 });
 
 describe('a blow called off', () => {

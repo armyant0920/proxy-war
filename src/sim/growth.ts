@@ -55,9 +55,9 @@ export function owe(state: GameState, h: HeroState): void {
   if (!h.offers?.length) offer(state, h);
 }
 
-/** Three different upgrades from the pool, by the game's seeded dice. */
+/** Three different upgrades from the pool, by the game's seeded dice (not one it has that adds nothing when taken again). */
 function offer(state: GameState, h: HeroState): void {
-  const pool = [...state.mission!.growth!.pool];
+  const pool = state.mission!.growth!.pool.filter((id) => !(state.content.talents[id]?.once && h.talents.includes(id)));
   const out: string[] = [];
   while (out.length < OFFERS && pool.length) out.push(pool.splice(randomInt(state, pool.length), 1)[0]!);
   h.offers = out;

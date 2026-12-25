@@ -215,6 +215,11 @@ export interface TalentDef {
    * alight, a stun, a mark. `$name` numbers come from the skill's own (talent-changed) numbers.
    */
   hits?: { on: string; effects: Effect[] }[];
+  /**
+   * Taking it again would add nothing (v0.60.4: its hits set a state that does not pile up, such
+   * as alight or stunned): a hero that has it is not offered it again in a mission.
+   */
+  once?: boolean;
 }
 
 export interface HeroDef {

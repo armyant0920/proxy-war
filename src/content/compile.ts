@@ -407,6 +407,7 @@ export function validateContent(src: unknown): ContentError[] {
     }
     str(`${p}.name`, t.name);
     str(`${p}.text`, t.text);
+    if (t.once !== undefined && typeof t.once !== 'boolean') err(`${p}.once`, 'must be true or false');
     if (t.hits !== undefined) {
       if (!Array.isArray(t.hits)) err(`${p}.hits`, 'must be a list of { on: skill id, effects }');
       else (t.hits as unknown[]).forEach((hh, i) => {
