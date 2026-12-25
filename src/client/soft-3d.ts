@@ -264,3 +264,31 @@ export function glDraws(gl: THREE.WebGLRenderer): boolean {
     return true;
   }
 }
+
+/** What the browser says when asked for a 3D surface, for problem reports (v0.60.3). */
+export interface GlProbe { webgl2: boolean; webgl: boolean; why?: string; framed: boolean }
+
+/**
+ * Ask the browser for each kind of 3D surface on a spare canvas and keep its own words when it
+ * refuses (the `webglcontextcreationerror` message: "disabled", "blocked for this page", which
+ * graphics card it tried...). Only done when the game got none.
+ */
+export function glProbe(): GlProbe {
+  let why = '';
+  const ask = (kind: string): boolean => {
+    const c = document.createElement('canvas');
+    c.addEventListener('webglcontextcreationerror', (e) => { why ||= (e as WebGLContextEvent).statusMessage || ''; });
+    try {
+      const g = c.getContext(kind) as WebGLRenderingContext | null;
+      g?.getExtension('WEBGL_lose_context')?.loseContext(); // (a spare one: given straight back)
+      return !!g;
+    } catch (e) {
+      why ||= e instanceof Error ? e.message : String(e);
+      return false;
+    }
+  };
+  const webgl2 = ask('webgl2'), webgl = ask('webgl');
+  let framed = true;
+  try { framed = window.top !== window.self; } catch { /* cannot look: it is in someone else's frame */ }
+  return { webgl2, webgl, ...(why ? { why: why.slice(0, 400) } : {}), framed };
+}

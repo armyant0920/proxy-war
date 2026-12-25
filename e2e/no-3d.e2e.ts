@@ -54,6 +54,20 @@ describe('no 3D', () => {
     await page.context().close();
   });
 
+  it('none given: the exported match says what the browser answered when asked (v0.60.3)', async () => {
+    const page = await openGame({ noGl: true, claude: {} });
+    await start(page);
+    await page.waitForSelector('#herolab[data-bodies=plain]');
+    await page.click('[data-hl=export]');
+    await page.waitForFunction(() => ((window as unknown as { __saved: unknown[] }).__saved ?? []).length > 0);
+    const file = await page.evaluate(() => (window as unknown as { __saved: { data: string }[] }).__saved.at(-1)!);
+    const gl = (JSON.parse(file.data) as { client: { gl: { state: string; softTris: number; probe: { webgl2: boolean; webgl: boolean; framed: boolean } } } }).client.gl;
+    expect(gl.state).toBe('none');
+    expect(gl.probe).toMatchObject({ webgl2: false, webgl: false, framed: false });
+    expect(gl.softTris).toBeGreaterThan(0);
+    await page.context().close();
+  });
+
   it('taken away mid-game: said, drawn flat meanwhile, and back by itself when the browser returns it', async () => {
     const page = await openGame();
     await start(page);

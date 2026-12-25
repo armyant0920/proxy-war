@@ -5,7 +5,7 @@
 export interface ClientLog {
   device: { ua: string; dpr: number; screen: string; view: string; cores?: number; memory?: number };
   /** The 3D layer when the log was taken: there ('ok'), never given by the browser ('none'), or taken away ('lost'); how often it was lost; what draws it. */
-  gl?: { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string };
+  gl?: { state: 'ok' | 'none' | 'lost'; losses: number; gpu?: string; blank?: boolean; plain?: boolean; softMs?: number; softTris?: number; probe?: { webgl2: boolean; webgl: boolean; why?: string; framed: boolean } };
   /** Every 5 s: frames per second, slowest frame (ms), average ms per frame in each part, stalls over 50 ms. */
   fps: { t: number; fps: number; worst: number; sim: number; draw: number; gl: number; other: number; stalls: number; steps: number }[];
   /** Every second: sticks held (and how far the aim stick is pushed), shots sent / refused, and the game second. */
