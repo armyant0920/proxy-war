@@ -148,7 +148,7 @@ function threatened(obs: Observation, L: ObsLanes, lane: number): boolean {
 }
 
 /** The enemy unit a hand-to-hand hero should close with from its spot, if there is one it can safely reach. */
-function meleePrey(obs: Observation, L: ObsLanes, me: ObsUnit, plan: Plan): ObsUnit | undefined {
+export function meleePrey(obs: Observation, L: ObsLanes, me: ObsUnit, plan: { x: number; y: number }): ObsUnit | undefined {
   const army = L.sides[L.side]!.army;
   const guns = L.structures.filter((s) => s.side !== L.side && s.standing && reachOf(obs, s) > 0);
   // Under an enemy building's reach is safe only while troops of ours are in it too.

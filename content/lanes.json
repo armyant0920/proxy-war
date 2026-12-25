@@ -626,9 +626,9 @@
       "unlock": 1,
       "color": "#ff8a3c",
       "p": {
-        "damage": 54,
-        "splash": 22,
-        "radius": 1.1,
+        "damage": 56,
+        "splash": 16,
+        "radius": 1.0,
         "speed": 22
       },
       "effects": [
@@ -668,13 +668,13 @@
       "kind": "effects",
       "target": "point",
       "range": 9,
-      "cooldown": 6,
+      "cooldown": 8,
       "unlock": 1,
       "color": "#ff9a2a",
       "p": {
-        "damage": 165,
-        "radius": 2.4,
-        "fuse": 0.35
+        "damage": 140,
+        "radius": 2.3,
+        "fuse": 0.4
       },
       "effects": [
         {

@@ -87,7 +87,7 @@
       "count": 1
     },
     "siegeEvery": 3,
-    "grow": 0.06,
+    "grow": 0.08,
     "leash": 6.5
   },
   "rules": {

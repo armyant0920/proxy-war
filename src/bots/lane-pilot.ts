@@ -5,7 +5,7 @@
 // goes home when badly hurt, and takes the first
 // talent offered. Works from an observation, like any agent.
 import type { Command, Observation } from '../sim/index';
-import { heroReach, ownLane, pushPlan } from './lane-orders';
+import { heroReach, meleePrey, ownLane, pushPlan } from './lane-orders';
 
 /** What the stand-in remembers between looks: whether it is on its way home to mend. */
 export interface PilotMemory { mending?: boolean }
@@ -29,7 +29,8 @@ export function lanePilotCommands(obs: Observation, mem: PilotMemory = {}): Comm
   // without thinking; a straight line would stick on it). Standing: facing what it shoots at.
   // One that fights hand to hand walks up to the nearest enemy by its spot (not under a tower its troops are not in).
   const reach = heroReach(obs), melee = reach < 4;
-  if (melee && !mem.mending && near && nd < 7 && nd > reach * 0.7 && Math.hypot(near.x - plan.x, near.y - plan.y) < 6) { plan.x = near.x; plan.y = near.y; }
+  const prey = melee && !mem.mending && plan.lock === undefined ? meleePrey(obs, L, me, plan) : undefined;
+  if (prey && Math.hypot(prey.x - me.x, prey.y - me.y) > reach * 0.7) { plan.x = prey.x; plan.y = prey.y; }
   const gl = Math.hypot(plan.x - me.x, plan.y - me.y);
   const o = me.order;
   if (gl > 1.5) {
