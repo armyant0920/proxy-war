@@ -157,6 +157,8 @@ const play = async (seconds, o, until) => {
 const want = (n) => !only || only.includes(n);
 const O = { back: Number(arg('back') ?? 3.2), melee: has('melee') };
 
+// The three heroes at their base, before anything moves.
+if (!only || only.includes('0')) await shoot('0-start');
 // (a) alone on the lane, before the first wave is out.
 await page.mouse.move(cx + 220, cy - 20);
 await play(6, { ...O, hold: 21, skills: false });

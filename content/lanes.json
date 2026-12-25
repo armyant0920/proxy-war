@@ -144,6 +144,54 @@
       "text": "lose it and the game is lost; cannot be hurt while every fort of its side stands; mends its own heroes standing by it"
     }
   },
+  "grounds": {
+    "lane_road": {
+      "name": "兵線的路",
+      "base": "#a69d8a",
+      "patches": [
+        "#a09784",
+        "#aca390"
+      ],
+      "marks": [
+        {
+          "kind": "speck",
+          "color": "#978e7c",
+          "density": 0.3,
+          "size": 0.07
+        }
+      ]
+    },
+    "lane_wild": {
+      "name": "路邊的荒地",
+      "base": "#7f8672",
+      "patches": [
+        "#79806d",
+        "#858c78"
+      ],
+      "marks": [
+        {
+          "kind": "tuft",
+          "color": "#727a62",
+          "density": 0.14,
+          "size": 0.12
+        }
+      ]
+    },
+    "lane_plaza": {
+      "name": "主堡的石板地",
+      "base": "#8f9297",
+      "patches": [
+        "#8a8d92",
+        "#95989d"
+      ],
+      "pattern": {
+        "kind": "plates",
+        "size": 3,
+        "color": "#82858a",
+        "light": "#9a9da2"
+      }
+    }
+  },
   "skills": {
     "assault_rifle": {
       "name": "突擊步槍",

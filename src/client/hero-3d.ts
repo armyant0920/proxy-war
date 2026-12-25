@@ -12,15 +12,13 @@ import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
 import { glDraws, glProbe, Soft3D, type GlProbe } from '../art/soft-3d';
 import { creatureModels } from '../art/heroes';
 import { PROP_MODELS } from '../art/props';
+import { LANE_BUILDINGS, LANE_TALL } from '../art/lane-models';
 import { Tracers, type Muzzle } from './tracers-3d';
 
 /** A creature drawn in a batch: what it looks like now (where it faces, what it is doing). */
 /** How long a bug's flinch and blink last after a hit (ms). */
 const FLINCH_MS = 140;
 
-/** How big a kind is drawn against the room it takes (1: as its radius says). A lane's troops are drawn
- *  smaller than the room they keep, so a melee reads as soldiers and not as one heap, and a hero stands out. */
-const BODY_SIZE: Record<string, number> = { lane_blade: 0.78, lane_gunner: 0.78, lane_siege: 0.9 };
 interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
 
 /** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
@@ -32,11 +30,6 @@ export function labModels(): Record<string, ModelDef> {
   return { ...grim, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy!, striker: h.trooper!, lane_blade: grim.assault!, lane_gunner: grim.rifleman!, lane_siege: grim.heavy! };
 }
 
-/** Models for the buildings of a lane game, borrowed from the 未來戰爭 set (a tower, a barracks for the fort, the HQ for the base). */
-function laneBuildingModels(): Record<string, ModelDef> {
-  const b = defaultModels('grim').buildings;
-  return { lane_tower: b.tower!, lane_fort: b.barracks!, lane_base: b.hq! };
-}
 
 interface Body {
   /** 0..1: how far over it lies (down, waiting to be got up). */
@@ -82,7 +75,7 @@ export class Hero3D {
   private props = new Map<number, THREE.Group>();
   /** Buildings standing as 3D bodies (lane games), by id, and their models by building type. */
   private built = new Map<number, THREE.Group>();
-  private buildingModels = laneBuildingModels();
+  private buildingModels = LANE_BUILDINGS;
   private models: Record<string, ModelDef>;
   /** Where the player is aiming their own hero (ARPG): it faces this point. */
   aim: { id: number; x: number; y: number } | null = null;
@@ -460,8 +453,9 @@ export class Hero3D {
         mergeByBone(model); // far fewer meshes for the graphics card; the bones move them as before
         const root = new THREE.Group();
         root.add(model);
-        const r = unitDef(obs, u.type).radius;
-        const s = r * 3 * (BODY_SIZE[u.type] ?? 1);
+        // A lane game's kinds are drawn to a set height (art/lane-models.ts); others by the room they take.
+        const tall = LANE_TALL[u.type];
+        const s = tall ? tall / Math.max(0.1, new THREE.Box3().setFromObject(model).max.y) : unitDef(obs, u.type).radius * 3;
         model.scale.setScalar(s);
         const box = new THREE.Box3().setFromObject(model);
         b = { id: u.id, type: u.type, def, root, model, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
@@ -570,9 +564,9 @@ export class Hero3D {
         const merged = mergeStatic(build(def, [playerColor(b.owner), shade(playerColor(b.owner), 0.6)], this.bugs.coarse ? 'lowpoly' : 'toon', this.bugs.coarse));
         g.add(merged.group);
         g.userData.merged = merged;
-        // As wide as its footprint, standing on its middle.
+        // Made in tiles: drawn as it is, standing on the middle of its footprint.
         const box = new THREE.Box3().setFromObject(merged.group);
-        const s = Math.min(b.w / Math.max(0.1, box.max.x - box.min.x), b.h / Math.max(0.1, box.max.z - box.min.z)) * 0.96;
+        const s = 1;
         g.userData.scale = s;
         g.userData.height = box.max.y * s;
         g.position.set(b.tx + b.w / 2, 0, b.ty + b.h / 2);

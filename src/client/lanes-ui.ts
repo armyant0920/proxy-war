@@ -13,6 +13,9 @@ import { heavyShot } from './hero-feel';
 /** Colours by seat: our three heroes (blues and greens), theirs (reds), then each side's troops and buildings. */
 export const LANE_COLORS = ['#4da3ff', '#45d1c4', '#8fd66b', '#ff6b57', '#ff9a4d', '#ff6fa8', '#5b8fd6', '#d9574a'];
 
+/** The rock beside the lanes: darker and cooler than the road, so the road is the light thing and what stands on it shows. */
+export const LANE_ROCK = { rock: '#5b615b', rockLight: '#727a72', rockDark: '#3f4440' };
+
 const ROLE: Record<ObsLaneStructure['role'], string> = { tower: '防禦塔', fort: '堡壘', base: '主堡' };
 
 /** What the screen lends this module to draw with. */

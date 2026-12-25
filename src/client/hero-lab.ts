@@ -39,7 +39,7 @@ import { LANES_CONTENT, laneLevel, LANE_LEVELS } from '../content/lanes';
 import { laneOrderText, type LaneBot, type LaneOrder } from '../bots/lane-orders';
 import { laneView } from './lane-probe';
 import { laneMates, laneTalkPrompt, parseLaneTalk } from '../bots/lane-talk';
-import { drawLaneGround, drawLaneMap, drawLaneOver, LANE_COLORS, laneEndHtml, laneFeedback, laneHelpHtml, LaneNews, lanePanelHtml } from './lanes-ui';
+import { drawLaneGround, drawLaneMap, drawLaneOver, LANE_COLORS, LANE_ROCK, laneEndHtml, laneFeedback, laneHelpHtml, LaneNews, lanePanelHtml } from './lanes-ui';
 
 type Mode = 'arpg' | 'moba' | 'follow' | 'twin';
 const TICK_MS = 1000 / TICK_RATE;
@@ -396,6 +396,7 @@ export class HeroLab {
     this.root.classList.toggle('lanes', !!this.laneId);
     (this.root.querySelector('.hl-title') as HTMLElement).textContent = this.laneId ? '英雄對抗' : scene === 'squad' ? '小隊闖關' : '英雄測試區';
     setPalette(this.laneId ? LANE_COLORS : scene === 'squad' ? SQUAD_COLORS : null);
+    this.renderer.rockLook = this.laneId ? LANE_ROCK : null;
     if (scene === 'squad' && !MANUAL(this.mode)) this.mode = 'twin';
     // A lane game is played with the fixed view (aim with the mouse or the right thumb).
     if (this.laneId) this.mode = 'twin';
@@ -493,7 +494,7 @@ export class HeroLab {
     // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
     this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
     // A lane game is seen from closer (one hero's fight, not a squad's): things cross the screen faster.
-    if (this.laneId) this.cam.zoom = this.touch ? 30 : 50;
+    if (this.laneId) this.cam.zoom = this.touch ? 32 : 52;
     this.setEl(this.el);
   }
 

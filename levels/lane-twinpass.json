@@ -90,10 +90,10 @@
     "callForHelp": 2.5
   },
   "ground": {
-    "default": "sand",
+    "default": "lane_wild",
     "key": {
-      "m": "metal",
-      "g": "gravel_quarry"
+      "m": "lane_plaza",
+      "g": "lane_road"
     },
     "layout": [
       "mmmmmmmmmmmmmmmm........................................mmmmmmmmmmmmmmmm",
