@@ -57,6 +57,7 @@ import { Room } from '../server/room';
 import type { MapSource } from '../maps/format';
 import { LocalAgents, type LocalSide } from '../bots/local';
 import { HeroDrive } from './hero-drive';
+import { HeroVersusAi, type HeroAide, type HeroVsMatch, type HvAide, type HvOpponent } from './hero-versus-ai';
 import { HERO_VERSUS_CONTENT } from '../content/hero-versus';
 import { STYLES, ScriptedBot } from '../bots/scripted';
 import {
@@ -354,8 +355,7 @@ export class App {
     this.leaveCoop();
     if (this.online) {
       this.online = null;
-      this.remote?.close();
-      this.remote = null;
+      this.closeRemote();
     }
     this.playback = null;
     this.heroVs = null;
@@ -381,14 +381,26 @@ export class App {
   /** The player's own content pack and map, set aside while a hero-versus game uses the mode's content. */
   private heroVsKeep: { content?: Content; map?: GameMap } | null = null;
 
-  /** What the 英雄對抗 panel last had picked. */
-  heroVsChoice: { hero: string; opponent: 'duo' | 'duoRush' } = { hero: 'commander', opponent: 'duo' };
+  /** What the 英雄對抗 panel last had picked: the hero, who commands the other side, who commands yours. */
+  heroVsChoice: { hero: string; opponent: HvOpponent; aide: HvAide } = { hero: 'commander', opponent: 'duo', aide: 'computer' };
+  /** Hero versus with Claude commanding a side (a room in this page; `llm.heroVs`). */
+  readonly heroVsAi = new HeroVersusAi(this);
 
   startHeroVersusFromPanel(): void {
     const hero = (mmPanel.querySelector('input[name=hvHero]:checked') as HTMLInputElement | null)?.value ?? this.heroVsChoice.hero;
-    const opp = (mmPanel.querySelector('#hvOpp') as HTMLSelectElement | null)?.value === 'duoRush' ? 'duoRush' : 'duo';
-    this.heroVsChoice = { hero, opponent: opp };
-    this.startHeroVersus(hero as HeroId, opp);
+    const pick = (mmPanel.querySelector('#hvOpp') as HTMLSelectElement | null)?.value;
+    // Outside Claude its choices cannot be picked; a kept choice falls back to the computer.
+    const can = this.hasClaudeApp === true;
+    const opp: HvOpponent = pick === 'claude' && can ? 'claude' : pick === 'duoRush' ? 'duoRush' : 'duo';
+    const aide: HvAide = (mmPanel.querySelector('#hvAide') as HTMLSelectElement | null)?.value === 'claude' && can ? 'claude' : 'computer';
+    this.heroVsChoice = { hero, opponent: opp, aide };
+    if (opp === 'claude' || aide === 'claude') this.heroVsAi.start(hero as HeroId, opp, aide);
+    else this.startHeroVersus(hero as HeroId, opp);
+  }
+
+  /** The commander beside the player's hero (hero versus): the one who takes the mark "the army comes here". */
+  heroAide(): HeroAide | null {
+    return this.llm?.heroVs ? this.heroVsAi.aide() : (this.local?.commanderOf(this.pid) ?? null);
   }
 
   /** 英雄對抗 → 開始. */
@@ -510,7 +522,9 @@ export class App {
         // Both sides are the first faction here (a mirror): its heroes.
         heroes: Object.values(c.factions)[0]!.heroes.map((id) => ({ id, name: c.units[id]!.name, skills: c.heroes[id]!.skills.map((s) => c.skills[s]!.name).join('、') })),
         opponent: this.heroVsChoice.opponent,
-        opponents: (['duo', 'duoRush'] as const).map((o) => ({ value: o, name: opponentName(o) })),
+        aide: this.heroVsChoice.aide,
+        claude: this.hasClaudeApp,
+        gamePageUrl: GAME_PAGE_URL,
         touch: this.touch,
       });
       return;
@@ -716,7 +730,7 @@ export class App {
     this.lost = false;
     this.playback = null;
     this.local = null;
-    this.remote = new RemoteLink(target, {
+    const link: RemoteLink = new RemoteLink(target, {
       onReject: (reason) => this.toast(reasonText(reason)),
       onReplay: (r) => {
         if (this.replayWaiter) {
@@ -753,12 +767,25 @@ export class App {
         overlay.classList.remove('show');
         this.toast(this.llm ? (this.remote!.spectator ? `開始觀戰：${this.llm.vs === 'llm' ? 'Claude 對 Claude' : '電腦對 Claude'}` : `對戰開始，你是${PLAYER_NAMES[this.pid]}`) : `已加入遊戲，你是${PLAYER_NAMES[this.pid]}`);
       },
-      onClose: () => { if (!this.llm && !this.coop) this.onlineRooms.connectionLost(); },
+      // Only the link we are still on: one we closed ourselves (leaving a match) is not a lost connection.
+      onClose: () => { if (this.remote === link && !this.llm && !this.coop) this.onlineRooms.connectionLost(); },
     }, role, seat);
+    this.remote = link;
+  }
+
+  /**
+   * Leave the game we are linked to (a room in this page or on a server). Leaving is not a lost
+   * connection: until v0.62 it was taken for one, and the next game in this page said
+   * 「這一局已經停止」 and had no buttons.
+   */
+  private closeRemote(): void {
+    const r = this.remote;
+    this.remote = null;
+    r?.close();
   }
 
   // ---- LLM match in this page: a Room runs here, the LLM plays through the same MCP tools and Gateway ----
-  llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm'; computers?: Map<number, AgentRun> } | null = null;
+  llm: { room: Room; commanders: Commander[]; vs: 'human' | 'bot' | 'llm'; computers?: Map<number, AgentRun>; heroVs?: HeroVsMatch } | null = null;
 
   /** Red is always an LLM; blue is you, a scripted bot, or a second LLM (`blue`). */
   startLlmMatch(cfg: LlmConfig, vs: 'human' | 'bot' | 'llm', windowSec: number, blue?: LlmConfig, doctrine: { red?: string; blue?: string } = {}, every = 20): void {
@@ -812,6 +839,8 @@ export class App {
     const l = this.llm;
     const c = l?.commanders.find((x) => x.seat === seat);
     if (!l || !c) return;
+    // Hero versus: the script that takes over is the mode's own (a commander without the hero).
+    if (l.heroVs) return this.heroVsAi.takeOver(seat);
     c.stop();
     l.commanders = l.commanders.filter((x) => x !== c);
     l.computers ??= new Map();
@@ -825,13 +854,13 @@ export class App {
     this.aiPaused = false;
     for (const r of this.llm?.computers?.values() ?? []) r.stop();
     if (!this.llm) return;
-    const { room, commanders } = this.llm;
+    const { room, commanders, heroVs } = this.llm;
     this.leaveCoop();
     this.llm = null;
+    if (heroVs) this.heroVsAi.stop(heroVs);
     for (const c of commanders) c.stop();
     room.stop();
-    this.remote?.close();
-    this.remote = null;
+    this.closeRemote();
     this.agentPanel.hide();
     if (restart) this.enterMenu();
   }
@@ -840,7 +869,8 @@ export class App {
   renderLlmPanel(): void {
     const sections: PanelSection[] = [];
     const l = this.llm;
-    if (l)
+    if (l?.heroVs) sections.push(...this.heroVsAi.sections());
+    else if (l)
       for (const c of l.commanders)
         sections.push({ key: `seat:${c.seat}`, title: `${PLAYER_NAMES[c.seat]} ${c.subscription ? 'Claude' : 'AI'}`, color: playerColor(c.seat), subtitle: c.subscription ? c.model.replace(/^Claude/, '') : c.model, commander: c, canTell: l.vs !== 'human', canRecall: false, hideLog: l.vs === 'human', note: l.vs === 'human' ? '你的對手：它的計畫不會顯示' : undefined });
     for (const d of this.coop?.delegates ?? []) {
@@ -853,7 +883,7 @@ export class App {
       });
     }
     if (!sections.length) return this.agentPanel.hide();
-    this.agentPanel.show(l ? (l.vs === 'human' ? '對手' : 'AI 的想法') : 'AI 分隊', l ? '結束對戰' : '全部收回', sections);
+    this.agentPanel.show(l ? (l.heroVs ? 'Claude' : l.vs === 'human' ? '對手' : 'AI 的想法') : 'AI 分隊', l ? '結束對戰' : '全部收回', sections);
   }
 
   // ---- delegation (M4f): units handed to an AI detachment with a guideline, in real time ----
@@ -903,6 +933,9 @@ export class App {
     const out: { key: string; names: string[]; title: string }[] = [];
     const l = this.llm;
     if (l && l.vs !== 'human') for (const c of l.commanders) out.push({ key: `seat:${c.seat}`, names: [PLAYER_NAMES[c.seat]!], title: PLAYER_NAMES[c.seat]! });
+    // Hero versus: Claude beside you hears you; the other side's Claude does not.
+    const aide = this.heroVsAi.aideClaude();
+    if (aide) out.push({ key: `seat:${aide.seat}`, names: ['副官', 'Claude'], title: 'Claude 副官' });
     for (const d of this.coop?.delegates ?? [])
       if (d.commander) out.push({ key: `det:${d.detId}`, names: [d.name, `分隊${d.name}`, `${d.name}分隊`], title: `分隊 ${d.name}` });
     return out;
@@ -911,6 +944,7 @@ export class App {
   /** Start listening (from a key press or the 🎙 button); `key` is who it is for, if the button said. */
   voiceStart(key: string | null): void {
     if (!this.voiceTargets().length) {
+      if (this.heroDrive) return this.toast('電腦副官聽不懂說話。下一局在「你的副官」選 Claude 副官，就能用說的或打字對它下令。', 6000);
       this.toast('還沒有能聽你說話的 AI 隊友：先選取單位，按「委派給 AI…」交給 Claude 帶的分隊，就能用語音對它下令。', 6000);
       return;
     }
@@ -957,7 +991,7 @@ export class App {
 
   /** Delegation works on your own side in a game running in this page (not online, not a replay, not watching). */
   canDelegate(): boolean {
-    if (this.playback || this.spectate) return false;
+    if (this.playback || this.spectate || this.heroDrive) return false;
     if (this.remote) return !this.remote.spectator && (!!this.coop || this.llm?.vs === 'human');
     return true;
   }
@@ -970,8 +1004,7 @@ export class App {
     for (const d of c.delegates) { d.commander?.stop(); d.bot?.stop(); }
     if (c.ownRoom) {
       c.room.stop();
-      this.remote?.close();
-      this.remote = null;
+      this.closeRemote();
     }
     this.renderLlmPanel();
   }
@@ -1902,6 +1935,7 @@ export class App {
   modeLabel(): string {
     if (this.inMenu) return '主選單';
     const l = this.llm;
+    if (l?.heroVs) return this.heroVsAi.label();
     if (l) return l.vs === 'human' ? '和 Claude 對戰' : l.vs === 'llm' ? '看 AI 對打（Claude 對 Claude）' : '看 AI 對打（Claude 對電腦）';
     if (this.playback) return '觀看重播';
     if (this.online) return `線上房間 ${this.online.code}`;
@@ -2088,7 +2122,7 @@ export class App {
     const key = `${list.length}:${this.spectate}:${this.revealAll}:${this.pid}`;
     if (key === this.notesKey) return;
     this.notesKey = key;
-    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${esc(n.detachment ?? '?')}` : n.role === 'lead' ? '指揮官' : '玩家');
+    const who = (n: NoteEntry) => (n.role === 'sub' ? `分隊 ${esc(n.detachment ?? '?')}` : n.role === 'lead' ? '指揮官' : n.role === 'pilot' ? '電腦英雄' : '玩家');
     const rows = list
       .slice(-80)
       .reverse()
@@ -2147,7 +2181,7 @@ app.enterMenu();
 requestAnimationFrame(app.frame);
 void claudeApp().then((f) => {
   app.hasClaudeApp = !!f;
-  if (app.inMenu && !mmPanel.hidden && (app.menuPanel === 'vsAi' || app.menuPanel === 'watch')) app.showMenuPanel(app.menuPanel);
+  if (app.inMenu && !mmPanel.hidden && (app.menuPanel === 'vsAi' || app.menuPanel === 'watch' || app.menuPanel === 'heroVs')) app.showMenuPanel(app.menuPanel);
 });
 // Served by a proxy-war server: join its command-line room (classic `npm run server`), the room in
 // ?room=CODE, or show its lobby. Opened from disk: ?room needs a host, so only the lobby button.

@@ -65,25 +65,42 @@ function followArmy(obs: Observation, state: { home: boolean }): Command[] {
   return [state.home ? { type: 'move', unitIds: [me.id], x: to.x, y: to.y } : { type: 'attackMove', unitIds: [me.id], x: to.x, y: to.y }];
 }
 
-/** A side of a hero-versus game: its commander and the one driving its hero. */
+/**
+ * The one driving a hero in place of a person: it sends only the hero's own commands (which
+ * hero, talents, skills, where it walks). On a seat shared through the gateway it joins as the
+ * side's pilot (docs/protocol.md「共用一個座位」), beside whoever commands the base and the army.
+ */
+export class HeroPilot implements Controller {
+  readonly name: string;
+  private readonly choices: ScriptedBot;
+  private state = { home: false };
+
+  constructor(readonly kind: PilotKind, style: BotStyle = STYLES.balanced!) {
+    this.choices = new ScriptedBot(style);
+    this.name = `電腦英雄（${kind === 'idle' ? '掛機' : '跟主力'}）`;
+  }
+
+  decide(obs: Observation): Command[] {
+    const choices = heroChoices(this.choices.decide(obs));
+    // Idle: picks a hero (the game needs one) and takes its talents, then stands at home.
+    return this.kind === 'idle' ? choices.filter((c) => c.type !== 'useSkill') : [...choices, ...followArmy(obs, this.state)];
+  }
+}
+
+/** A side of a hero-versus game played by one controller: its commander and the one driving its hero. */
 export class HeroSide implements Controller {
   readonly name: string;
   readonly commander: CommanderBot;
-  private readonly pilot: ScriptedBot;
+  private readonly pilot: HeroPilot;
 
   constructor(readonly kind: PilotKind, style: BotStyle = STYLES.balanced!) {
     this.commander = new CommanderBot(style);
-    this.pilot = new ScriptedBot(style);
+    this.pilot = new HeroPilot(kind, style);
     this.name = `英雄對抗（${kind === 'idle' ? '掛機' : '跟主力'}）`;
   }
 
-  private state = { home: false };
-
   decide(obs: Observation): Command[] {
-    const choices = heroChoices(this.pilot.decide(obs));
-    // Idle: picks a hero (the game needs one) and takes its talents, then stands at home.
-    const hero = this.kind === 'idle' ? choices.filter((c) => c.type !== 'useSkill') : [...choices, ...followArmy(obs, this.state)];
-    return [...hero, ...this.commander.decide(obs)];
+    return [...this.pilot.decide(obs), ...this.commander.decide(obs)];
   }
 
   report(obs: Observation): string | null {

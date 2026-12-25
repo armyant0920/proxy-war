@@ -42,6 +42,12 @@ export interface ModeSpec {
   agentObservations: BucketSpec;
   /** Lead + sub-agents per side. Detachments per side = this − 1. */
   maxAgentsPerSide: number;
+  /**
+   * Percent of the side's order budget set aside for the hero's pilot, when the side has one
+   * (hero versus: one agent commands the army, another drives the hero). It comes out of the
+   * lead's part, so the side's total stays the same.
+   */
+  pilotShare: number;
 }
 
 export const MODES: Record<string, ModeSpec> = {
@@ -51,6 +57,7 @@ export const MODES: Record<string, ModeSpec> = {
     agentCommandCap: { capacity: 15, perSecond: 1.5 },
     agentObservations: { capacity: 4, perSecond: 2 },
     maxAgentsPerSide: 4,
+    pilotShare: 40,
   },
 };
 export const DEFAULT_MODE = 'standard';

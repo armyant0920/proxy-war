@@ -130,7 +130,7 @@ export interface Briefing {
 
 /** The full situation report for one observation. */
 export function briefing(
-  obs: Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; detachment: number | null } },
+  obs: Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; detachment: number | null; heroBy?: 'human' | 'pilot' } },
   events: string[] = [],
 ): Briefing {
   const me = obs.playerId;
@@ -148,6 +148,8 @@ export function briefing(
         ? `role: sub-agent commanding detachment "${myDet.name}" (#${myDet.id}), ${myDet.share}% of the side's order budget. Mission: ${myDet.mission || '(none given)'}`
         : 'role: sub-agent — YOUR DETACHMENT WAS DISBANDED; you have no units to command',
     );
+  else if (you?.role === 'lead' && you.heroBy)
+    lines.push(`role: commander of your side's base and army — the hero is driven by ${HERO_BY[you.heroBy]} and is not yours to order; you keep ${b?.sharePercent ?? 100}% of the side's order budget`);
   else if (you?.role === 'lead')
     lines.push(`role: lead of your side — you command everything and keep ${b?.sharePercent ?? 100}% of the side's order budget (the rest is with detachments)`);
   if (b)
@@ -157,7 +159,7 @@ export function briefing(
     );
   if (obs.over) lines.push(`GAME OVER — ${obs.winner === me ? 'YOU WON' : obs.winner === null ? 'draw' : 'you lost'}`);
 
-  lines.push(...heroLines(obs));
+  lines.push(...(you?.heroBy ? sharedHeroLines(obs, you.heroBy) : heroLines(obs)));
   for (const s of obs.strikes)
     lines.push(`INCOMING: ${s.owner === me ? 'our' : 'ENEMY'} strike lands at ${xy(s.x, s.y)} radius ${s.radius} in ${r1(s.landsIn / TICK_RATE)}s${s.friendlyFire ? ' (hits everyone there)' : ''}`);
   for (const p of obs.pending ?? []) lines.push(`INCOMING: ${pendingText(p, me)}`);
@@ -182,7 +184,8 @@ export function briefing(
     lines.push(`  ${pointLabel(i)} ${xy(p.x, p.y)} ${owner}${prog}${fort}`);
   });
 
-  const own = obs.units.filter((u) => u.owner === me);
+  // A hero someone else drives is not among "your units": "all" and the group labels leave it out.
+  const own = obs.units.filter((u) => u.owner === me && !(you?.heroBy && u.id === obs.hero?.unitId));
   const mine = you?.role === 'sub' ? own.filter((u) => u.detachment === you.detachment) : own;
   const groups = new Map<string, number[]>();
   lines.push('', `Your units (${mine.length})${you?.role === 'sub' ? ' — only these obey you' : ''}:`);
@@ -289,7 +292,9 @@ export function diffEvents(prev: Observation, cur: Observation): ObsEvent[] {
 
   const ph = prev.hero;
   const ch = cur.hero;
-  if (ch && ph && ch.level > ph.level) ev.push({ text: `${t} hero reached level ${ch.level}${ch.talentChoice ? ' — a talent choice is waiting' : ''}`, major: true });
+  // The talent is chosen by whoever drives the hero: said only to them.
+  const driven = !!(cur as { you?: { heroBy?: string } }).you?.heroBy;
+  if (ch && ph && ch.level > ph.level) ev.push({ text: `${t} hero reached level ${ch.level}${ch.talentChoice && !driven ? ' — a talent choice is waiting' : ''}`, major: !driven });
   if (ch && ph && ph.unitId !== null && ch.unitId === null) ev.push({ text: `${t} OUR HERO DIED — back in ${r1((ch.respawnIn ?? 0) / TICK_RATE)}s`, major: true });
   if (ch && ph && ph.unitId === null && ch.unitId !== null) ev.push({ text: `${t} hero is back at the hq`, major: false });
   for (const p of cur.pending ?? [])
@@ -298,6 +303,20 @@ export function diffEvents(prev: Observation, cur: Observation): ObsEvent[] {
 
   if (cur.over && !prev.over) ev.push({ text: `${t} GAME OVER — ${cur.winner === me ? 'you won' : 'you lost'}`, major: true });
   return ev;
+}
+
+const HERO_BY = { human: 'your human player, by hand and in real time', pilot: 'its own pilot, another agent, in real time' };
+
+/** The hero block for a commander whose side's hero is driven by someone else (hero versus): where it is, not what to do with it. */
+function sharedHeroLines(obs: Observation, by: 'human' | 'pilot'): string[] {
+  const who = `HERO — driven by ${HERO_BY[by]}; NOT yours to order:`;
+  const h = obs.hero;
+  if (!h) return ['', `${who} not picked yet`];
+  const body = obs.units.find((u) => u.id === h.unitId);
+  const where = body
+    ? `hp ${Math.ceil(body.hp)}/${Math.ceil(body.maxHp)} at ${xy(body.x, body.y)}, ${orderSummary([body], obs)}`
+    : `DEAD, back at the hq in ${r1((h.respawnIn ?? 0) / TICK_RATE)}s`;
+  return ['', `${who} ${h.id}${body ? `#${body.id}` : ''} level ${h.level}, ${where}`];
 }
 
 /** The hero block of the briefing (own hero; enemy heroes appear among units). */

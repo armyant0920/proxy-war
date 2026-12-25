@@ -47,8 +47,11 @@ const FAKE_CLAUDE = `(cfg) => {
   const saved = [];
   window.__saved = saved;
   window.__fake = cfg;
+  const prompts = [];
+  window.__prompts = prompts;
   const sample = async (_input, o) => {
     const my = ++turns;
+    prompts.push(String(_input));
     await new Promise((r) => setTimeout(r, window.__fake.delay ?? 200));
     const m = window.__fake.mode ?? 'play';
     if (m !== 'play' && my > (m.afterTurns ?? 0)) throw { code: m.code, message: m.code, reason: m.reason };

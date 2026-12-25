@@ -21,9 +21,13 @@ export type SeatKind = 'human' | 'agent';
  * Who is speaking for a side:
  * human — a person (anti-macro cap only);
  * lead  — the side's main agent: commands everything, keeps the budget not given to detachments;
- * sub   — a sub-agent bound to one detachment: commands only its units, with that detachment's share.
+ * sub   — a sub-agent bound to one detachment: commands only its units, with that detachment's share;
+ * pilot — an agent that drives only the side's hero (hero versus), with the mode's pilot share.
+ *
+ * A seat can be shared (hero versus): a lead beside a person (the person drives the hero), or a
+ * lead beside a pilot. Such a lead commands everything except the hero.
  */
-export type ControllerRole = 'human' | 'lead' | 'sub';
+export type ControllerRole = 'human' | 'lead' | 'sub' | 'pilot';
 
 export type GatewayReject =
   | 'ACTION_BUDGET'
@@ -34,7 +38,10 @@ export type GatewayReject =
   | 'AGENT_LIMIT'
   | 'DETACHMENT_TAKEN'
   | 'NO_DETACHMENT'
-  | 'TOO_FREQUENT';
+  | 'TOO_FREQUENT'
+  | 'HERO_NOT_YOURS'
+  | 'HERO_ONLY'
+  | 'PART_TAKEN';
 
 export interface BudgetStatus {
   /** Whole commands available right now. */
@@ -50,7 +57,8 @@ export interface BudgetStatus {
 /** What an agent receives: its observation, its own budget and role, so it can plan. */
 export interface AgentObservation extends Observation {
   budget: BudgetStatus;
-  you: { role: ControllerRole; detachment: EntityId | null };
+  /** `heroBy`: someone else drives this side's hero (a person, or a pilot); it is not this controller's to command. */
+  you: { role: ControllerRole; detachment: EntityId | null; heroBy?: 'human' | 'pilot' };
 }
 
 /** Token bucket refilled by game ticks (deterministic, pauses with the game). */
@@ -108,6 +116,10 @@ interface Controller {
 
 /** Orders a sub-agent may give, always limited to its own detachment's units. */
 const SUB_ALLOWED = new Set<Command['type']>(['move', 'attackMove', 'attack', 'stop', 'capture', 'guard', 'setStance']);
+/** Commands that are the hero's own (no unit list): only whoever drives the hero sends them. */
+export const HERO_COMMANDS = new Set<Command['type']>(['pickHero', 'chooseTalent', 'useSkill', 'roll', 'reload']);
+/** Unit orders a pilot may give, with the hero as their only unit. */
+const PILOT_ORDERS = new Set<Command['type']>([...SUB_ALLOWED, 'steer']);
 
 /**
  * The single door between controllers and the simulation. Every command and
@@ -177,7 +189,41 @@ export class Gateway {
   private sharePercent(c: Controller): number {
     const mine = this.state.detachments.filter((d) => d.owner === c.pid);
     if (c.role === 'sub') return mine.find((d) => d.id === c.detachment)?.share ?? 0;
-    return 100 - mine.reduce((a, d) => a + d.share, 0);
+    // A pilot's share comes out of what the detachments left the lead: the side's total never grows.
+    const left = 100 - mine.reduce((a, d) => a + d.share, 0);
+    const pilot = this.find(c.pid, 'pilot') ? Math.min(MODES[this.state.mode]!.pilotShare, left) : 0;
+    return c.role === 'pilot' ? pilot : left - pilot;
+  }
+
+  private find(pid: PlayerId, role: ControllerRole): Controller | undefined {
+    for (const c of this.controllers.values()) if (c.pid === pid && c.role === role) return c;
+    return undefined;
+  }
+
+  /** Who else drives this lead's hero, if its seat is shared (hero versus). */
+  private heroBy(c: Controller): 'human' | 'pilot' | undefined {
+    if (c.role !== 'lead') return undefined;
+    return this.find(c.pid, 'pilot') ? 'pilot' : this.seats[c.pid] === 'human' ? 'human' : undefined;
+  }
+
+  /**
+   * Share a seat (hero versus). `army` on a person's seat: an agent lead joins beside the
+   * person and commands the base and the army, never the hero (the person drives it). `hero`
+   * on an agent seat: a pilot joins and commands only the hero; the seat's lead loses it.
+   * One of each per side, within the mode's agents per side.
+   */
+  addPart(pid: PlayerId, part: 'army' | 'hero'): { ok: true; id: number } | { ok: false; reason: GatewayReject } {
+    const seat = this.seats[pid];
+    if (seat === undefined || seat !== (part === 'army' ? 'human' : 'agent')) return { ok: false, reason: 'NOT_SEATED' };
+    const role: ControllerRole = part === 'army' ? 'lead' : 'pilot';
+    if (this.find(pid, role)) return { ok: false, reason: 'PART_TAKEN' };
+    if (this.agentsOn(pid) >= MODES[this.state.mode]!.maxAgentsPerSide) return { ok: false, reason: 'AGENT_LIMIT' };
+    const id = this.nextId++;
+    const c = this.makeController(id, pid, role, null);
+    this.controllers.set(id, c);
+    // A pilot's share exists once it is on the side: start it full at that share, like any agent.
+    c.commands = new Bucket(this.agentSpec(c), this.state.tick);
+    return { ok: true, id };
   }
 
   private agentSpec(c: Controller): BucketSpec {
@@ -216,10 +262,9 @@ export class Gateway {
     return { ok: true, id };
   }
 
-  /** Detach a sub-agent (disconnect). Seat controllers stay. */
+  /** Detach a sub-agent, a pilot or a lead that joined beside a person (disconnect). Seat controllers stay. */
   remove(id: number): void {
-    const c = this.controllers.get(id);
-    if (c && c.role === 'sub') this.controllers.delete(id);
+    if (id >= this.seats.length) this.controllers.delete(id);
   }
 
   controller(id: number): { pid: PlayerId; role: ControllerRole; detachment: EntityId | null } | undefined {
@@ -227,9 +272,21 @@ export class Gateway {
     return c ? { pid: c.pid, role: c.role, detachment: c.detachment } : undefined;
   }
 
+  /** A shared seat: the pilot gives only the hero's commands, the lead beside it (or beside a person) never does. */
+  private heroRule(c: Controller, command: Command): GatewayReject | null {
+    const shared = c.role === 'lead' && this.heroBy(c) !== undefined;
+    if (c.role !== 'pilot' && !shared) return null;
+    const own = HERO_COMMANDS.has(command.type);
+    const ids = (command as { unitIds?: unknown }).unitIds;
+    const hero = this.state.players[c.pid]?.hero?.unitId ?? null;
+    if (shared) return own || (Array.isArray(ids) && hero !== null && ids.includes(hero)) ? 'HERO_NOT_YOURS' : null;
+    if (own) return null;
+    return PILOT_ORDERS.has(command.type) && Array.isArray(ids) && ids.length === 1 && ids[0] === hero ? null : 'HERO_ONLY';
+  }
+
   /** May this controller give this order at all? (Checked before charging the budget.) */
   private permitted(c: Controller, command: Command): GatewayReject | null {
-    if (c.role !== 'sub') return null;
+    if (c.role !== 'sub') return this.heroRule(c, command);
     if (!this.state.detachments.some((d) => d.id === c.detachment && d.owner === c.pid)) return 'NO_DETACHMENT';
     if (!command || !SUB_ALLOWED.has(command.type)) return 'LEAD_ONLY';
     const ids = (command as { unitIds?: unknown }).unitIds;
@@ -323,8 +380,13 @@ export class Gateway {
     }
     return {
       ok: true,
-      obs: { ...observe(this.state, c.pid), budget: this.budget(id), you: { role: c.role, detachment: c.detachment } },
+      obs: { ...observe(this.state, c.pid), budget: this.budget(id), you: this.you(c) },
     };
+  }
+
+  private you(c: Controller): AgentObservation['you'] {
+    const heroBy = this.heroBy(c);
+    return { role: c.role, detachment: c.detachment, ...(heroBy ? { heroBy } : {}) };
   }
 
   budget(id: number): BudgetStatus {

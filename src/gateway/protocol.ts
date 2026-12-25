@@ -14,8 +14,12 @@ export type ClientMessage =
    * sub-agent bound to that detachment (any seat, within the mode's agent limit).
    * role spectator = watch from `seat`'s side (default 0); takes no seat, cannot
    * command; match controls (pause, speed, reveal) only on --debug servers.
+   * role agent with `part` (and `seat`) = share that seat (hero versus): "army" on a person's
+   * seat joins as the side's lead beside the person, commanding everything but the hero;
+   * "hero" on an agent seat joins as the hero's pilot, commanding only the hero. Neither
+   * takes the seat. ("army" on an agent seat is the seat's own lead, as without `part`.)
    */
-  | { t: 'hello'; role: 'human' | 'agent' | 'spectator'; seat?: number; name?: string; detachment?: number | string }
+  | { t: 'hello'; role: 'human' | 'agent' | 'spectator'; seat?: number; name?: string; detachment?: number | string; part?: 'army' | 'hero' }
   | { t: 'cmd'; id: number; command: Command }
   | { t: 'observe'; id: number }
   /** Decision-window mode: this agent is done deciding for the current window. */

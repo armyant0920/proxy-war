@@ -56,7 +56,7 @@ export class Hud {
       ${this.app.pvp || this.app.lost ? '' : `<button data-action="pause" class="${this.app.paused ? 'on' : ''}" title="${this.app.aiPaused ? '等 Claude 恢復，或按畫面下方的「改由電腦接手」' : 'P'}"${this.app.aiPaused ? ' disabled' : ''}>${this.app.paused ? '▶ 繼續' : '⏸ 暫停'}</button>
       <span class="speeds">${[1, 2, 4].map((s) => `<button data-action="speed" data-v="${s}" class="${this.app.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</span>`}
 
-      ${this.app.llm ? '' : `<button data-action="notes" class="${this.app.showNotes ? 'on' : ''}" title="電腦（或分隊）下令的理由與判斷">思考紀錄</button>`}
+      ${this.app.llm && !this.app.llm.heroVs?.aideBot ? '' : `<button data-action="notes" class="${this.app.showNotes ? 'on' : ''}" title="電腦（或分隊）下令的理由與判斷">思考紀錄</button>`}
       ${this.app.llm && this.app.remote?.spectator ? `<button data-action="reveal" title="切換全圖／藍軍視野">${this.app.remote.reveal ? '只看藍軍視野' : '看全圖'}</button>` : ''}
       <button data-action="fullscreen" title="放大戰場">${isFullscreen() ? '結束全螢幕' : '全螢幕'}</button>
       <button data-action="gameMenu" class="menu-btn" title="F10，或沒有選取東西時按 Esc">選單</button>`;
@@ -237,6 +237,7 @@ export class Hud {
   /** Each side's controller and state, when an AI or another player is involved (null otherwise). */
   sideStatuses(): SideStatus[] | null {
     const l = this.app.llm;
+    if (l?.heroVs) return this.app.heroVsAi.statuses();
     if (l) {
       return l.room.seats.map((seat, i) => {
         const c = l.commanders.find((x) => x.seat === i);

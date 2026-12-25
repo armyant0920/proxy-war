@@ -204,7 +204,7 @@ body.in-menu #topbar, body.in-menu #bottom, body.in-menu #debugbanner, body.in-m
 .hv-stick { position: fixed; z-index: 30; width: 112px; height: 112px; margin: -56px 0 0 -56px; border: 2px solid rgba(255,255,255,0.35); border-radius: 50%; background: rgba(0,0,0,0.18); pointer-events: none; }
 .hv-stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255,200,61,0.75); }
 #commands button.hv-off { opacity: 0.55; }
-.hv-note { flex-basis: 100%; font-size: 12px; color: #9aa08a; padding: 2px 4px; }
+.hv-note { grid-column: 1 / -1; font-size: 12px; color: #9aa08a; padding: 2px 4px; }
 .mm-nav .mm-sep { height: 1px; margin: 8px 14px; background: linear-gradient(90deg, #3c4634, transparent); }
 .mm-foot { margin-top: auto; color: #6f7563; font-size: 12px; line-height: 1.6; }
 .mm-panel { position: relative; align-self: center; margin-left: 30px; width: 520px; max-height: 86vh; overflow: auto; background: rgba(23,27,20,0.95); border: 1px solid #3c4634; border-top: 2px solid #ffc83d; border-radius: 6px; padding: 18px 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); animation: mm-in 0.18s ease-out; }

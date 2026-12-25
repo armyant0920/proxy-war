@@ -192,7 +192,8 @@ function matchActions(app: App, el: HTMLElement, a: string | undefined): void {
       app.openContentEditor();
       break;
     case 'newMap':
-      if (app.coop?.ownRoom) {
+      if (app.llm?.heroVs) app.heroVsAi.restart(false);
+      else if (app.coop?.ownRoom) {
         app.leaveCoop();
         app.start((Math.random() * 1e9) | 0, app.customContent);
       } else if (app.remote) app.remote.control('restart');
@@ -202,7 +203,8 @@ function matchActions(app: App, el: HTMLElement, a: string | undefined): void {
       app.paused = false;
       break;
     case 'restart':
-      if (app.coop?.ownRoom) {
+      if (app.llm?.heroVs) app.heroVsAi.restart(true);
+      else if (app.coop?.ownRoom) {
         app.leaveCoop();
         app.start(app.seed, app.customContent, app.customMap);
       } else if (app.remote) app.remote.control('restart', app.seed);

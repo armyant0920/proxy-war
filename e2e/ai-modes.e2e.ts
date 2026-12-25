@@ -59,6 +59,25 @@ describe('main menu → AI modes (inside Claude)', () => {
   });
 });
 
+describe('after an AI match', () => {
+  it('結束對戰, then a plain game: it plays (regression: the page took leaving for a lost connection and said 這一局已經停止)', async () => {
+    const page = await openGame({ claude: {} });
+    await page.click('[data-action=mmVsAi]');
+    await page.waitForSelector('#mmPanel [data-action=aiStart]');
+    await page.click('#mmPanel [data-action=aiStart]');
+    await page.waitForSelector('#llmpanel:not([hidden])', { timeout: 30_000 });
+    await page.click('#llmpanel [data-p=close]');
+    await page.waitForSelector('#mainmenu:not([hidden])');
+    await page.click('[data-action=mmPlay]');
+    await page.waitForSelector('#mmPanel [data-action=skStart]');
+    await page.click('#mmPanel [data-action=skStart]');
+    await page.waitForSelector('#topbar [data-action=pause]', { timeout: 15_000 });
+    expect(await page.textContent('#topbar')).not.toContain('這一局已經停止');
+    await page.waitForFunction(() => /時間\s*0:0[1-9]/.test(document.querySelector('#topbar')?.textContent ?? ''), null, { timeout: 15_000 });
+    await page.context().close();
+  });
+});
+
 describe('outside Claude', () => {
   it('the AI modes say where to open the game instead of asking for endpoints', async () => {
     const page = await openGame();
