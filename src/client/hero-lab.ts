@@ -172,7 +172,7 @@ export class HeroLab {
    */
   private diag = { gl: false, glhide: false, aa: false };
   /** The upgrades that were on show when one was last taken (a second press before the next ones arrive is not a choice among them). */
-  private talentTaken = { from: '', at: 0 };
+  private talentPickedAt = 0;
   private feetHeld = false;
   private diagOff(v: string): boolean {
     return v === 'fog' || v === 'fx' ? this.renderer.off[v] : !!this.diag[v as keyof HeroLab['diag']];
@@ -458,11 +458,11 @@ export class HeroLab {
     // A squad mission waits while its instructions are open: nobody moves until you press 開始.
     // It also waits while you choose an upgrade (you play alone: nobody else is held up), and for
     // the blink a big hit holds everything.
-    // (An upgrade just taken: the game runs on until the next ones are shown, or there are none and the chooser folds.)
     const choice = this.obs.hero?.talentChoice ?? null;
     if (this.talentOpen && !choice) { this.talentOpen = false; this.renderHud(); }
-    const stale = !!choice && JSON.stringify(choice) === this.talentTaken.from && performance.now() - this.talentTaken.at < 600;
-    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!choice && !stale));
+    // A pick already asked for goes through first: the game takes the one step that applies it, however long this frame took.
+    const picking = this.queue.some((c) => c.type === 'chooseTalent');
+    const waiting = this.scene === 'squad' && (this.helpOpen || this.talk.editing || (this.talentOpen && !!choice && !picking));
     if (!this.paused && !waiting && t >= this.holdUntil) {
       this.acc += dt;
       // At most a few game steps in one frame: after a long pause, drop the rest instead of
@@ -1833,9 +1833,9 @@ export class HeroLab {
   private pickTalent(i: number): void {
     const c = this.obs.hero?.talentChoice;
     if (!c || i < 0 || i >= c.length) return;
-    const from = JSON.stringify(c);
-    if (from === this.talentTaken.from && performance.now() - this.talentTaken.at < 600) return;
-    this.talentTaken = { from, at: performance.now() };
+    // One pick at a time (the cards on screen are the ones it applies to), and a double press does not take the next card unseen.
+    if (this.queue.some((q) => q.type === 'chooseTalent') || performance.now() - this.talentPickedAt < 250) return;
+    this.talentPickedAt = performance.now();
     this.queue.push({ type: 'chooseTalent', option: i });
   }
 
@@ -1940,10 +1940,13 @@ export class HeroLab {
     const c = H.talentChoice;
     // An upgrade waiting does not pop up over the fight (v0.58.3): a small button says so, and the
     // choice opens only when the player taps it (or presses T), whenever there is a quiet moment.
+    // How many upgrades are taken (for problem reports and the walk-through checks).
+    if (this.root.dataset.taken !== String(H.talents.length)) this.root.dataset.taken = String(H.talents.length);
     const tk = JSON.stringify([c, this.talentOpen]);
     if (tk !== this.talentKey) {
       this.talentKey = tk;
       tal.hidden = !c;
+      if (!c) tal.innerHTML = '';
       tal.classList.toggle('open', !!c && this.talentOpen);
       const g = this.obs.mission?.growth;
       if (c && !this.talentOpen) tal.innerHTML = `<button class="hl-tpill" data-hl="talentopen">⬆ ${g ? '可以選強化' : '可以選天賦'}${this.touch ? '' : '（T）'}</button>`;
