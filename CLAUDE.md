@@ -34,7 +34,7 @@
   - 開發一律從 `dev` 拉 feature 分支，名稱要有意義：`feature/<做什麼>`（例如 `feature/mobile-touch`），不要亂碼、不要只寫版本號。
   - feature 測試通過（`npm run check`，必要時加上無頭瀏覽器檢查）後，開 PR 合併回 `dev`，然後刪除該 feature 分支。不要讓 feature 一個疊一個。
   - 達到一個開發里程碑時，**先問使用者**是否把 `dev` 合併回 `main`；沒問過不要合併到 `main`。
-  - 這個工作環境不能刪除遠端分支（會被拒絕）：合併後把要刪的分支告訴使用者，或請使用者在 GitHub 開啟 Settings → General →「Automatically delete head branches」。
+  - 倉庫已開啟「Automatically delete head branches」（12/25）：feature 分支合併後 GitHub 會自己刪。**所以 `dev` 不能直接當 PR 的來源合併到 `main`（12/25 就這樣把 `dev` 刪掉過一次）**：發布時從 `dev` 拉一條 `release/<版本>`，用它開 PR 到 `main`；被自動刪掉的是這條暫時的分支。
 - **每個版本都要在 `docs/version-history.md` 新增一筆**：為什麼改、解決什麼、重要決策。README 的功能列表要與實際一致。
 - **和使用者討論出新的玩法方向或決定時，更新 `docs/vision.md`**（標記 ✅ 已決定／💭 構想中／❓ 待討論，並在「討論紀錄」加一行）。使用者的例子是方向示意，記錄時不要擴寫成硬性規格。
 - **外包清單（使用者規定，12/21）**：和程式邏輯無關的內容（設定稿、模型、音效、音樂、地表外觀、台詞等）盡量讓其他對話平行做。發現適合外包的資源類型時，主動在回報裡提出清單；先把格式（資料格式、驗收方式）做好，再寫成 `docs/briefs/` 的工作包，並更新 `docs/briefs/README.md` 的「外包待辦」。每份工作包都要求製作者署名（使用者規定，12/22）：資料類寫在 JSON 裡（最外層 `by`、`date`），文字類第一行「製作：AI 名稱與版本｜日期」；`npm run pack:check` 沒有署名就退件。使用者把成品貼回來時，套上去給使用者看效果。音效與音樂都維持合成（資料，不用音檔）。
@@ -58,7 +58,7 @@
 - `npm run quality [-- --strict]` — 程式碼品質報告（行數、依賴方向、循環引用、`any`、註解），和 `docs/quality-baseline.json` 比較；規範在 `docs/quality-patrol.md`「程式碼品質」
 - `npm run balance -- N [--content pack.json] [--map maps/x.json]` — 腳本 bot 對戰調查（內容編輯器的「影響測試」是同一套）
 - `npm run balance:factions -- [種子數] [--mirror]` — 人類對蟲族的腳本 bot 對戰調查（兩種打法 × 兩種打法 × 座位互換；`docs/factions.md`）
-- `npm run hero:versus -- [種子數] [follow|idle]` — 英雄對抗沒有真人時的量測（`docs/hero-versus.md`）
+- `npm run hero:versus -- [種子數] [follow|idle|shared]` — 英雄對抗沒有真人時的量測（`shared`：指揮官和英雄分成兩個代理共用一個座位，經過 Gateway；`docs/hero-versus.md`）
 - `npm run squad:curve [-- 種子數 [關卡…]]` — 照戰役順序量每一關（時間、倒下、結束等級、勝率），標出比上一關短的
 - `npm run arcade:time -- [關卡] [種子數]` — 蟲海：替身隊長帶隊打一局（擊殺占比、撤離成功率、場上蟲數）
 - `npm run squad:time -- <關卡 id> [種子數]` — 四名腳本隊員打一關要多久、每一步花多少秒、倒下幾次、升到幾級
