@@ -94,14 +94,14 @@ describe('waves', () => {
     noWaves(s);
     const l = s.lanes!;
     const path = l.lanes[0]!.path;
-    // A side-1 troop on the north lane, and our hero standing well south of it in the middle pass.
+    // A side-1 troop on the north lane, and our hero standing well south of it in the middle pass (out of its own gun's reach too).
     const t = createUnit(s, l.sides[1].army, 'lane_blade', 36, 7.5);
     t.stance = 'aggressive';
     t.lane = 0;
     t.laneAt = 1;
     t.order = { type: 'attackMove', x: path[1]!.x, y: path[1]!.y };
     const h = hero(s, 0);
-    put(h, 36, 7.5 + l.waves.leash + 2);
+    put(h, 36, 7.5 + l.waves.leash + 3.5);
     run(s, 4 * TICK_RATE);
     expect(t.targetId).not.toBe(h.id);
     expect(alongLane(path, t).off).toBeLessThan(2);

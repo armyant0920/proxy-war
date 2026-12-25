@@ -2293,8 +2293,8 @@ export class HeroLab {
       // Scaled rather than resized: a change of size makes the browser lay the page out again.
       const h = `scaleY(${k.toFixed(2)})`;
       if (cd.style.transform !== h) cd.style.transform = h;
-      // (No count on a wait of a second or less: on a gun that fires four times a second it only flickers.)
-      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn && def.cooldown > TICK_RATE ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      // (A lane game: no count on a wait of a second or less; on a gun that fires four times a second it only flickers.)
+      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn && !(this.laneId && def.cooldown <= TICK_RATE) ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
       // A magazine: shots left, or reloading (v0.58).
       const am = b.querySelector('.hl-ammo') as HTMLElement | null;
       if (am && s.special !== undefined) { set(am, `剩 ${s.special} 發`); am.classList.toggle('low', s.special <= 3); }

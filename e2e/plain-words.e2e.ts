@@ -91,6 +91,20 @@ describe('plain words on every ordinary screen', () => {
     await page.context().close();
   });
 
+  it('the lane game (v0.63): its card, the game itself and the order buttons', async () => {
+    const page = await openGame();
+    await page.click('[data-action=mmHeroLanes]');
+    await page.waitForSelector('#hlHelp [data-hl=help]', { timeout: 20_000 });
+    await noJargon(page, '英雄對抗（說明卡）');
+    await page.click('#hlHelp [data-hl=help]');
+    await page.waitForTimeout(1500);
+    await noJargon(page, '英雄對抗（對局中）');
+    await page.click('[data-talk=pad]');
+    await page.waitForTimeout(300);
+    await noJargon(page, '英雄對抗（下令）');
+    await page.context().close();
+  });
+
   it('hero versus with Claude (v0.62): the game with Claude on both sides, an order to it, a failure and the computer taking over', async () => {
     const page = await openGame({ claude: { mode: { code: 'rate_limited', reason: 'usage_limit', afterTurns: 2 } } });
     await page.click('[data-action=mmPlay]');
