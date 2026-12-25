@@ -29,7 +29,7 @@
       "name": "鋼脊",
       "hp": 1150,
       "damage": 0,
-      "range": 2,
+      "range": 1.1,
       "cooldown": 0.5,
       "speed": 4.4,
       "sight": 11,
@@ -755,7 +755,7 @@
         {
           "do": "dash",
           "distance": "$distance",
-          "speed": 70
+          "speed": 46
         }
       ],
       "anim": "blink"

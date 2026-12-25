@@ -1,5 +1,5 @@
-// 英雄對抗 (v0.63, the lane game) from the title screen, as an everyday player meets it: the card
-// that says what to do, a hero that answers the keys in the very next drawn frame, a target
+// 英雄對抗 (the lane game; v0.64: three heroes to pick from) from the title screen, as an everyday
+// player meets it: the card that says what to do and offers the heroes, a hero that answers the keys in the very next drawn frame, a target
 // picked with the right button, a skill on a key, an order on an arrow key that reaches the
 // allies through (a stand-in) Claude, a building that falls as the game runs on; a phone's
 // screen with everything in reach; and bodies drawn without a graphics card.
@@ -38,6 +38,18 @@ describe('英雄對抗: the lane game', () => {
     expect(card).toContain('打掉對方主堡就贏');
     expect(card).toContain('右鍵點敵人');
     expect(card).not.toMatch(JARGON);
+    // Three heroes on the card, each with its picture; one is chosen, and its five skills are listed with their keys.
+    expect(await page.$$eval('#hlHelp .lk-hero b', (els) => els.map((e) => e.textContent))).toEqual(['遠望', '鋼脊', '燼語者']);
+    expect(await page.$$eval('#hlHelp .lk-hero img', (els) => els.filter((e) => (e as HTMLImageElement).src.startsWith('data:image/png')).length)).toBe(3);
+    expect(await page.$$eval('#hlHelp .lk-about li', (els) => els.length)).toBe(5);
+    // Another one picked: the card says so, and the game starts with it.
+    await page.click('#hlHelp [data-hl="hero:bulwark"]');
+    await frames(page, 3);
+    expect(await page.$eval('#hlHelp .lk-hero.on b', (e) => e.textContent)).toBe('鋼脊');
+    expect(await page.innerText('#hlHelp .lk-about')).toContain('重鎚');
+    expect(await page.innerText('#hlHelp .hl-go')).toBe('用鋼脊開始');
+    await page.click('#hlHelp [data-hl="hero:longshot"]');
+    await frames(page, 3);
     // The game waits while the card is open.
     await frames(page, 3);
     const before = await data(page, 'lane');
@@ -47,10 +59,12 @@ describe('英雄對抗: the lane game', () => {
     expect(await page.innerText('#hlMission')).toContain('防禦塔');
     expect(await page.isVisible('#hlMini')).toBe(true);
     expect((await page.innerText('#herolab')).replace(/\s+/g, ' ')).not.toMatch(JARGON);
-    // The four skills, their keys, the last one not yet to be had.
+    // The basic attack and four skills, their keys, the ultimate not yet to be had; the scoreboard on top.
     const keys = await page.$$eval('#hlHud .hl-skill .hl-k', (els) => els.map((e) => e.textContent));
-    expect(keys).toEqual(['左鍵', 'Q', 'E', 'R']);
+    expect(keys).toEqual(['左鍵', 'Q', 'E', 'Shift', 'R']);
     expect(await page.$$eval('#hlHud .hl-skill.locked', (els) => els.length)).toBe(1);
+    expect(await page.innerText('#hlScore')).toMatch(/我方 擊倒 0・建築 5\s*0:0\d\s*建築 5・擊倒 0 敵方/);
+    expect(await page.isVisible('#hlOver')).toBe(true);
     // A key down: the hero is drawn further on in the very next frame, and keeps on at its speed.
     const a = await feel(page);
     await key(page, 'keydown', 'd');
@@ -117,18 +131,42 @@ describe('英雄對抗: the lane game', () => {
     // Right button on open ground lets go.
     await page.mouse.click(640, 700, { button: 'right' });
     await frames(page, 4);
-    // Q: the grenade (its cooldown starts: the button shows it).
+    // Q held: its button lights (the mark is on the ground) and nothing is cast yet; let go: it is cast, and its wait starts.
     const casts1 = Number(await data(page, 'casts') || 0);
-    await key(page, 'keydown', 'q'); await key(page, 'keyup', 'q');
+    await key(page, 'keydown', 'q');
+    await frames(page, 4);
+    expect(await page.$$eval('#hlHud .hl-skill.aiming', (els) => els.length)).toBe(1);
+    expect(Number(await data(page, 'casts') || 0)).toBe(casts1);
+    await key(page, 'keyup', 'q');
     await frames(page, 6);
     expect(Number(await data(page, 'casts') || 0)).toBeGreaterThan(casts1);
+    expect(await page.$$eval('#hlHud .hl-skill.aiming', (els) => els.length)).toBe(0);
     expect(await page.$$eval('#hlHud .hl-skill.cooling', (els) => els.length)).toBeGreaterThanOrEqual(1);
-    // E: the blast in front (the second skill's own button starts its wait; on the mission screen E is "use").
+    // E the same way (on the mission screen E is "use": here it is the second skill).
     const casts2 = Number(await data(page, 'casts') || 0);
-    await key(page, 'keydown', 'e'); await key(page, 'keyup', 'e');
+    await key(page, 'keydown', 'e'); await frames(page, 2); await key(page, 'keyup', 'e');
     await frames(page, 6);
     expect(Number(await data(page, 'casts') || 0), 'E used a skill').toBeGreaterThan(casts2);
-    expect(await page.$$eval('#hlHud .hl-skill.cooling', (els) => els.length)).toBeGreaterThanOrEqual(2);
+    // Shift: the hero's own way of moving goes off at the press, the way it walks, and the picture moves in that very frame.
+    const casts3 = Number(await data(page, 'casts') || 0);
+    await key(page, 'keydown', 'a');
+    await frames(page, 8);
+    const before = await feel(page);
+    await key(page, 'keydown', 'shift'); await key(page, 'keyup', 'shift');
+    await frames(page, 1);
+    const one = await feel(page);
+    expect(before.x - one.x, 'the slide is drawn from the press').toBeGreaterThan(0.2);
+    await frames(page, 14);
+    await key(page, 'keyup', 'a');
+    const after = await feel(page);
+    expect(before.x - after.x, 'the slide carried the hero several tiles').toBeGreaterThan(3.5);
+    expect(Number(await data(page, 'casts') || 0), 'Shift used a skill').toBeGreaterThan(casts3);
+    // R before level 4: the screen says why not, in plain words.
+    if ((await data(page, 'hero')).split(',')[0] !== '' && Number((await data(page, 'hero')).split(',')[0]) < 4) {
+      await key(page, 'keydown', 'r'); await key(page, 'keyup', 'r');
+      await frames(page, 2);
+      expect(await page.innerText('#toasts')).toContain('4 級才能用');
+    }
     // The game runs on (fast): a building falls on one side or the other, and the screen says so.
     let fallen = 0;
     for (let i = 0; i < 120 && !fallen; i++) { await fast(page, 10); const l = (await data(page, 'lane')).split(','); fallen = Number(l[1]) + Number(l[2]); if (l[3] !== '') break; }
@@ -140,9 +178,11 @@ describe('英雄對抗: the lane game', () => {
     const page = await openGame({ clock: true, viewport: { width: 844, height: 390 }, touch: true });
     await start(page, true);
     expect(await page.innerText('#hlHelp')).toContain('點一下敵人或敵方建築');
+    // The three heroes fit across the phone's card.
+    for (const b of await page.$$('#hlHelp .lk-hero')) { const r = await b.boundingBox(); expect(r!.x).toBeGreaterThanOrEqual(0); expect(r!.x + r!.width).toBeLessThanOrEqual(844 + 1); }
     await go(page, true);
     const vw = 844, vh = 390;
-    for (const sel of ['#hlHud .hl-skill[data-slot="0"]', '#hlHud .hl-skill[data-slot="1"]', '#hlHud .hl-skill[data-slot="2"]', '#hlHud .hl-skill[data-slot="3"]', '#hlHud [data-roll]', '#hlTalk .hl-order-btn', '#hlMini', '#hlMission .hl-mtog']) {
+    for (const sel of ['#hlHud .hl-skill[data-slot="0"]', '#hlHud .hl-skill[data-slot="1"]', '#hlHud .hl-skill[data-slot="2"]', '#hlHud .hl-skill[data-slot="3"]', '#hlHud .hl-skill[data-slot="4"]', '#hlTalk .hl-order-btn', '#hlMini', '#hlMission .hl-mtog', '#hlScore']) {
       const box = await page.locator(sel).boundingBox();
       expect(box, sel).not.toBeNull();
       expect(box!.x, sel).toBeGreaterThanOrEqual(0);

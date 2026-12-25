@@ -21,6 +21,8 @@ const REACHED = 1.6;
 /** Tiles between two troops abreast in a row, and between one row and the next. */
 const FILE = 1.15;
 const ROW = 1.5;
+/** Tiles: a troop's march is cut into hops this long at most. */
+const HOP = 5;
 
 interface Rect { ch: string; tx: number; ty: number; w: number; h: number }
 
@@ -107,6 +109,17 @@ function parse(level: LaneLevel, content: Content): Parsed {
   return { map: { width, height, terrain, starts: [], points: [] }, rects, starts: starts.slice(0, level.heroes) };
 }
 
+/** A path with every leg cut into equal pieces no longer than `hop` tiles (the same line, more waypoints). */
+function inHops(path: Vec[], hop: number): Vec[] {
+  const out: Vec[] = [path[0]!];
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i]!, b = path[i + 1]!;
+    const n = Math.max(1, Math.ceil(dist(a.x, a.y, b.x, b.y) / hop));
+    for (let k = 1; k <= n; k++) out.push(k === n ? { x: b.x, y: b.y } : { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  return out;
+}
+
 /** The lanes as points, checked: on open ground, and the set its own mirror image. Returns each lane's mirror partner. */
 function laneSet(level: LaneLevel, map: GameMap): Lanes['lanes'] {
   if (!level.lanes.length) throw new Error('a lane level needs at least one lane');
@@ -124,6 +137,10 @@ function laneSet(level: LaneLevel, map: GameMap): Lanes['lanes'] {
     l.mirror = lanes.findIndex((o) => same(o.path, back));
     if (l.mirror < 0) throw new Error(`lane ${l.name}: its mirror image is not one of the lanes (the lanes must be point-symmetric as a set)`);
   }
+  // Marched in short hops (v0.64): each troop keeps its own place across the lane from one
+  // waypoint to the next, and a row stays a row (over a long leg every troop's path ran along
+  // the same tiles, and a wave arrived as a file). Equal pieces, so a mirrored leg is cut alike.
+  for (const l of lanes) l.path = inHops(l.path, HOP);
   return lanes;
 }
 
