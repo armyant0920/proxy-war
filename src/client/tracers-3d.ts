@@ -33,7 +33,7 @@ const PLAIN = 0xfff2b0;
 
 /** How thick a skill's bolt is drawn: the width of its first projectile (tiles). */
 function boltWidth(obs: Observation, skill: string): number {
-  const e = (obs.content.skills[skill]?.effects ?? []).find((x) => x.do === 'projectile');
+  const e = (obs.content?.skills[skill]?.effects ?? []).find((x) => x.do === 'projectile');
   return e && e.do === 'projectile' && typeof e.width === 'number' ? e.width * 0.9 : 0.09;
 }
 
@@ -100,7 +100,7 @@ export class Tracers {
         this.last.set(b.id, b);
       }
       // A skill with a colour of its own (a lane hero's) flies in it; a slow, fat bolt is drawn fatter.
-      const own = obs.content.skills[b.skill]?.color;
+      const own = obs.content?.skills[b.skill]?.color;
       if (own && !heavy) w = Math.max(0.09, boltWidth(obs, b.skill));
       if (own) this.mesh.setColorAt(n, this.col.set(own));
       else this.mesh.setColorAt(n, this.col.setHex(heavy ? HEAVY.color : PLAIN));

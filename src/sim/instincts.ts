@@ -66,10 +66,15 @@ function onInstinct(m: Party, u: Unit): boolean {
 }
 
 export function updateInstincts(state: GameState): void {
-  for (const m of parties(state)) partyInstincts(state, m);
+  // What each party sees coming is read before any of them acts: a blast one side starts this
+  // tick must not be seen by the other side a tick sooner than its own is seen by the first
+  // (two sides against each other; the parties take their turns in a fixed order).
+  const all = parties(state);
+  const seen = all.map((m) => { const first = m.squad.map((pid) => heroOf(state, pid)).find((u) => u); return first ? dangers(state, first.owner) : []; });
+  all.forEach((m, i) => partyInstincts(state, m, seen[i]!));
 }
 
-function partyInstincts(state: GameState, m: Party): void {
+function partyInstincts(state: GameState, m: Party, zones: Zone[]): void {
   const squad = m.squad.map((pid) => heroOf(state, pid)).filter((u): u is Unit => !!u);
   if (!squad.length) return;
   const leader = m.humans.map((pid) => heroOf(state, pid)).find((u) => u) ?? squad[0]!;
@@ -81,7 +86,6 @@ function partyInstincts(state: GameState, m: Party): void {
   });
   // Whatever its order, a hero nobody plays steps out of a blast it sees coming (and out of
   // an acid pool), and turns to look for whatever hurts it from out of sight.
-  const zones = dangers(state, squad[0]!.owner);
   for (const u of squad) {
     if (m.humans.includes(u.owner)) continue;
     if (zones.length) dodge(state, u, zones);

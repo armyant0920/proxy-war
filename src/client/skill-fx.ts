@@ -204,26 +204,7 @@ export class SkillFx {
   /** Over the units: shots, grenades in the air, flashes, status marks. */
   drawOver(ctx: CanvasRenderingContext2D, cam: Camera, obs: Observation, prev: Observation | null, alpha: number, now: number): void {
     const z = cam.zoom;
-    // Shots in flight: a bright tracer.
-    const before = new Map((prev?.missiles ?? []).map((m) => [m.id, m]));
-    for (const m of this.drawShots() ? obs.missiles ?? [] : []) {
-      const p = before.get(m.id);
-      const x = p ? p.x + (m.x - p.x) * alpha : m.x;
-      const y = p ? p.y + (m.y - p.y) * alpha : m.y;
-      const head = cam.toScreen(x, y);
-      const tail = cam.toScreen(x - m.dx * 1.1, y - m.dy * 1.1);
-      ctx.save();
-      const g = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
-      const col = obs.content.skills[m.skill]?.color;
-      g.addColorStop(0, col ? tint(col, 0) : 'rgba(255,220,120,0)');
-      g.addColorStop(1, col ?? '#fff6c8');
-      ctx.strokeStyle = g;
-      ctx.lineCap = 'round';
-      ctx.lineWidth = Math.max(2, z * 0.12);
-      ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(head.x, head.y); ctx.stroke();
-      if (col) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(head.x, head.y, Math.max(2, z * 0.09), 0, TAU); ctx.fill(); }
-      ctx.restore();
-    }
+    if (this.drawShots()) drawMissiles(ctx, cam, obs, prev, alpha);
     // Grenades: an arc through the air, with a shadow on the ground.
     for (const p of obs.pending ?? []) {
       if (p.kind !== 'lob' || p.fromX === undefined) continue;
@@ -427,6 +408,30 @@ export class SkillFx {
         }
       }
     }
+    ctx.restore();
+  }
+}
+
+/** Shots in flight: a bright tracer (in the skill's own colour when it has one, with a white head). */
+function drawMissiles(ctx: CanvasRenderingContext2D, cam: Camera, obs: Observation, prev: Observation | null, alpha: number): void {
+  const z = cam.zoom;
+  const before = new Map((prev?.missiles ?? []).map((m) => [m.id, m]));
+  for (const m of obs.missiles ?? []) {
+    const p = before.get(m.id);
+    const x = p ? p.x + (m.x - p.x) * alpha : m.x;
+    const y = p ? p.y + (m.y - p.y) * alpha : m.y;
+    const head = cam.toScreen(x, y);
+    const tail = cam.toScreen(x - m.dx * 1.1, y - m.dy * 1.1);
+    ctx.save();
+    const g = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+    const col = obs.content.skills[m.skill]?.color;
+    g.addColorStop(0, col ? tint(col, 0) : 'rgba(255,220,120,0)');
+    g.addColorStop(1, col ?? '#fff6c8');
+    ctx.strokeStyle = g;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(2, z * 0.12);
+    ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+    if (col) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(head.x, head.y, Math.max(2, z * 0.09), 0, TAU); ctx.fill(); }
     ctx.restore();
   }
 }
