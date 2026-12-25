@@ -21,6 +21,7 @@
 
 | 待辦 | 數量 | 怎麼發 | 狀態 |
 | --- | --- | --- | --- |
+| 指揮作戰的蟲族與擲彈兵模型（`modeling.md` 的格式）：幼蟲兵、酸噴蟲、甲殼蟲、鑽地蟲、母蟲、獵殺者（英雄）、主巢、生物質節點、刺塔、擲彈兵 | 10 個 | 一家做一整套（風格要一致）；`npm run pack:check` | ⏳ 待發。v0.61.2 先借用闖關的蟲和「外星蟲族」設定稿的模型（`src/art/faction-models.ts`），鑽地蟲、甲殼蟲等和闖關的蟲長得一樣 |
 | 之後關卡的新怪物設定稿（`creatures-next.md`） | 10 種 | 同題多發（2～4 家），Claude 綜合 | ✔ 收到 3 份，已綜合成 10 種（`integration.md`） |
 | 關卡草圖（`levels.md`：第 5～7 關） | 3 張 | 同題多發後挑；`npm run pack:check -- level` | ✔ 收到 Grok 的 3 張，修好後放進遊戲（`integration.md`「第五批」） |
 | 隊員台詞（`lines.md`：9 種情況 × 3 人，含個性） | 1 套 | 同題多發後挑；`npm run pack:check -- lines` | ✔ 收到 2 份（Grok、Gemini），用 Gemini 的改了 7 句（`integration.md`「第三批」） |

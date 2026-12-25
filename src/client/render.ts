@@ -194,6 +194,15 @@ export class Renderer {
   frameMs = 0;
   /** Art test: units and buildings drawn from baked model sprites instead of shapes. */
   skin: ArtSkin | null = null;
+
+  /**
+   * How much of a model's height shows on screen (0 seen from straight above, 1 from the side).
+   * The sprites' own slant when they have one (v0.61.2: models seen from a slant over ground drawn
+   * from above), else the camera's.
+   */
+  private rise(): number {
+    return Math.cos(Math.asin(Math.min(1, this.skin ? this.skin.tilt : this.camera.tilt))) || 0;
+  }
   /** Effects skills: obstacles, shots, grenades, warnings, flashes, statuses. */
   readonly fx = new SkillFx();
   /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
@@ -979,7 +988,7 @@ export class Renderer {
     if (!sp) return this.ground1(() => this.drawUnit(r, u, p, x, y, now));
     const hitAt = this.hit.get(u.id);
     this.blit(sp.s, s.x, s.y, z * sp.tiles, hitAt !== undefined && now - hitAt < 80);
-    const top = s.y - (sp.height * Math.cos(Math.asin(Math.min(1, cam.tilt))) + def.radius * cam.tilt) * z;
+    const top = s.y - (sp.height * this.rise() + def.radius * cam.tilt) * z;
     const rad = def.radius * z;
     if (u.hp < u.maxHp || r.selection.has(u.id)) bar(ctx, s.x - rad - 3, top - 8, rad * 2 + 6, 3, u.hp / u.maxHp, hpColor(u.hp / u.maxHp));
     if (u.heroLevel) {
@@ -1041,7 +1050,7 @@ export class Renderer {
     ctx.restore();
     const s = cam.toScreen(b.tx, b.ty);
     const w = b.w * z;
-    const top = c.y - (sp.height * Math.cos(Math.asin(Math.min(1, cam.tilt))) + (b.h / 2) * cam.tilt) * z;
+    const top = c.y - (sp.height * this.rise() + (b.h / 2) * cam.tilt) * z;
     const sel = r.selection.has(b.id);
     if (b.visible && b.hp !== undefined) {
       if (b.hp < b.maxHp || sel) bar(ctx, s.x + 2, top - 8, w - 4, 4, b.hp / b.maxHp, team(b.owner).main);
@@ -1075,7 +1084,7 @@ export class Renderer {
     if (!sp) return;
     const z = cam.zoom;
     const k = Math.min(1, age / (e.life * 0.75));
-    const drop = k * k * sp.height * z * Math.cos(Math.asin(Math.min(1, cam.tilt)) || 0);
+    const drop = k * k * sp.height * z * this.rise();
     const shake = (1 - k) * Math.sin(age / 18) * z * 0.05;
     // Clip at the footprint's front edge so it sinks into the ground instead of sliding down.
     const front = s.y + ((e.y2 ?? 2) / 2) * cam.tilt * z;

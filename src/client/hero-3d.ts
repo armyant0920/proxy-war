@@ -9,7 +9,7 @@ import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { unitDef, VISIBLE } from '../sim/index';
 import { Camera, playerColor } from './view';
 import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
-import { glDraws, glProbe, Soft3D, type GlProbe } from './soft-3d';
+import { glDraws, glProbe, Soft3D, type GlProbe } from '../art/soft-3d';
 import { creatureModels } from '../art/heroes';
 import { Tracers, type Muzzle } from './tracers-3d';
 

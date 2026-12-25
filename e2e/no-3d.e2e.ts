@@ -68,6 +68,24 @@ describe('no 3D', () => {
     await page.context().close();
   });
 
+  it('the command modes draw their units as models all the same, and the menu switches to the plain shapes and back (v0.61.2)', async () => {
+    const page = await openGame({ noGl: true });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.click('[data-action=mmPlay]');
+    await page.click('#mmPanel [data-action=skStart]');
+    await page.waitForSelector('body[data-unit-look=models]', { timeout: 60_000 });
+    await page.click('[data-action=gameMenu]');
+    expect(await page.textContent('[data-action=unitLook]')).toContain('單位畫法：模型');
+    await page.click('[data-action=unitLook]');
+    await page.waitForSelector('body[data-unit-look=shapes]');
+    expect(await page.textContent('[data-action=unitLook]')).toContain('單位畫法：圖形');
+    await page.click('[data-action=unitLook]');
+    await page.waitForSelector('body[data-unit-look=models]', { timeout: 60_000 });
+    expect(errors).toEqual([]);
+    await page.context().close();
+  }, 150_000);
+
   it('taken away mid-game: said, drawn flat meanwhile, and back by itself when the browser returns it', async () => {
     const page = await openGame();
     await start(page);
