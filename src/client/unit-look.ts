@@ -57,7 +57,7 @@ export class UnitLook {
   }
 
   /**
-   * The battlefield's scenery (v0.62.1), in the colours of this map's theme: prepared once per
+   * The battlefield's scenery (v0.62.2), in the colours of this map's theme: prepared once per
    * theme (with or without a graphics card, like the units), then painted into the ground. It
    * does not depend on the units' look: it stands still and costs nothing once painted.
    */

@@ -1,4 +1,4 @@
-// v0.62.1: the command modes' battlefield is dressed (grounds by region, scenery on the blocked tiles, each
+// v0.62.2: the command modes' battlefield is dressed (grounds by region, scenery on the blocked tiles, each
 // faction's buildings on their own ground), with or without a graphics card; the squad's levels are left as they are.
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeBrowser, openGame } from './helpers';

@@ -208,7 +208,7 @@ export class Renderer {
   /** Effects skills: obstacles, shots, grenades, warnings, flashes, statuses. */
   readonly fx = new SkillFx();
   /**
-   * The command modes' battlefield (v0.62.1): a map with no ground of its own is dressed from its
+   * The command modes' battlefield (v0.62.2): a map with no ground of its own is dressed from its
    * seed (grounds by region, scenery on the blocked tiles), and each faction's buildings stand on
    * their own ground. Off for the squad's renderer, whose levels say what lies where.
    */

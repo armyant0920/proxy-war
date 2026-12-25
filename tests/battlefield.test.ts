@@ -10,7 +10,7 @@ import { checkDelivery } from '../scripts/pack-check';
 
 const lum = (hex: string) => 0.299 * parseInt(hex.slice(1, 3), 16) + 0.587 * parseInt(hex.slice(3, 5), 16) + 0.114 * parseInt(hex.slice(5, 7), 16);
 
-describe('the battlefield\'s dressing (v0.62.1)', () => {
+describe('the battlefield\'s dressing (v0.62.2)', () => {
   it('content/battlefield.json names only grounds and scenery that exist', () => {
     expect(checkBattlefield(BATTLEFIELD, Object.keys(GROUND_LOOKS), Object.keys(SCENERY))).toEqual([]);
     const bad = JSON.parse(JSON.stringify(BATTLEFIELD)) as typeof BATTLEFIELD;
@@ -82,7 +82,7 @@ describe('the battlefield\'s dressing (v0.62.1)', () => {
   });
 });
 
-describe('faction models (v0.62.1)', () => {
+describe('faction models (v0.62.2)', () => {
   const swarm = factionModels('swarm'), human = factionModels('human');
   const bugs = defaultModels('bugs'), grim = defaultModels('grim');
 

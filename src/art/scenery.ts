@@ -1,4 +1,4 @@
-// Scenery for the command modes' battlefield (v0.62.1): things that stand where nothing walks or
+// Scenery for the command modes' battlefield (v0.62.2): things that stand where nothing walks or
 // builds (the map's blocked tiles). Models are data like every other; the squad missions' plain
 // obstacles (rock pile, sandbags, crate) are among them. Painted once into the ground picture,
 // so they cost nothing per frame and no memory after that.

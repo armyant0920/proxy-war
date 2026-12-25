@@ -1,5 +1,5 @@
 // The squad missions' obstacles as models (rock pile, sandbag cover, nest, gas canister, crate).
-// Drawn live in the squad view (`client/hero-3d.ts`); since v0.62.1 the plain ones also stand on
+// Drawn live in the squad view (`client/hero-3d.ts`); since v0.62.2 the plain ones also stand on
 // the command modes' battlefield as scenery (`scenery.ts`).
 import type { ModelDef } from './rig';
 

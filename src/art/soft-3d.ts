@@ -15,7 +15,7 @@ const step = (d: number) => (d < 0.18 ? 0.56 : d < 0.55 ? 0.78 : 1);
 /**
  * A corner colour as the picture shows it. Corner colours (a part's two-tone `shade`, a body's
  * parts joined into one mesh) are kept the way the graphics card wants them, in linear light;
- * painted as they are they came out far too dark (v0.62.1: every shaded part, every joined body).
+ * painted as they are they came out far too dark (v0.62.2: every shaded part, every joined body).
  */
 const SHOWN = Float32Array.from({ length: 1025 }, (_, i) => { const c = i / 1024; return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055; });
 const shown = (v: number) => SHOWN[Math.max(0, Math.min(1024, Math.round(v * 1024)))]!;

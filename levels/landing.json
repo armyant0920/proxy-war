@@ -20,13 +20,7 @@
     "extract": 3
   },
   "growth": {
-    "levels": [
-      0,
-      30,
-      80,
-      150,
-      240
-    ],
+    "levels": [0, 40, 110, 210],
     "step": 20,
     "pool": [
       "up_rifle_dmg",

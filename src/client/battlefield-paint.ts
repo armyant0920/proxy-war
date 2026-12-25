@@ -1,4 +1,4 @@
-// Drawing the battlefield's dressing (v0.62.1): the scenery, painted once into the ground
+// Drawing the battlefield's dressing (v0.62.2): the scenery, painted once into the ground
 // picture, and the ground each faction's buildings stand on (a paved slab under human ones,
 // creep round the swarm's), kept as small pictures and drawn under the buildings each frame.
 import type { Sprite } from '../art/bake';

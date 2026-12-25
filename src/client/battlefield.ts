@@ -1,4 +1,4 @@
-// How the command modes' battlefield is dressed (v0.62.1): which ground lies where, and what
+// How the command modes' battlefield is dressed (v0.62.2): which ground lies where, and what
 // stands on the blocked tiles. Picture only. Everything is worked out from the map and a seed,
 // the same way every time, and mirrored through the map's middle like the map itself, so
 // neither side's half looks any different to play on. No drawing here (battlefield-paint.ts).

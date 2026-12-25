@@ -1,5 +1,5 @@
 // Which models each faction's units and buildings wear on the battlefield (v0.61.2). The human
-// side has its own set. The swarm's three buildings are its own (v0.62.1: grown, not built), as
+// side has its own set. The swarm's three buildings are its own (v0.62.2: grown, not built), as
 // is the human grenadier; the swarm's units still borrow the squad missions' creatures and its
 // broodmother the "bugs" set's commander (a work package: docs/briefs). A unit with no model
 // here is drawn as the plain shape, as before.

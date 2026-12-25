@@ -52,7 +52,7 @@ describe('layout', () => {
       await p2.context().close();
     });
 
-  // v0.62.1 (the owner: "the fullscreen button has gone missing in RTS spectate mode"; not reproduced, so every way into
+  // v0.62.2 (the owner: "the fullscreen button has gone missing in RTS spectate mode"; not reproduced, so every way into
   // watching is held here): your own game handed to the computer, a replay, the art test area, at desk, tablet and phone widths.
   it('全螢幕 stays in the top bar while watching: 選單 → 觀戰, a replay, the art test area, from 1536 down to 390 wide', async () => {
     const sizes = [{ width: 1536, height: 864 }, { width: 1100, height: 700 }, { width: 834, height: 600 }, { width: 600, height: 800 }, { width: 390, height: 844 }];
@@ -103,7 +103,7 @@ describe('layout', () => {
     await art.context().close();
   }, 240_000);
 
-  // Found on the way (v0.62.1): on a small phone held sideways the 大戰場 panel ran off the screen and could not be
+  // Found on the way (v0.62.2): on a small phone held sideways the 大戰場 panel ran off the screen and could not be
   // scrolled, so 開始 could not be pressed at all.
   it('667×375 phone: 大戰場\'s 開始 can be reached, and 全螢幕 and 選單 are on screen while Claude plays both sides', async () => {
     const page = await openGame({ claude: {}, viewport: { width: 667, height: 375 }, touch: true });

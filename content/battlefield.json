@@ -1,7 +1,7 @@
 {
   "by": "Claude Fable 5.2",
   "date": "2026-12-25",
-  "notes": "How the command modes' battlefield is dressed (v0.62.1). Picture only: nothing here changes play. Grounds are the squad missions' recipes (content/squad.json `grounds`); scenery ids are models in src/art/scenery.ts. A map takes one theme, by its seed. Accents stay close to the base in brightness (or lighter): a dark patch reads as fog of war. Checked by tests/battlefield.test.ts.",
+  "notes": "How the command modes' battlefield is dressed (v0.62.2). Picture only: nothing here changes play. Grounds are the squad missions' recipes (content/squad.json `grounds`); scenery ids are models in src/art/scenery.ts. A map takes one theme, by its seed. Accents stay close to the base in brightness (or lighter): a dark patch reads as fog of war. Checked by tests/battlefield.test.ts.",
   "themes": [
     {
       "id": "desert", "name": "沙漠",
