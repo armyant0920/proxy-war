@@ -21,7 +21,8 @@
 
 | 待辦 | 數量 | 怎麼發 | 狀態 |
 | --- | --- | --- | --- |
-| 指揮作戰的蟲族與擲彈兵模型（`modeling.md` 的格式）：幼蟲兵、酸噴蟲、甲殼蟲、鑽地蟲、母蟲、獵殺者（英雄）、主巢、生物質節點、刺塔、擲彈兵 | 10 個 | 一家做一整套（風格要一致）；`npm run pack:check` | ⏳ 待發。v0.61.2 先借用闖關的蟲和「外星蟲族」設定稿的模型（`src/art/faction-models.ts`），鑽地蟲、甲殼蟲等和闖關的蟲長得一樣 |
+| 指揮作戰的蟲族單位模型（`modeling.md` 的格式）：幼蟲兵、酸噴蟲、甲殼蟲、鑽地蟲、母蟲、獵殺者（英雄） | 6 個 | 一家做一整套（風格要一致，配色對齊已有的三座建築：`src/art/models/swarm/`）；`npm run pack:check -- model 檔案`（每個模型自己帶 `by`、`date`） | ⏳ 待發。v0.62.1 開發這邊先做掉了四個：主巢、生物質節點、刺塔（`src/art/models/swarm/`）和擲彈兵（`src/art/models/grim/grenadier.json`）。還在借用的：四種兵借闖關的蟲（幼蟲兵＝突擊幼蟲、酸噴蟲＝吐酸蟲、甲殼蟲＝重鎚獸、鑽地蟲＝鑽地蟲，和闖關的蟲長得一樣）、獵殺者借闖關的獵殺者、母蟲借「外星蟲族」設定稿的指揮官（人形換皮，最該先換）（`src/art/faction-models.ts`） |
+| 戰場的場景物件與主題（`content/battlefield.json`；物件是模型，`src/art/models/scenery/`） | 想加幾個都行（例如枯樹、巨獸骨骸、水晶、倒塌的塔、彈坑邊的殘骸）；主題可加新的地表組合 | 單發；模型用 `npm run pack:check -- model 檔案`，主題由 `tests/battlefield.test.ts` 檢查（地表與物件都要存在、點綴地表不能比底色暗太多） | ✅ 可以發（v0.62.1 起有格式：現在是開發這邊做的第一版 6 個物件＋闖關的岩堆、沙包、木箱，3 種主題） |
 | 之後關卡的新怪物設定稿（`creatures-next.md`） | 10 種 | 同題多發（2～4 家），Claude 綜合 | ✔ 收到 3 份，已綜合成 10 種（`integration.md`） |
 | 關卡草圖（`levels.md`：第 5～7 關） | 3 張 | 同題多發後挑；`npm run pack:check -- level` | ✔ 收到 Grok 的 3 張，修好後放進遊戲（`integration.md`「第五批」） |
 | 隊員台詞（`lines.md`：9 種情況 × 3 人，含個性） | 1 套 | 同題多發後挑；`npm run pack:check -- lines` | ✔ 收到 2 份（Grok、Gemini），用 Gemini 的改了 7 句（`integration.md`「第三批」） |
@@ -39,7 +40,7 @@
 
 **署名**：每份工作包都要求製作者署名。資料類（地表、音樂、音效、台詞、關卡）署名寫在 JSON 裡面（最外層 `by`、`date`，內容放在 `grounds`／`songs`／`sounds`／`lines`／`level`），成品被單獨複製出去也帶著，檢查器沒看到署名會退件；文字類（設定稿、建議）第一行寫「製作：AI 名稱與版本｜日期」。整合時把署名記進 `integration.md`。
 
-**成品回來時**：把 AI 的整段回覆存成檔案（或直接貼給開發的 Claude），用 `npm run pack:check -- <level|lines|grounds|music|sounds|story> 檔案` 檢查（遊戲自己的檔案加 `--own`，不需要署名），會用白話列出哪裡不對；通過了就能套進遊戲。
+**成品回來時**：把 AI 的整段回覆存成檔案（或直接貼給開發的 Claude），用 `npm run pack:check -- <level|lines|grounds|music|sounds|story|model> 檔案` 檢查（`model`：一個模型，署名寫在模型自己的最外層）（遊戲自己的檔案加 `--own`，不需要署名），會用白話列出哪裡不對；通過了就能套進遊戲。
 
 ## 派工方式
 
