@@ -4,7 +4,12 @@
   "by": "Claude Fable 5.2",
   "date": "2026-12-25",
   "symmetry": "point",
-  "hero": "striker",
+  "hero": "longshot",
+  "roster": [
+    "longshot",
+    "bulwark",
+    "emberseer"
+  ],
   "heroes": 3,
   "structures": {
     "T": {
@@ -74,7 +79,7 @@
       },
       {
         "type": "lane_gunner",
-        "count": 2
+        "count": 3
       }
     ],
     "siege": {

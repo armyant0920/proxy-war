@@ -51,7 +51,7 @@ export function hashState(state: GameState): string {
     num(u.owner);
     if (u.downed) { num(u.downed.until); num(u.downed.progress); }
     if (u.guardUntil) num(u.guardUntil);
-    if (u.lane !== undefined) { num(u.lane); num(u.laneAt ?? -1); }
+    if (u.lane !== undefined) { num(u.lane); num(u.laneAt ?? -1); num(u.laneOff ?? 0); }
     if (u.lock) { num(u.lock.id); num(u.lock.own ? 1 : 0); }
     num(u.x);
     num(u.y);

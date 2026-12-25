@@ -209,6 +209,8 @@ export interface SkillDef {
   windup?: number;
   /** Picture only (v0.63): the clip of the caster's model that plays when it is used, when that is not named after the skill. */
   anim?: string;
+  /** Picture only (v0.64): the colour its bolts, blasts and aiming marks are drawn in ("#rrggbb"), so skills can be told apart. */
+  color?: string;
 }
 
 /** A talent adds to or multiplies numbers of the hero ('hero') or of one of its skills (skill id). */
@@ -251,6 +253,8 @@ export interface HeroRules {
   respawnPerLevel: number; // ticks (seconds in the source)
   autoPickAt: number; // ticks (seconds in the source)
   dashMax: number; // ticks (seconds in the source)
+  /** No shared dodge roll (v0.64, lane games: each hero has its own way of moving or guarding itself). */
+  noRoll?: boolean;
 }
 
 export interface Economy {

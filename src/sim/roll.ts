@@ -21,6 +21,7 @@ export function guarded(state: GameState, u: Unit): boolean {
 export function roll(state: GameState, pid: PlayerId, dx: number, dy: number): SkillError | null {
   const h = state.players[pid]?.hero;
   if (!h) return 'NO_HERO';
+  if (state.content.heroRules.noRoll) return 'SKILL_LOCKED';
   const u = h.unitId !== null ? getUnit(state, h.unitId) : undefined;
   if (!u || u.hp <= 0 || u.downed) return 'HERO_DEAD';
   if (u.carrying) return 'CARRYING';
