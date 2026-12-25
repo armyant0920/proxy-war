@@ -45,6 +45,8 @@ const GATEWAY_TEXT: Record<string, string> = {
   OBSERVE_BUDGET: '超過觀察預算',
   NOT_SEATED: '你沒有座位',
   NOT_STARTED: '遊戲尚未開始',
+  HERO_NOT_YOURS: '英雄由別人操作，指揮官不能對它下令',
+  HERO_ONLY: '這個位置只操作英雄，不能指揮部隊或基地',
 };
 
 export function reasonText(reason: string): string {

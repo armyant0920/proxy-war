@@ -17,6 +17,8 @@ const STICK_DEAD = 12;
 const STICK_REACH = 56;
 /** The left part of the screen is the stick. */
 const STICK_SIDE = 0.45;
+/** The hero pick is sent again this long after an unanswered one (ms). */
+const PICK_AGAIN_MS = 1500;
 
 const KEY_WAY: Record<string, [number, number]> = {
   w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
@@ -28,7 +30,7 @@ export class HeroDrive {
   private sent = { dx: 0, dy: 0 };
   private stick: { id: number; ox: number; oy: number; dx: number; dy: number } | null = null;
   private stickEl: HTMLElement | null = null;
-  private picked = false;
+  private pickAskedAt = -Infinity;
 
   constructor(private app: App, readonly heroId: HeroId) {}
 
@@ -41,8 +43,11 @@ export class HeroDrive {
   /** Once a frame: pick the hero, keep it selected and in the middle of the view, and steer it. */
   frame(): void {
     const { app } = this;
-    if (!this.picked && app.obs.heroPick) {
-      this.picked = true;
+    // In a room (hero versus with Claude) the view on screen is the title screen's until the room's first one arrives.
+    if (app.remote && (!app.remote.started || app.obs !== app.remote.obs)) return;
+    // The pick is asked again while the game still offers it (a room that had not started yet, a restart).
+    if (app.obs.heroPick && performance.now() - this.pickAskedAt > PICK_AGAIN_MS) {
+      this.pickAskedAt = performance.now();
       app.send({ type: 'pickHero', hero: this.heroId });
     }
     const me = this.hero();
@@ -226,7 +231,12 @@ export class HeroDrive {
   }
 
   private commander() {
-    return this.app.local?.commanderOf(this.app.pid) ?? null;
+    return this.app.heroAide();
+  }
+
+  /** "by" whoever runs the player's base and army, as the hints say it. */
+  private byAide(): string {
+    return this.commander()?.claude ? '由 Claude 副官' : '由電腦副官';
   }
 
   gatherHere(): void {
@@ -238,7 +248,7 @@ export class HeroDrive {
     const c = this.commander();
     if (!c) return;
     c.gather(x, y, this.app.obs.tick);
-    this.app.toast(`已通知副官：部隊往那裡集合（${MARK_SECONDS} 秒後回到他自己的判斷）`, 3200);
+    this.app.toast(c.claude ? '已告訴 Claude 副官：部隊往那裡集合（它下一次調整戰略時照做）' : `已通知副官：部隊往那裡集合（${MARK_SECONDS} 秒後回到他自己的判斷）`, 3200);
   }
 
   release(): void {
@@ -286,7 +296,9 @@ export class HeroDrive {
   private note(): string {
     const h = this.app.obs.hero;
     if (!h) return '正在選英雄…';
-    if (h.unitId === null) return `英雄倒下了，${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒後在主堡回來。基地和部隊由電腦副官照常運作`;
-    return this.app.touch ? '左半邊螢幕拖曳走路；基地和部隊由電腦副官負責' : 'W A S D 走路、E R 技能（朝滑鼠）、右鍵指定部隊集合點；基地和部隊由電腦副官負責';
+    const by = this.byAide();
+    if (h.unitId === null) return `英雄倒下了，${Math.ceil((h.respawnIn ?? 0) / TICK_RATE)} 秒後在主堡回來。基地和部隊${by}照常運作`;
+    const talk = this.commander()?.claude ? (this.app.touch ? '；要它做什麼，在 Claude 面板打字告訴它' : '；要它做什麼，按住 V 說，或在右邊面板打字') : '';
+    return (this.app.touch ? `左半邊螢幕拖曳走路；基地和部隊${by}負責` : `W A S D 走路、E R 技能（朝滑鼠）、右鍵指定部隊集合點；基地和部隊${by}負責`) + talk;
   }
 }

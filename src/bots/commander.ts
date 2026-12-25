@@ -3,11 +3,10 @@
 // of what it sees and of what it may order, plus one thing it takes from the player: a mark
 // ("the army comes here") it follows for a while before going back to its own plan.
 import { TICK_RATE, type Command, type Observation } from '../sim/index';
+import { HERO_COMMANDS } from '../gateway/gateway';
 import type { Controller } from './controller';
 import { ScriptedBot, STYLES, type BotStyle } from './scripted';
 
-/** Commands that are the hero's own: the commander never sends them. */
-const HERO_ONLY = new Set<Command['type']>(['pickHero', 'chooseTalent', 'useSkill', 'roll', 'reload']);
 /** Orders that walk the army somewhere: the ones a mark replaces. */
 const MARCH = new Set<Command['type']>(['move', 'attackMove', 'guard']);
 /** How long a mark holds (game seconds), and how close to it counts as already going there (tiles). */
@@ -22,7 +21,8 @@ export function withoutHero(obs: Observation): Observation {
 
 /** A command with the hero taken out of its units; null when nothing is left of it. */
 function sansHero(c: Command, heroId: number | null): Command | null {
-  if (HERO_ONLY.has(c.type)) return null;
+  // The hero's own commands (which hero, talents, skills, rolling): the commander never sends them.
+  if (HERO_COMMANDS.has(c.type)) return null;
   if (heroId === null || !('unitIds' in c)) return c;
   if (!c.unitIds.includes(heroId)) return c;
   const unitIds = c.unitIds.filter((id) => id !== heroId);

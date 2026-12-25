@@ -31,6 +31,12 @@ export interface RoomOptions {
   /** Start without waiting for every seat (tests, agent-only runs). */
   autoStart?: boolean;
   /**
+   * Hero versus: seats may be shared (`hello` with `part`: an agent commanding the army beside a
+   * person, a pilot for an agent seat's hero). Off unless the room is made for it: anyone who
+   * can connect could otherwise take a part of somebody's side.
+   */
+  shareSeats?: boolean;
+  /**
    * Decision-window mode: every `window` seconds of game time the game pauses
    * until every agent seat sends `ready` (or `windowTimeoutMs` passes).
    * Thinking time then does not cost game time. 0/undefined = real time.
@@ -49,9 +55,12 @@ export interface RoomOptions {
 interface Client {
   seat: number;
   role: 'human' | 'agent' | 'spectator';
-  /** Gateway controller id (= seat for human/lead, a new id for sub-agents); -1 before hello. */
+  /** Gateway controller id (= seat for human/lead, a new id for sub-agents and for those sharing a seat); -1 before hello. */
   ctrl: number;
+  /** Speaks for a side without taking its seat: a detachment's sub-agent, or one sharing the seat (`part`). */
   sub: boolean;
+  /** Sharing a seat (hero versus): the army beside a person, or the hero's pilot beside the seat's lead. */
+  part?: 'army' | 'hero';
   reveal: boolean;
   /** Next decision-log entry number to send (humans). */
   notesNext: number;
@@ -88,6 +97,7 @@ export class Room {
   readonly tickMs: number;
   readonly debug: boolean;
   private readonly practiceReveal: boolean;
+  private readonly shareSeats: boolean;
   private autoStart: boolean;
   readonly windowTicks: number;
   readonly windowTimeoutMs: number;
@@ -106,6 +116,7 @@ export class Room {
     this.tickMs = opts.tickMs ?? 1000 / TICK_RATE;
     this.debug = !!opts.debug;
     this.practiceReveal = !!opts.practiceReveal;
+    this.shareSeats = !!opts.shareSeats;
     this.autoStart = !!opts.autoStart;
     this.windowTicks = Math.round((opts.window ?? 0) * TICK_RATE);
     this.windowTimeoutMs = opts.windowTimeoutMs ?? 60_000;
@@ -273,6 +284,7 @@ export class Room {
           this.welcome(conn, c);
           return;
         }
+        if (msg.role === 'agent' && (msg.part === 'hero' || (msg.part === 'army' && Number.isInteger(msg.seat) && this.seats[msg.seat!]?.kind === 'human'))) return this.joinPart(conn, c, msg.seat, msg.part);
         if (msg.role === 'agent' && msg.detachment !== undefined && msg.detachment !== null) {
           // Sub-agent: bind to an existing detachment of a side.
           const d = this.state.detachments.find((x) =>
@@ -281,16 +293,7 @@ export class Room {
           if (!d) return conn.send({ t: 'error', reason: 'NO_DETACHMENT', detail: `no detachment ${JSON.stringify(msg.detachment)}${typeof msg.detachment === 'string' && msg.seat === undefined ? ' (give seat with a name)' : ''} yet` });
           const r = this.gateway.addSub(d.owner, d.id);
           if (!r.ok) return conn.send({ t: 'error', reason: r.reason === 'NOT_SEATED' ? 'NO_SEAT' : (r.reason as 'NO_DETACHMENT' | 'DETACHMENT_TAKEN' | 'AGENT_LIMIT') });
-          c.seat = d.owner;
-          c.role = 'agent';
-          c.ctrl = r.id;
-          c.sub = true;
-          this.welcome(conn, c);
-          if (this.awaiting) {
-            // Joining mid-window: it gets this window too.
-            this.awaiting.add(c.ctrl);
-            conn.send({ t: 'window', tick: this.state.tick, nextAt: this.nextWindowAt, timeoutMs: this.windowTimeoutMs });
-          }
+          this.seatBeside(conn, c, d.owner, r.id);
           return;
         }
         const want = msg.role === 'agent' ? 'agent' : 'human';
@@ -353,12 +356,15 @@ export class Room {
           this.newGame(typeof msg.value === 'number' ? msg.value : (Math.random() * 1e9) | 0);
           this.started = false;
           for (const v of this.clients.values()) v.notesNext = 0;
-          // Sub-agents belonged to detachments of the old game: unseat them.
-          for (const [k, v] of this.clients)
-            if (v.sub) {
+          // Sub-agents belonged to detachments of the old game: unseat them. Those sharing a seat keep their part.
+          for (const [k, v] of this.clients) {
+            const again = v.sub && v.part ? this.gateway.addPart(v.seat, v.part) : null;
+            if (again?.ok) v.ctrl = again.id;
+            else if (v.sub) {
               k.send({ t: 'error', reason: 'NO_DETACHMENT', detail: 'the game restarted; join again when the lead has created detachments' });
-              Object.assign(v, { seat: -1, ctrl: -1, sub: false });
+              Object.assign(v, { seat: -1, ctrl: -1, sub: false, part: undefined });
             }
+          }
           for (const [k, v] of this.clients) if (v.seat >= 0) this.welcome(k, v);
           this.maybeStart();
           return;
@@ -370,6 +376,32 @@ export class Room {
         return;
       }
     }
+  }
+
+  /** A connection that speaks for a side without taking its seat is in (a sub-agent, or one sharing the seat). */
+  private seatBeside(conn: Conn, c: Client, seat: number, ctrl: number, part?: 'army' | 'hero'): void {
+    Object.assign(c, { seat, role: 'agent', ctrl, sub: true, part });
+    this.welcome(conn, c);
+    if (this.awaiting) {
+      // Joining mid-window: it gets this window too.
+      this.awaiting.add(c.ctrl);
+      conn.send({ t: 'window', tick: this.state.tick, nextAt: this.nextWindowAt, timeoutMs: this.windowTimeoutMs });
+    }
+  }
+
+  /**
+   * Share a seat (hero versus): "army" beside the person of a human seat, "hero" (the pilot)
+   * beside the lead of an agent seat. Only in a room made for it (`shareSeats`); a seat played by
+   * the room's own script cannot be shared.
+   */
+  private joinPart(conn: Conn, c: Client, seat: number | undefined, part: 'army' | 'hero'): void {
+    if (!this.shareSeats) return conn.send({ t: 'error', reason: 'NOT_ALLOWED', detail: 'this room does not share seats (hello.part is for hero-versus rooms)' });
+    const kind = Number.isInteger(seat) ? this.seats[seat!]?.kind : undefined;
+    if (seat === undefined || kind !== (part === 'army' ? 'human' : 'agent'))
+      return conn.send({ t: 'error', reason: 'NO_SEAT', detail: part === 'army' ? 'the army beside a person needs a human seat (give seat)' : 'a hero pilot needs an agent seat (give seat)' });
+    const r = this.gateway.addPart(seat, part);
+    if (!r.ok) return conn.send(r.reason === 'AGENT_LIMIT' ? { t: 'error', reason: 'AGENT_LIMIT' } : { t: 'error', reason: 'NO_SEAT', detail: `seat ${seat} already has ${part === 'army' ? 'an agent commanding its army' : 'a hero pilot'}` });
+    this.seatBeside(conn, c, seat, r.id, part);
   }
 
   private maybeStart(): void {

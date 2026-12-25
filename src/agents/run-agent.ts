@@ -29,9 +29,10 @@ export interface AgentRun {
 
 /**
  * Connect and play until the game ends. With `detachment` the agent joins as
- * a sub-agent of that detachment, retrying until it exists.
+ * a sub-agent of that detachment, retrying until it exists. With `part` it shares
+ * `seat` (hero versus): the army beside a person, or the hero's pilot.
  */
-export function runAgent(connect: Connector, controller: Controller, seat?: number, detachment?: number | string): AgentRun {
+export function runAgent(connect: Connector, controller: Controller, seat?: number, detachment?: number | string, part?: 'army' | 'hero'): AgentRun {
   const stats: AgentStats = { seat: -1, role: '', winner: null, sent: 0, rejected: 0, overBudget: 0, observations: 0 };
   let stopped = false;
   let close = () => {};
@@ -124,7 +125,7 @@ export function runAgent(connect: Connector, controller: Controller, seat?: numb
       },
     });
     const send = (m: ClientMessage) => ch.send(m);
-    const hello = () => send({ t: 'hello', role: 'agent', seat, name: controller.name, detachment });
+    const hello = () => send({ t: 'hello', role: 'agent', seat, name: controller.name, detachment, ...(part ? { part } : {}) });
     close = () => ch.close();
   });
   return {

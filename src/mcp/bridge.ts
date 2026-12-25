@@ -16,7 +16,7 @@ import { STANCES, type HeroId, TICK_RATE, type Command, type Observation, type B
 import type { BudgetStatus, ControllerRole } from '../gateway/gateway';
 import { asciiMap, briefing, diffEvents, fmtTime, pointLabel, rulesText } from './situation';
 
-type Obs = Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; detachment: number | null } };
+type Obs = Observation & { budget?: BudgetStatus; you?: { role: ControllerRole; detachment: number | null; heroBy?: 'human' | 'pilot' } };
 
 /** One agent connection to the game server, with promise-based helpers. */
 export class GameLink {
@@ -61,6 +61,11 @@ export class GameLink {
     readonly name = 'mcp-bridge',
     /** Join as a sub-agent of this detachment (name needs wantSeat, or an id). */
     readonly detachment?: string | number,
+    /**
+     * "army" (hero versus): command the side's base and army, never its hero, which someone else
+     * drives: the person of a human seat (the link joins beside them), or a pilot on an agent seat.
+     */
+    readonly part?: 'army',
   ) {
     this.connector = typeof target === 'string' ? wsConnector(target, WebSocket as never) : target;
   }
@@ -108,7 +113,7 @@ export class GameLink {
           // Closed before we got a seat: give up now instead of leaving the tool call waiting.
           fail(new Error(`the game server at ${where} closed the connection before giving us a seat`));
         },
-        open: () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment }),
+        open: () => this.raw({ t: 'hello', role: 'agent', seat: this.wantSeat, name: this.name, detachment: this.detachment, ...(this.part ? { part: this.part } : {}) }),
         message: (m) => {
           if (m.t === 'welcome') ok();
           if (m.t === 'error' && m.reason === 'NO_ROOM') fail(new Error(`${m.detail ?? 'no such room'} — the room may have been closed; restart the game server`));
@@ -288,6 +293,16 @@ You may split your army into detachments (create_detachment) with a mission and 
 The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).
 If the player says something is wrong or the game does not respond, call diagnose and explain the result in plain words.`;
 
+/** The commander of a hero-versus side: everything but the hero. */
+export const ARMY_INSTRUCTIONS = `You are the commander of one side's base and army in a hero-versus game of proxy-war, a real-time strategy game. Your side also has a hero, but it is NOT yours: someone else drives it in real time (get_situation says who, and where it is). You never pick it, order it or cast its skills; such orders are refused.
+Loop: call get_rules once, then get_situation; give orders (move, attack_move, attack, capture, guard, produce, build, set_rally, stop); then call wait_for_event and repeat until the game is over.
+Refer to units by id, by group label from the last situation (e.g. "G1"), or "all" (the hero is never part of these). Capture points are letters (A, B, …); a captured point pays only after you build a collector in its zone.
+Every order and every look costs budget; one order can move a whole group, so command groups, not single units.
+Units fight well on their own: they focus the weakest enemy in range, wounded ones fall back to an owned point to heal and return, guards hold their post. Your job is the battle plan — where to expand, what to guard, when and where to attack, what to build — and keeping the army where it helps the hero: the whole side shares the hero's experience, and a hero fighting beside the army is worth much more than one alone.
+Explain yourself: give a short "why" with your orders and call report about every 30 seconds of game time (your read of the battle, your plan). Your side's human can read these; the opponent cannot. Write them in the language the user talks to you in.
+The game keeps running while you think unless the server uses decision windows (then it waits for you to call wait_for_event).`;
+const ARMY_RULES_NOTE = `THIS GAME (hero versus): your side's hero is driven by someone else, in real time. What HEROES says about pick_hero, use_skill and choose_talent is for whoever drives it, not for you; you command the base and the army.`;
+
 const whySchema = z
   .string()
   .max(200)
@@ -307,7 +322,9 @@ function withWhy(c: Command, why: unknown): Command {
 /** Build the MCP server for one game link. A link with a detachment gets the sub-agent tool set. */
 export function createMcpServer(link: GameLink): McpServer {
   const isSub = link.detachment !== undefined;
-  const server = new McpServer({ name: 'proxy-war', version: BUILD }, { instructions: isSub ? SUB_INSTRUCTIONS : INSTRUCTIONS });
+  /** The hero is someone else's: no hero tools, and "all" leaves it out. */
+  const army = link.part === 'army';
+  const server = new McpServer({ name: 'proxy-war', version: BUILD }, { instructions: isSub ? SUB_INSTRUCTIONS : army ? ARMY_INSTRUCTIONS : INSTRUCTIONS });
   const text = (t: string, isError = false) => ({ content: [{ type: 'text' as const, text: t }], ...(isError ? { isError: true } : {}) });
   const guard =
     <A>(fn: (a: A) => Promise<string>) =>
@@ -325,8 +342,9 @@ export function createMcpServer(link: GameLink): McpServer {
     if (!Array.isArray(refs)) refs = [refs];
     // "G1,G2 G3" or "12, 15": one string holding several references.
     refs = refs.flatMap((r) => (typeof r === 'string' ? r.split(/[,\s]+/).filter(Boolean).map((x) => (/^\d+$/.test(x) ? Number(x) : x)) : [r]));
+    const hero = army ? (link.lastObs?.hero?.unitId ?? null) : null;
     const own = (link.lastObs?.units ?? [])
-      .filter((u) => u.owner === link.seat && (link.role !== 'sub' || u.detachment === link.detachmentId))
+      .filter((u) => u.owner === link.seat && u.id !== hero && (link.role !== 'sub' || u.detachment === link.detachmentId))
       .map((u) => u.id);
     const out = new Set<number>();
     for (const r of refs) {
@@ -362,7 +380,7 @@ export function createMcpServer(link: GameLink): McpServer {
 
   server.registerTool('get_rules', { description: 'Rules, unit stats, costs and your order/look budget. Call once at the start.' }, guard(async () => {
     await link.ensure();
-    return rulesText(link.map?.content);
+    return rulesText(link.map?.content) + (army ? `\n${ARMY_RULES_NOTE}` : '');
   }));
 
   server.registerTool(
@@ -593,6 +611,19 @@ export function createMcpServer(link: GameLink): McpServer {
       }),
     );
 
+    if (!army) registerHeroTools();
+    server.registerTool(
+      'set_rally',
+      { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number(), why: whySchema } },
+      guard(async (a: { building_id: number; x: number; y: number; why?: string }) => {
+        const r = await link.command(withWhy({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y }, a.why));
+        return r === 'ok' ? `ok: rally set to (${a.x},${a.y})` : `rally → ${r}`;
+      }),
+    );
+  }
+
+  /** The hero's own tools: only for a commander who has the hero. */
+  function registerHeroTools() {
     server.registerTool(
       'pick_hero',
       {
@@ -627,15 +658,6 @@ export function createMcpServer(link: GameLink): McpServer {
       guard(async (a: { option: number; why?: string }) => {
         const r = await link.command(withWhy({ type: 'chooseTalent', option: a.option - 1 }, a.why));
         return r === 'ok' ? `ok: talent ${a.option} taken` : `choose_talent → ${r}`;
-      }),
-    );
-
-    server.registerTool(
-      'set_rally',
-      { description: 'Set where new units from a building walk to. Costs one order.', inputSchema: { building_id: z.number().int(), x: z.number(), y: z.number(), why: whySchema } },
-      guard(async (a: { building_id: number; x: number; y: number; why?: string }) => {
-        const r = await link.command(withWhy({ type: 'setRally', buildingId: a.building_id, x: a.x, y: a.y }, a.why));
-        return r === 'ok' ? `ok: rally set to (${a.x},${a.y})` : `rally → ${r}`;
       }),
     );
 

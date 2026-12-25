@@ -46,8 +46,24 @@ API：
 - 主代理用指令 `createDetachment`／`updateDetachment`／`assignUnits`／`disbandDetachment` 管理分隊：每個分隊有名稱、任務文字（自由文字）、負責的單位，以及一方指令預算的比例（%）。所有分隊比例加起來不超過 100%，主代理保有剩下的部分。
 - 子代理以 `hello` 加 `detachment` 認領一個分隊（一個分隊只能有一個子代理）。分隊還沒建立時會收到 `NO_DETACHMENT`，可以稍後重試。
 - 子代理只能下單位指令（`move`、`attackMove`、`attack`、`stop`、`capture`、`guard`、`setStance`），而且所有 `unitIds` 都必須屬於自己的分隊；否則回 `NOT_YOUR_UNITS` 或 `LEAD_ONLY`（這類拒絕不扣預算）。分隊被解散後回 `NO_DETACHMENT`。
-- 全隊共用視野：子代理看到的觀察與主代理相同，另外多一個 `you: { role, detachment }`。
+- 全隊共用視野：子代理看到的觀察與主代理相同，另外多一個 `you: { role, detachment }`（v0.62：英雄由別人操作的主代理另有 `heroBy`，見「共用一個座位」）。
 - 比例調整立即生效；新單位預設歸主代理，要用 `assignUnits` 交給分隊。
+
+## 共用一個座位（v0.62，英雄對抗）
+
+英雄對抗裡一方有兩個控制者：一個開英雄（要即時反應），一個指揮基地和部隊。兩個都走閘道，各自扣預算。`hello` 多一個 `part`（要帶 `seat`）。**只有建立時指定 `shareSeats` 的房間接受**（目前只有遊戲頁面內開的英雄對抗房間；大廳與命令列開的房間一律回 `error`（`NOT_ALLOWED`），因為能連線的人不該能直接接管別人一方的部隊或英雄）：
+
+| `hello` | 加在哪種座位 | 角色（`welcome.role`） | 能下的指令 |
+|---|---|---|---|
+| `role: "agent", part: "army"` | `human` 座位（那位玩家自己開英雄） | `lead` | 主代理能下的全部，**英雄除外** |
+| `role: "agent", part: "hero"` | `agent` 座位（座位上的主代理指揮部隊） | `pilot`（英雄駕駛） | **只有英雄**：`pickHero`、`chooseTalent`、`useSkill`、`roll`、`reload`，以及 `unitIds` 只有英雄一個的 `move`、`attackMove`、`attack`、`stop`、`capture`、`guard`、`setStance`、`steer` |
+
+- 兩種都不佔座位（房間開始與否仍然只看 human／agent 座位有沒有人），每方各最多一個，算進模式的代理上限；重複加入回 `error`（`NO_SEAT`，`detail` 說明），超過上限回 `AGENT_LIMIT`。房間內建腳本的 `bot` 座位不能共用。`part: "army"` 加在 `agent` 座位就是那個座位自己的主代理，和不帶 `part` 一樣。
+- **英雄歸誰**：座位被共用時（human 座位旁邊有主代理，或 agent 座位有英雄駕駛），那個主代理對英雄下的指令（英雄專屬指令，或 `unitIds` 裡有英雄）回 `HERO_NOT_YOURS`；英雄駕駛下英雄以外的指令回 `HERO_ONLY`。都不扣預算。人類玩家不受限制（和以前一樣能下全部指令）。英雄駕駛離線後，主代理拿回英雄。
+- **預算**：英雄駕駛拿一方指令預算的 `pilotShare`（`src/sim/config.ts` 的 `MODES`，標準模式 40%），從主代理的那一份扣（分隊先分，剩下不到 40% 就拿剩下的），所以一方總量不變；觀察預算和其他代理一樣各自一份。human 座位旁邊的主代理拿的是那一方的代理預算（主代理的那一份），玩家自己仍然只有防巨集上限。
+- 觀察的 `you` 多一個 `heroBy`（`"human"` 或 `"pilot"`）：只有英雄不歸自己的主代理看得到，表示英雄由誰操作。
+- 重新開始（`control: restart`）後，這兩種連線留在原座位、原角色（子代理則要等分隊重建後重新加入）。
+- MCP 橋接（`src/mcp/bridge.ts`）：`GameLink` 第五個參數給 `'army'` 時，不提供 `pick_hero`、`use_skill`、`choose_talent`，`"all"` 和分組代號不含英雄，戰況文字改成「英雄由誰操作、現在在哪」。
 
 ## 預算（以遊戲時間計，暫停時不回補）
 
@@ -67,6 +83,8 @@ API：
 ```jsonc
 { "t": "hello", "role": "agent", "seat": 1, "name": "my-agent" }   // 主代理；seat 可省略：自動找空的 agent 座位
 { "t": "hello", "role": "agent", "seat": 1, "detachment": "north" } // 子代理：認領該方名為 north 的分隊（也可直接給分隊 id）
+{ "t": "hello", "role": "agent", "seat": 0, "part": "army" }        // v0.62：在 human 座位旁邊指揮基地和部隊（英雄歸那位玩家）
+{ "t": "hello", "role": "agent", "seat": 1, "part": "hero" }        // v0.62：agent 座位的英雄駕駛（只操作英雄）
 { "t": "observe", "id": 1 }                                         // 只有 agent 需要
 { "t": "ready" }                                                    // 決策窗口模式：這個代理決定完了
 { "t": "cmd", "id": 2, "command": { "type": "attackMove", "unitIds": [12, 13], "x": 30, "y": 20 } }
@@ -123,6 +141,7 @@ API：
 | `ACTION_BUDGET`、`OBSERVE_BUDGET` | 指令或觀察預算不足（附 `retryInTicks`） |
 | `NOT_SEATED` | 這條連線沒有坐在任何座位上 |
 | `NOT_YOUR_UNITS`、`LEAD_ONLY` | 子代理指揮了不屬於自己分隊的單位；子代理下了只有主代理能下的指令（不扣預算） |
+| `HERO_NOT_YOURS`、`HERO_ONLY` | v0.62，共用座位：主代理對不歸它的英雄下令；英雄駕駛下了英雄以外的指令（不扣預算） |
 | `TOO_FREQUENT` | `report` 送得太頻繁（每 2 秒遊戲時間一則；閘道內部的結果，WebSocket 上的 `report` 不回應，太頻繁的直接丟掉） |
 | `NOT_STARTED` | 對局還沒開始 |
 

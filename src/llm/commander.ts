@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { refusalText, toolText } from './plain';
 import { reasonText } from '../client/text';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
+import { ARMY_INSTRUCTIONS, createMcpServer, GameLink, INSTRUCTIONS } from '../mcp/bridge';
 import { fmtTime } from '../mcp/situation';
 import { TICK_RATE } from '../sim/index';
 import type { Connector } from '../net/channel';
@@ -36,6 +36,12 @@ const REALTIME_NOTE = `The game runs in real time and does not wait for you: whi
 const APP_NOTE = `How turns work here: you are the strategist, consulted every so often while units fight on their own with the built-in tactics; give orders that stay good until your next turn (where to expand, what to guard, when and where to attack, what to build). Each turn you get the current situation; give your orders with the tools (independent orders can go in one round — they run at the same time), then end your answer with your plan for this turn in one or two sentences. Ending your answer ends your turn; you do not have wait_for_event — the game calls it for you. Keep turns short: a handful of tool calls.`;
 const SUB_NOTE = `You command one detachment for a human player, who plays the rest of the side at the same time (their hero and other units are not yours). Your mission — the human's guideline for this detachment — is in the situation report; they may change it or send you messages during the game. Follow them; if something makes that impossible, say why in a report.`;
 
+/** Hero versus: who drives the hero of the side this commander runs, and what that means for it. */
+const HERO_NOTE = {
+  human: `Your human player drives the hero by hand and is in the fight: they see the battle around the hero, you see the whole side. They may send you messages during the game (for example a place to bring the army): treat them as orders and act on them in the same turn; if something makes that impossible, say why in a report.`,
+  pilot: `A separate pilot drives the hero: it goes where your army marches, takes free points near it by itself, and walks home when badly hurt. You do not coordinate with it by messages; send the army where you want the fight to be and the hero comes along.`,
+};
+
 export const TIER_NAMES: Record<ModelTier, string> = { quick: '快速', default: '均衡', complex: '最強' };
 
 export interface CommanderOptions {
@@ -49,6 +55,11 @@ export interface CommanderOptions {
    * strategy periodically while built-in tactics fight. Ignored in decision-window mode.
    */
   every?: number;
+  /**
+   * Hero versus: command the side's base and army only; its hero is driven by the person on
+   * that seat ("human": this commander joins beside them) or by a pilot ("pilot").
+   */
+  army?: 'human' | 'pilot';
 }
 
 export class Commander {
@@ -75,7 +86,7 @@ export class Commander {
     private onUpdate: () => void,
     private opts: CommanderOptions = {},
   ) {
-    this.link = new GameLink(connector, seat, `llm:${cfg.model || cfg.provider}`, opts.detachment);
+    this.link = new GameLink(connector, seat, `llm:${cfg.model || cfg.provider}`, opts.detachment, opts.army ? 'army' : undefined);
   }
 
   /** The player rewrote this detachment's guideline (the mission in the game state); point it out at once. */
@@ -85,13 +96,18 @@ export class Commander {
     this.link.notify(`your human commander changed your mission to: "${text.slice(0, 600)}"`);
   }
 
-  /** Say something to the LLM during the game: it sees it at once (real time) or in its next window. */
-  tell(text: string): void {
+  /**
+   * Say something to the LLM during the game: it sees it at once (real time) or in its next
+   * window. `meaning`: what the LLM is told when the player did not type it (a button or a mark
+   * on the map: the panel shows `text`, the LLM gets the exact place).
+   */
+  tell(text: string, meaning?: string): void {
     const t = text.trim();
     if (!t || this.stopped) return;
-    this.told.push(t);
+    const m = meaning?.trim() || t;
+    this.told.push(m);
     this.note('human', `你：${t}`);
-    this.link.notify(`message from your human commander: "${t.slice(0, 600)}"`);
+    this.link.notify(`message from your human commander: "${m.slice(0, 600)}"`);
   }
 
   get seat(): number {
@@ -262,10 +278,10 @@ export class Commander {
       const langNote = lang ? `\n\nWrite the "why" of your orders and your reports in ${lang}; the people watching read them in that language. Tool names and arguments stay as they are.` : '';
       const doctrine = this.opts.doctrine?.trim();
       const docNote = doctrine ? `\n\n# Strategy from your human commander (written before the match)\n${doctrine.slice(0, 4000)}\nFollow it unless the situation clearly makes it impossible; if you deviate, say why in a report.` : '';
-      const subNote = this.opts.detachment !== undefined ? `\n\n${SUB_NOTE}` : '';
+      const subNote = this.opts.detachment !== undefined ? `\n\n${SUB_NOTE}` : this.opts.army ? `\n\n${HERO_NOTE[this.opts.army]}` : '';
       const app = this.cfg.provider === 'claude';
       const turnNote = app ? `${APP_NOTE}${this.link.windowMode ? ' The game is paused while you think.' : ' The game runs in real time while you think.'}` : this.link.windowMode ? WINDOW_NOTE : REALTIME_NOTE;
-      const system = `${INSTRUCTIONS}\n\n${turnNote}${subNote}${docNote}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
+      const system = `${this.opts.army ? ARMY_INSTRUCTIONS : INSTRUCTIONS}\n\n${turnNote}${subNote}${docNote}${langNote}\n\n# Rules (from get_rules)\n${rules}`;
       this.note('info', '已加入對局', `connected, ${tools.length} tools`);
       if (app) {
         await this.runClaudeApp(system, tools);
