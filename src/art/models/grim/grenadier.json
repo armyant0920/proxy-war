@@ -1,0 +1,1456 @@
+{
+ "name": "擲彈兵",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "steel": "#5f646b",
+  "steelDark": "#34383d",
+  "gunmetal": "#474b51",
+  "brass": "#b8913f",
+  "coat": "#5c5f4b",
+  "coatDark": "#424536",
+  "leather": "#5b4130",
+  "parchment": "#d8ccaa",
+  "lens": "#c4f4ff",
+  "flash": "#ffe9a6",
+  "vent": "#ffb04a",
+  "skin": "#d8b39a",
+  "concrete": "#8e8a80",
+  "concreteDark": "#6a675f",
+  "ore": "#9ef0d0",
+  "shell": "#3b3f35"
+ },
+ "bones": [
+  {
+   "id": "hip",
+   "at": [
+    0,
+    0.62,
+    0
+   ]
+  },
+  {
+   "id": "torso",
+   "parent": "hip",
+   "at": [
+    0,
+    0.05,
+    0
+   ]
+  },
+  {
+   "id": "head",
+   "parent": "torso",
+   "at": [
+    0,
+    0.62,
+    0.02
+   ]
+  },
+  {
+   "id": "armR",
+   "parent": "torso",
+   "at": [
+    -0.34,
+    0.5,
+    0
+   ]
+  },
+  {
+   "id": "foreR",
+   "parent": "armR",
+   "at": [
+    0,
+    -0.26,
+    0
+   ]
+  },
+  {
+   "id": "armL",
+   "parent": "torso",
+   "at": [
+    0.34,
+    0.5,
+    0
+   ]
+  },
+  {
+   "id": "foreL",
+   "parent": "armL",
+   "at": [
+    0,
+    -0.26,
+    0
+   ]
+  },
+  {
+   "id": "legR",
+   "parent": "hip",
+   "at": [
+    -0.15,
+    -0.02,
+    0
+   ]
+  },
+  {
+   "id": "shinR",
+   "parent": "legR",
+   "at": [
+    0,
+    -0.3,
+    0
+   ]
+  },
+  {
+   "id": "legL",
+   "parent": "hip",
+   "at": [
+    0.15,
+    -0.02,
+    0
+   ]
+  },
+  {
+   "id": "shinL",
+   "parent": "legL",
+   "at": [
+    0,
+    -0.3,
+    0
+   ]
+  },
+  {
+   "id": "gun",
+   "parent": "foreR",
+   "at": [
+    0,
+    -0.22,
+    0
+   ],
+   "rot": [
+    90,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "muzzle",
+   "parent": "gun",
+   "at": [
+    0,
+    0.03,
+    0.56
+   ],
+   "scale": 0
+  }
+ ],
+ "parts": [
+  {
+   "bone": "torso",
+   "shape": "box",
+   "size": [
+    0.52,
+    0.5,
+    0.36
+   ],
+   "at": [
+    0,
+    0.27,
+    0
+   ],
+   "color": "coat",
+   "round": 0.07
+  },
+  {
+   "bone": "torso",
+   "shape": "box",
+   "size": [
+    0.44,
+    0.2,
+    0.08
+   ],
+   "at": [
+    0,
+    0.4,
+    0.17
+   ],
+   "color": "team",
+   "round": 0.03,
+   "shade": "teamDark"
+  },
+  {
+   "bone": "torso",
+   "shape": "box",
+   "size": [
+    0.5,
+    0.07,
+    0.38
+   ],
+   "at": [
+    0,
+    0.03,
+    0
+   ],
+   "color": "leather",
+   "round": 0.02
+  },
+  {
+   "bone": "torso",
+   "shape": "box",
+   "size": [
+    0.07,
+    0.07,
+    0.04
+   ],
+   "at": [
+    0,
+    0.03,
+    0.2
+   ],
+   "color": "brass"
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.105,
+    0.13,
+    0.105
+   ],
+   "at": [
+    0.17,
+    0.3,
+    0.21
+   ],
+   "color": "shell",
+   "seg": 6
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.025,
+    0.04,
+    0.025
+   ],
+   "at": [
+    0.17,
+    0.38,
+    0.21
+   ],
+   "color": "brass",
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.105,
+    0.13,
+    0.105
+   ],
+   "at": [
+    0.057,
+    0.243,
+    0.21
+   ],
+   "color": "shell",
+   "seg": 6
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.025,
+    0.04,
+    0.025
+   ],
+   "at": [
+    0.057,
+    0.323,
+    0.21
+   ],
+   "color": "brass",
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.105,
+    0.13,
+    0.105
+   ],
+   "at": [
+    -0.057,
+    0.187,
+    0.21
+   ],
+   "color": "shell",
+   "seg": 6
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.025,
+    0.04,
+    0.025
+   ],
+   "at": [
+    -0.057,
+    0.267,
+    0.21
+   ],
+   "color": "brass",
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.105,
+    0.13,
+    0.105
+   ],
+   "at": [
+    -0.17,
+    0.13,
+    0.21
+   ],
+   "color": "shell",
+   "seg": 6
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.025,
+    0.04,
+    0.025
+   ],
+   "at": [
+    -0.17,
+    0.21,
+    0.21
+   ],
+   "color": "brass",
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "armR",
+   "shape": "box",
+   "size": [
+    0.22,
+    0.1,
+    0.3
+   ],
+   "at": [
+    -0.03,
+    0.06,
+    0
+   ],
+   "color": "team",
+   "round": 0.03,
+   "mirror": "armL",
+   "shade": "teamDark"
+  },
+  {
+   "bone": "armR",
+   "shape": "box",
+   "size": [
+    0.24,
+    0.04,
+    0.32
+   ],
+   "at": [
+    -0.03,
+    0.0,
+    0
+   ],
+   "color": "steelDark",
+   "round": 0.01,
+   "mirror": "armL"
+  },
+  {
+   "bone": "armR",
+   "shape": "capsule",
+   "size": [
+    0.07,
+    0.14
+   ],
+   "at": [
+    0,
+    -0.13,
+    0
+   ],
+   "color": "coat",
+   "mirror": "armL"
+  },
+  {
+   "bone": "foreR",
+   "shape": "cyl",
+   "size": [
+    0.075,
+    0.17,
+    0.07
+   ],
+   "at": [
+    0,
+    -0.09,
+    0
+   ],
+   "color": "steel",
+   "mirror": "foreL"
+  },
+  {
+   "bone": "foreR",
+   "shape": "sphere",
+   "size": [
+    0.12,
+    0.11,
+    0.12
+   ],
+   "at": [
+    0,
+    -0.21,
+    0
+   ],
+   "color": "leather",
+   "mirror": "foreL"
+  },
+  {
+   "bone": "legR",
+   "shape": "capsule",
+   "size": [
+    0.085,
+    0.16
+   ],
+   "at": [
+    0,
+    -0.15,
+    0
+   ],
+   "color": "coat",
+   "mirror": "legL"
+  },
+  {
+   "bone": "legR",
+   "shape": "box",
+   "size": [
+    0.1,
+    0.14,
+    0.12
+   ],
+   "at": [
+    -0.09,
+    -0.1,
+    0.02
+   ],
+   "color": "leather",
+   "round": 0.02
+  },
+  {
+   "bone": "shinR",
+   "shape": "cyl",
+   "size": [
+    0.085,
+    0.24,
+    0.095
+   ],
+   "at": [
+    0,
+    -0.135,
+    0
+   ],
+   "color": "steel",
+   "mirror": "shinL"
+  },
+  {
+   "bone": "shinR",
+   "shape": "sphere",
+   "size": [
+    0.11,
+    0.1,
+    0.09
+   ],
+   "at": [
+    0,
+    -0.02,
+    0.05
+   ],
+   "color": "team",
+   "mirror": "shinL"
+  },
+  {
+   "bone": "shinR",
+   "shape": "box",
+   "size": [
+    0.15,
+    0.08,
+    0.23
+   ],
+   "at": [
+    0,
+    -0.26,
+    0.04
+   ],
+   "color": "steelDark",
+   "round": 0.03,
+   "mirror": "shinL"
+  },
+  {
+   "bone": "hip",
+   "shape": "cyl",
+   "size": [
+    0.21,
+    0.26,
+    0.28
+   ],
+   "at": [
+    0,
+    -0.08,
+    0
+   ],
+   "color": "coat",
+   "seg": 10
+  },
+  {
+   "bone": "hip",
+   "shape": "cyl",
+   "size": [
+    0.25,
+    0.3,
+    0.33
+   ],
+   "at": [
+    0,
+    -0.12,
+    -0.02
+   ],
+   "color": "coat",
+   "seg": 10
+  },
+  {
+   "bone": "head",
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.25,
+    0.32
+   ],
+   "at": [
+    0,
+    0.08,
+    0
+   ],
+   "color": "team",
+   "cut": 0.56
+  },
+  {
+   "bone": "head",
+   "shape": "cyl",
+   "size": [
+    0.21,
+    0.035,
+    0.22
+   ],
+   "at": [
+    0,
+    0.07,
+    0
+   ],
+   "color": "steelDark",
+   "seg": 10
+  },
+  {
+   "bone": "head",
+   "shape": "box",
+   "size": [
+    0.21,
+    0.17,
+    0.16
+   ],
+   "at": [
+    0,
+    -0.02,
+    0.06
+   ],
+   "color": "steelDark",
+   "round": 0.05
+  },
+  {
+   "bone": "head",
+   "shape": "box",
+   "size": [
+    0.17,
+    0.05,
+    0.03
+   ],
+   "at": [
+    0,
+    0.02,
+    0.145
+   ],
+   "color": "lens",
+   "glow": true,
+   "round": 0.01,
+   "outline": false
+  },
+  {
+   "bone": "head",
+   "shape": "cyl",
+   "size": [
+    0.045,
+    0.08,
+    0.055
+   ],
+   "at": [
+    0,
+    -0.08,
+    0.15
+   ],
+   "color": "steel",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 8
+  },
+  {
+   "bone": "head",
+   "shape": "cyl",
+   "size": [
+    0.13,
+    0.08,
+    0.15
+   ],
+   "at": [
+    0,
+    -0.12,
+    0
+   ],
+   "color": "coatDark",
+   "seg": 10
+  },
+  {
+   "bone": "torso",
+   "shape": "box",
+   "size": [
+    0.46,
+    0.4,
+    0.22
+   ],
+   "at": [
+    0,
+    0.28,
+    -0.27
+   ],
+   "color": "steelDark",
+   "round": 0.03
+  },
+  {
+   "bone": "torso",
+   "shape": "box",
+   "size": [
+    0.48,
+    0.06,
+    0.24
+   ],
+   "at": [
+    0,
+    0.14,
+    -0.27
+   ],
+   "color": "brass",
+   "round": 0.01,
+   "outline": false
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.058,
+    0.16,
+    0.058
+   ],
+   "at": [
+    -0.14,
+    0.54,
+    -0.27
+   ],
+   "color": "shell",
+   "seg": 7
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.11,
+    0.09,
+    0.11
+   ],
+   "at": [
+    -0.14,
+    0.63,
+    -0.27
+   ],
+   "color": "parchment",
+   "seg": 6,
+   "cut": 0.5,
+   "outline": false
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.058,
+    0.16,
+    0.058
+   ],
+   "at": [
+    0,
+    0.54,
+    -0.27
+   ],
+   "color": "shell",
+   "seg": 7
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.11,
+    0.09,
+    0.11
+   ],
+   "at": [
+    0,
+    0.63,
+    -0.27
+   ],
+   "color": "parchment",
+   "seg": 6,
+   "cut": 0.5,
+   "outline": false
+  },
+  {
+   "bone": "torso",
+   "shape": "cyl",
+   "size": [
+    0.058,
+    0.16,
+    0.058
+   ],
+   "at": [
+    0.14,
+    0.54,
+    -0.27
+   ],
+   "color": "shell",
+   "seg": 7
+  },
+  {
+   "bone": "torso",
+   "shape": "sphere",
+   "size": [
+    0.11,
+    0.09,
+    0.11
+   ],
+   "at": [
+    0.14,
+    0.63,
+    -0.27
+   ],
+   "color": "parchment",
+   "seg": 6,
+   "cut": 0.5,
+   "outline": false
+  },
+  {
+   "bone": "gun",
+   "shape": "box",
+   "size": [
+    0.07,
+    0.11,
+    0.2
+   ],
+   "at": [
+    0,
+    -0.02,
+    -0.15
+   ],
+   "color": "leather",
+   "round": 0.02
+  },
+  {
+   "bone": "gun",
+   "shape": "cyl",
+   "size": [
+    0.115,
+    0.17,
+    0.115
+   ],
+   "at": [
+    0,
+    0.02,
+    0.06
+   ],
+   "color": "gunmetal",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 8
+  },
+  {
+   "bone": "gun",
+   "shape": "cyl",
+   "size": [
+    0.12,
+    0.03,
+    0.12
+   ],
+   "at": [
+    0,
+    0.02,
+    0.06
+   ],
+   "color": "brass",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 8,
+   "outline": false
+  },
+  {
+   "bone": "gun",
+   "shape": "box",
+   "size": [
+    0.05,
+    0.13,
+    0.06
+   ],
+   "at": [
+    0,
+    -0.09,
+    0.02
+   ],
+   "color": "steelDark"
+  },
+  {
+   "bone": "gun",
+   "shape": "cyl",
+   "size": [
+    0.07,
+    0.34,
+    0.07
+   ],
+   "at": [
+    0,
+    0.03,
+    0.3
+   ],
+   "color": "steelDark",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 8
+  },
+  {
+   "bone": "gun",
+   "shape": "cyl",
+   "size": [
+    0.085,
+    0.07,
+    0.085
+   ],
+   "at": [
+    0,
+    0.03,
+    0.46
+   ],
+   "color": "steel",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 8
+  },
+  {
+   "bone": "gun",
+   "shape": "box",
+   "size": [
+    0.03,
+    0.06,
+    0.03
+   ],
+   "at": [
+    0,
+    0.11,
+    0.3
+   ],
+   "color": "steel",
+   "outline": false
+  },
+  {
+   "bone": "muzzle",
+   "shape": "sphere",
+   "size": [
+    0.26,
+    0.26,
+    0.26
+   ],
+   "at": [
+    0,
+    0,
+    0.05
+   ],
+   "color": "flash",
+   "glow": true,
+   "seg": 6
+  },
+  {
+   "bone": "muzzle",
+   "shape": "gem",
+   "size": [
+    0.4,
+    0.09,
+    0.09
+   ],
+   "at": [
+    0,
+    0,
+    0.05
+   ],
+   "color": "flash",
+   "glow": true,
+   "rot": [
+    0,
+    0,
+    45
+   ]
+  },
+  {
+   "bone": "muzzle",
+   "shape": "gem",
+   "size": [
+    0.09,
+    0.4,
+    0.09
+   ],
+   "at": [
+    0,
+    0,
+    0.05
+   ],
+   "color": "vent",
+   "glow": true,
+   "rot": [
+    0,
+    0,
+    45
+   ]
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 1.8,
+   "tracks": {
+    "hip.pos.y": [
+     [
+      0,
+      0
+     ],
+     [
+      0.9,
+      -0.012
+     ],
+     [
+      1.8,
+      0
+     ]
+    ],
+    "torso.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.9,
+      2
+     ],
+     [
+      1.8,
+      0
+     ]
+    ],
+    "armR.rot.x": [
+     [
+      0,
+      -26
+     ]
+    ],
+    "foreR.rot.x": [
+     [
+      0,
+      -62
+     ]
+    ],
+    "armL.rot.x": [
+     [
+      0,
+      -58
+     ]
+    ],
+    "foreL.rot.x": [
+     [
+      0,
+      -42
+     ]
+    ],
+    "armR.rot.z": [
+     [
+      0,
+      12
+     ]
+    ],
+    "armL.rot.z": [
+     [
+      0,
+      -38
+     ]
+    ]
+   }
+  },
+  "walk": {
+   "length": 0.8,
+   "tracks": {
+    "legR.rot.x": [
+     [
+      0,
+      22
+     ],
+     [
+      0.4,
+      -22
+     ],
+     [
+      0.8,
+      22
+     ]
+    ],
+    "legL.rot.x": [
+     [
+      0,
+      -22
+     ],
+     [
+      0.4,
+      22
+     ],
+     [
+      0.8,
+      -22
+     ]
+    ],
+    "shinR.rot.x": [
+     [
+      0,
+      5
+     ],
+     [
+      0.24,
+      35
+     ],
+     [
+      0.4,
+      5
+     ],
+     [
+      0.8,
+      5
+     ]
+    ],
+    "shinL.rot.x": [
+     [
+      0,
+      5
+     ],
+     [
+      0.4,
+      5
+     ],
+     [
+      0.6400000000000001,
+      35
+     ],
+     [
+      0.8,
+      5
+     ]
+    ],
+    "hip.pos.y": [
+     [
+      0,
+      -0.022
+     ],
+     [
+      0.2,
+      0.022
+     ],
+     [
+      0.4,
+      -0.022
+     ],
+     [
+      0.6000000000000001,
+      0.022
+     ],
+     [
+      0.8,
+      -0.022
+     ]
+    ],
+    "torso.rot.y": [
+     [
+      0,
+      -5
+     ],
+     [
+      0.4,
+      5
+     ],
+     [
+      0.8,
+      -5
+     ]
+    ],
+    "armR.rot.x": [
+     [
+      0,
+      -26
+     ]
+    ],
+    "foreR.rot.x": [
+     [
+      0,
+      -62
+     ]
+    ],
+    "armL.rot.x": [
+     [
+      0,
+      -58
+     ]
+    ],
+    "foreL.rot.x": [
+     [
+      0,
+      -42
+     ]
+    ],
+    "armR.rot.z": [
+     [
+      0,
+      12
+     ]
+    ],
+    "armL.rot.z": [
+     [
+      0,
+      -38
+     ]
+    ]
+   }
+  },
+  "attack": {
+   "length": 0.7,
+   "loop": false,
+   "tracks": {
+    "armR.rot.x": [
+     [
+      0,
+      -26
+     ],
+     [
+      0.06,
+      -52,
+      "out"
+     ],
+     [
+      0.4,
+      -26
+     ]
+    ],
+    "foreR.rot.x": [
+     [
+      0,
+      -62
+     ],
+     [
+      0.06,
+      -74,
+      "out"
+     ],
+     [
+      0.4,
+      -62
+     ]
+    ],
+    "armL.rot.x": [
+     [
+      0,
+      -58
+     ],
+     [
+      0.06,
+      -76,
+      "out"
+     ],
+     [
+      0.4,
+      -58
+     ]
+    ],
+    "foreL.rot.x": [
+     [
+      0,
+      -42
+     ]
+    ],
+    "armR.rot.z": [
+     [
+      0,
+      12
+     ]
+    ],
+    "armL.rot.z": [
+     [
+      0,
+      -38
+     ]
+    ],
+    "torso.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.06,
+      -9,
+      "out"
+     ],
+     [
+      0.45,
+      0
+     ]
+    ],
+    "hip.pos.y": [
+     [
+      0,
+      0
+     ],
+     [
+      0.06,
+      -0.03,
+      "out"
+     ],
+     [
+      0.4,
+      0
+     ]
+    ],
+    "muzzle.scale.all": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.02,
+      1.0,
+      "linear"
+     ],
+     [
+      0.1,
+      0.7,
+      "linear"
+     ],
+     [
+      0.16,
+      0,
+      "linear"
+     ]
+    ]
+   }
+  },
+  "death": {
+   "length": 1.0,
+   "loop": false,
+   "tracks": {
+    "hip.pos.y": [
+     [
+      0,
+      0
+     ],
+     [
+      0.3,
+      -0.1,
+      "in"
+     ],
+     [
+      0.75,
+      -0.49,
+      "in"
+     ],
+     [
+      1.0,
+      -0.47
+     ]
+    ],
+    "hip.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.3,
+      -8
+     ],
+     [
+      0.75,
+      -86,
+      "in"
+     ],
+     [
+      1.0,
+      -82
+     ]
+    ],
+    "shinR.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.3,
+      45
+     ],
+     [
+      0.75,
+      12
+     ],
+     [
+      1.0,
+      8
+     ]
+    ],
+    "shinL.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.3,
+      35
+     ],
+     [
+      0.75,
+      6
+     ],
+     [
+      1.0,
+      4
+     ]
+    ],
+    "head.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.75,
+      10
+     ],
+     [
+      1.0,
+      20
+     ]
+    ],
+    "armR.rot.x": [
+     [
+      0,
+      -26
+     ],
+     [
+      0.6,
+      -9.6
+     ]
+    ],
+    "foreR.rot.x": [
+     [
+      0,
+      -62
+     ],
+     [
+      0.6,
+      -17.4
+     ]
+    ],
+    "armL.rot.x": [
+     [
+      0,
+      -58
+     ],
+     [
+      0.6,
+      -17.4
+     ]
+    ],
+    "foreL.rot.x": [
+     [
+      0,
+      -42
+     ],
+     [
+      0.6,
+      -12.6
+     ]
+    ],
+    "armR.rot.z": [
+     [
+      0,
+      12
+     ],
+     [
+      0.75,
+      -55
+     ]
+    ],
+    "armL.rot.z": [
+     [
+      0,
+      -38
+     ],
+     [
+      0.75,
+      55
+     ]
+    ]
+   }
+  }
+ }
+}

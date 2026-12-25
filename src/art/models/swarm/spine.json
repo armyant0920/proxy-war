@@ -1,0 +1,866 @@
+{
+ "name": "刺塔",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "flesh": "#6a3b5c",
+  "fleshDark": "#43233b",
+  "fleshLight": "#8f5a7c",
+  "chitin": "#2c2531",
+  "chitinLight": "#4c4254",
+  "bone": "#d9cfba",
+  "boneDark": "#a2977f",
+  "maw": "#1a0f17",
+  "pale": "#f4ecd2"
+ },
+ "bones": [
+  {
+   "id": "turret",
+   "at": [
+    -0.08,
+    1.62,
+    0.03
+   ]
+  },
+  {
+   "id": "tube",
+   "parent": "turret",
+   "at": [
+    0,
+    -0.08,
+    0.3
+   ]
+  },
+  {
+   "id": "spine",
+   "parent": "tube",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "muzzle",
+   "parent": "tube",
+   "at": [
+    0,
+    0,
+    0.72
+   ],
+   "scale": 0
+  }
+ ],
+ "parts": [
+  {
+   "shape": "sphere",
+   "size": [
+    1.9,
+    0.36,
+    1.9
+   ],
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "color": "fleshDark",
+   "cut": 0.5,
+   "seg": 10
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.65
+   ],
+   "at": [
+    0.598,
+    0.07,
+    0.501
+   ],
+   "color": "flesh",
+   "rot": [
+    82.25,
+    0,
+    -49.74
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.7
+   ],
+   "at": [
+    -0.514,
+    0.07,
+    0.613
+   ],
+   "color": "flesh",
+   "rot": [
+    83.48,
+    0,
+    39.82
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.11,
+    0.6
+   ],
+   "at": [
+    -0.613,
+    0.07,
+    -0.514
+   ],
+   "color": "flesh",
+   "rot": [
+    -82.25,
+    0,
+    49.74
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.7
+   ],
+   "at": [
+    0.501,
+    0.07,
+    -0.598
+   ],
+   "color": "flesh",
+   "rot": [
+    -83.48,
+    0,
+    -39.82
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "rock",
+   "size": [
+    1.45,
+    0.8,
+    1.4
+   ],
+   "at": [
+    0,
+    0.3,
+    0
+   ],
+   "color": "flesh",
+   "shade": "fleshDark",
+   "detail": 1
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.7,
+    0.5,
+    0.7
+   ],
+   "at": [
+    0.45,
+    0.28,
+    0.4
+   ],
+   "color": "fleshLight",
+   "shade": "flesh",
+   "detail": 1
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.33,
+    0.62,
+    0.48
+   ],
+   "at": [
+    0.02,
+    0.82,
+    0
+   ],
+   "color": "chitinLight",
+   "rot": [
+    0,
+    0,
+    7
+   ],
+   "seg": 7,
+   "shade": "chitin"
+  },
+  {
+   "shape": "torus",
+   "size": [
+    0.36,
+    0.06
+   ],
+   "at": [
+    -0.02,
+    1.12,
+    0
+   ],
+   "color": "bone",
+   "rot": [
+    90,
+    0,
+    7
+   ],
+   "seg": 8,
+   "outline": false
+  },
+  {
+   "shape": "cyl",
+   "size": [
+    0.27,
+    0.5,
+    0.34
+   ],
+   "at": [
+    -0.07,
+    1.36,
+    0.02
+   ],
+   "color": "chitinLight",
+   "rot": [
+    5,
+    0,
+    -5
+   ],
+   "seg": 7,
+   "shade": "chitin"
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.42
+   ],
+   "at": [
+    0.376,
+    0.75,
+    0.137
+   ],
+   "color": "bone",
+   "rot": [
+    40.25,
+    0,
+    -60.61
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.42
+   ],
+   "at": [
+    -0.306,
+    0.85,
+    0.257
+   ],
+   "color": "bone",
+   "rot": [
+    57.85,
+    0,
+    45.26
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.42
+   ],
+   "at": [
+    -0.069,
+    0.7,
+    -0.394
+   ],
+   "color": "bone",
+   "rot": [
+    -67.69,
+    0,
+    9.27
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.42
+   ],
+   "at": [
+    0.056,
+    1.3,
+    0.315
+   ],
+   "color": "bone",
+   "rot": [
+    67.69,
+    0,
+    -9.27
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.42
+   ],
+   "at": [
+    -0.301,
+    1.35,
+    -0.109
+   ],
+   "color": "bone",
+   "rot": [
+    -40.25,
+    0,
+    60.61
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.07,
+    0.42
+   ],
+   "at": [
+    0.245,
+    1.28,
+    -0.206
+   ],
+   "color": "bone",
+   "rot": [
+    -57.85,
+    0,
+    -45.26
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "sphere",
+   "size": [
+    0.78,
+    0.62,
+    0.78
+   ],
+   "at": [
+    0,
+    0.12,
+    0
+   ],
+   "color": "fleshLight",
+   "shade": "flesh",
+   "seg": 10
+  },
+  {
+   "bone": "turret",
+   "shape": "sphere",
+   "size": [
+    0.86,
+    0.6,
+    0.86
+   ],
+   "at": [
+    0,
+    0.2,
+    -0.1
+   ],
+   "color": "team",
+   "cut": 0.5,
+   "rot": [
+    -32,
+    0,
+    0
+   ],
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "turret",
+   "shape": "sphere",
+   "size": [
+    0.4,
+    0.36,
+    0.4
+   ],
+   "at": [
+    0,
+    0.2,
+    0.26
+   ],
+   "color": "team",
+   "glow": true,
+   "seg": 8
+  },
+  {
+   "bone": "turret",
+   "shape": "torus",
+   "size": [
+    0.21,
+    0.05
+   ],
+   "at": [
+    0,
+    0.2,
+    0.3
+   ],
+   "color": "fleshDark",
+   "rot": [
+    -20,
+    0,
+    0
+   ],
+   "seg": 8,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    0.95
+   ],
+   "at": [
+    -0.282,
+    0.4,
+    -0.153
+   ],
+   "color": "bone",
+   "rot": [
+    -23.64,
+    0,
+    47.77
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    1.1
+   ],
+   "at": [
+    -0.127,
+    0.4,
+    -0.322
+   ],
+   "color": "bone",
+   "rot": [
+    -37.25,
+    0,
+    15.76
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    1.25
+   ],
+   "at": [
+    -0.0,
+    0.4,
+    -0.35
+   ],
+   "color": "bone",
+   "rot": [
+    -24.0,
+    0,
+    0.0
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    1.1
+   ],
+   "at": [
+    0.127,
+    0.4,
+    -0.322
+   ],
+   "color": "bone",
+   "rot": [
+    -37.25,
+    0,
+    -15.76
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    0.95
+   ],
+   "at": [
+    0.282,
+    0.4,
+    -0.153
+   ],
+   "color": "bone",
+   "rot": [
+    -23.64,
+    0,
+    -47.77
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    0.7
+   ],
+   "at": [
+    -0.282,
+    0.4,
+    0.053
+   ],
+   "color": "bone",
+   "rot": [
+    35.04,
+    0,
+    57.63
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "turret",
+   "shape": "cone",
+   "size": [
+    0.1,
+    0.7
+   ],
+   "at": [
+    0.282,
+    0.4,
+    0.053
+   ],
+   "color": "bone",
+   "rot": [
+    35.04,
+    0,
+    -57.63
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "tube",
+   "shape": "cyl",
+   "size": [
+    0.16,
+    0.3,
+    0.2
+   ],
+   "at": [
+    0,
+    0,
+    0.12
+   ],
+   "color": "fleshDark",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 7
+  },
+  {
+   "bone": "spine",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.56
+   ],
+   "at": [
+    0,
+    0.05,
+    0.42
+   ],
+   "color": "pale",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "spine",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.56
+   ],
+   "at": [
+    -0.09,
+    -0.05,
+    0.42
+   ],
+   "color": "pale",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "spine",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.56
+   ],
+   "at": [
+    0.09,
+    -0.05,
+    0.42
+   ],
+   "color": "pale",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "muzzle",
+   "shape": "gem",
+   "size": [
+    0.22,
+    0.22,
+    0.5
+   ],
+   "at": [
+    0,
+    0,
+    0.1
+   ],
+   "color": "pale",
+   "glow": true
+  },
+  {
+   "bone": "muzzle",
+   "shape": "gem",
+   "size": [
+    0.5,
+    0.12,
+    0.12
+   ],
+   "at": [
+    0,
+    0,
+    0.1
+   ],
+   "color": "team",
+   "glow": true,
+   "rot": [
+    0,
+    0,
+    45
+   ]
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 5.0,
+   "tracks": {
+    "turret.rot.y": [
+     [
+      0,
+      -35
+     ],
+     [
+      2.5,
+      35
+     ],
+     [
+      5.0,
+      -35
+     ]
+    ],
+    "turret.pos.y": [
+     [
+      0,
+      0
+     ],
+     [
+      1.25,
+      0.03
+     ],
+     [
+      2.5,
+      0
+     ],
+     [
+      3.75,
+      0.03
+     ],
+     [
+      5.0,
+      0
+     ]
+    ]
+   }
+  },
+  "attack": {
+   "length": 0.6,
+   "loop": false,
+   "tracks": {
+    "tube.pos.z": [
+     [
+      0,
+      0
+     ],
+     [
+      0.05,
+      -0.14,
+      "out"
+     ],
+     [
+      0.4,
+      0
+     ]
+    ],
+    "spine.pos.z": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.02,
+      0.1,
+      "linear"
+     ],
+     [
+      0.16,
+      0.95,
+      "out"
+     ],
+     [
+      0.17,
+      -0.3,
+      "linear"
+     ],
+     [
+      0.5,
+      0,
+      "out"
+     ]
+    ],
+    "spine.scale.all": [
+     [
+      0,
+      1,
+      "linear"
+     ],
+     [
+      0.15,
+      1,
+      "linear"
+     ],
+     [
+      0.17,
+      0.01,
+      "linear"
+     ],
+     [
+      0.3,
+      0.01,
+      "linear"
+     ],
+     [
+      0.5,
+      1
+     ]
+    ],
+    "turret.rot.x": [
+     [
+      0,
+      0
+     ],
+     [
+      0.05,
+      -7,
+      "out"
+     ],
+     [
+      0.35,
+      0
+     ]
+    ],
+    "muzzle.scale.all": [
+     [
+      0,
+      0,
+      "linear"
+     ],
+     [
+      0.02,
+      1,
+      "linear"
+     ],
+     [
+      0.1,
+      0.6,
+      "linear"
+     ],
+     [
+      0.14,
+      0,
+      "linear"
+     ]
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,696 @@
+{
+ "name": "生物質節點",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "flesh": "#6a3b5c",
+  "fleshDark": "#43233b",
+  "fleshLight": "#8f5a7c",
+  "chitin": "#2c2531",
+  "chitinLight": "#4c4254",
+  "bone": "#d9cfba",
+  "boneDark": "#a2977f",
+  "maw": "#1a0f17",
+  "pale": "#f4ecd2"
+ },
+ "bones": [
+  {
+   "id": "pod",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "glow",
+   "parent": "pod",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "sacA",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": "sacB",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "shape": "sphere",
+   "size": [
+    1.95,
+    0.42,
+    1.95
+   ],
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "color": "fleshDark",
+   "cut": 0.5,
+   "seg": 10
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.7
+   ],
+   "at": [
+    0.693,
+    0.07,
+    0.4
+   ],
+   "color": "flesh",
+   "rot": [
+    80.08,
+    0,
+    -59.62
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.11,
+    0.6
+   ],
+   "at": [
+    -0.212,
+    0.07,
+    0.792
+   ],
+   "color": "flesh",
+   "rot": [
+    84.82,
+    0,
+    14.94
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.13,
+    0.75
+   ],
+   "at": [
+    -0.753,
+    0.07,
+    0.202
+   ],
+   "color": "flesh",
+   "rot": [
+    71.32,
+    0,
+    74.21
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.65
+   ],
+   "at": [
+    -0.459,
+    0.07,
+    -0.655
+   ],
+   "color": "flesh",
+   "rot": [
+    -83.9,
+    0,
+    34.85
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.12,
+    0.7
+   ],
+   "at": [
+    0.4,
+    0.07,
+    -0.693
+   ],
+   "color": "flesh",
+   "rot": [
+    -84.23,
+    0,
+    -29.87
+   ],
+   "seg": 6,
+   "outline": false
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.26,
+    0.72
+   ],
+   "at": [
+    0.611,
+    0.3,
+    0.108
+   ],
+   "color": "chitinLight",
+   "rot": [
+    10.92,
+    0,
+    -47.04
+   ],
+   "seg": 5
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.26,
+    0.72
+   ],
+   "at": [
+    0.108,
+    0.3,
+    0.611
+   ],
+   "color": "chitin",
+   "rot": [
+    47.56,
+    0,
+    -7.41
+   ],
+   "seg": 5
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.26,
+    0.72
+   ],
+   "at": [
+    -0.537,
+    0.3,
+    0.31
+   ],
+   "color": "chitinLight",
+   "rot": [
+    29.04,
+    0,
+    40.06
+   ],
+   "seg": 5
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.26,
+    0.72
+   ],
+   "at": [
+    -0.508,
+    0.3,
+    -0.356
+   ],
+   "color": "chitin",
+   "rot": [
+    -32.5,
+    0,
+    37.5
+   ],
+   "seg": 5
+  },
+  {
+   "shape": "cone",
+   "size": [
+    0.26,
+    0.72
+   ],
+   "at": [
+    0.16,
+    0.3,
+    -0.599
+   ],
+   "color": "chitinLight",
+   "rot": [
+    -47.01,
+    0,
+    -11.09
+   ],
+   "seg": 5
+  },
+  {
+   "bone": "pod",
+   "shape": "lathe",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     0.4,
+     0.04
+    ],
+    [
+     0.6,
+     0.42
+    ],
+    [
+     0.58,
+     0.82
+    ],
+    [
+     0.4,
+     1.18
+    ],
+    [
+     0.27,
+     1.4
+    ],
+    [
+     0.33,
+     1.56
+    ],
+    [
+     0.26,
+     1.6
+    ],
+    [
+     0.18,
+     1.5
+    ]
+   ],
+   "at": [
+    0,
+    0.08,
+    0
+   ],
+   "color": "fleshLight",
+   "shade": "flesh",
+   "seg": 10
+  },
+  {
+   "bone": "glow",
+   "shape": "sphere",
+   "size": [
+    0.42,
+    0.2,
+    0.42
+   ],
+   "at": [
+    0,
+    1.6,
+    0
+   ],
+   "color": "team",
+   "glow": true,
+   "seg": 8
+  },
+  {
+   "bone": "pod",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.3
+   ],
+   "at": [
+    0.429,
+    0.83,
+    0.36
+   ],
+   "color": "bone",
+   "rot": [
+    63.18,
+    0,
+    -46.77
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "pod",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.3
+   ],
+   "at": [
+    -0.36,
+    0.98,
+    0.429
+   ],
+   "color": "bone",
+   "rot": [
+    67.02,
+    0,
+    37.69
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "pod",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.3
+   ],
+   "at": [
+    -0.459,
+    0.78,
+    -0.321
+   ],
+   "color": "bone",
+   "rot": [
+    -60.47,
+    0,
+    51.17
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "pod",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.3
+   ],
+   "at": [
+    0.28,
+    1.03,
+    -0.485
+   ],
+   "color": "bone",
+   "rot": [
+    -69.43,
+    0,
+    -28.39
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "pod",
+   "shape": "cone",
+   "size": [
+    0.05,
+    0.3
+   ],
+   "at": [
+    0.414,
+    1.33,
+    -0.073
+   ],
+   "color": "bone",
+   "rot": [
+    -28.12,
+    0,
+    -69.49
+   ],
+   "seg": 5,
+   "outline": false
+  },
+  {
+   "bone": "pod",
+   "shape": "torus",
+   "size": [
+    0.5,
+    0.05
+   ],
+   "at": [
+    0,
+    1.06,
+    0
+   ],
+   "color": "chitin",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 10,
+   "outline": false
+  },
+  {
+   "bone": "sacA",
+   "shape": "sphere",
+   "size": [
+    0.66,
+    0.607,
+    0.66
+   ],
+   "at": [
+    0.413,
+    0.34,
+    0.59
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacA",
+   "shape": "sphere",
+   "size": [
+    0.198,
+    0.198,
+    0.198
+   ],
+   "at": [
+    0.229,
+    0.578,
+    0.597
+   ],
+   "color": "pale",
+   "seg": 5,
+   "outline": false,
+   "glow": true
+  },
+  {
+   "bone": "sacB",
+   "shape": "sphere",
+   "size": [
+    0.54,
+    0.497,
+    0.54
+   ],
+   "at": [
+    -0.695,
+    0.3,
+    0.253
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacB",
+   "shape": "sphere",
+   "size": [
+    0.162,
+    0.162,
+    0.162
+   ],
+   "at": [
+    -0.656,
+    0.494,
+    0.069
+   ],
+   "color": "pale",
+   "seg": 5,
+   "outline": false,
+   "glow": true
+  },
+  {
+   "bone": "sacA",
+   "shape": "sphere",
+   "size": [
+    0.6,
+    0.552,
+    0.6
+   ],
+   "at": [
+    -0.061,
+    0.32,
+    -0.697
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacA",
+   "shape": "sphere",
+   "size": [
+    0.18,
+    0.18,
+    0.18
+   ],
+   "at": [
+    0.097,
+    0.536,
+    -0.612
+   ],
+   "color": "pale",
+   "seg": 5,
+   "outline": false,
+   "glow": true
+  },
+  {
+   "bone": "sacB",
+   "shape": "sphere",
+   "size": [
+    0.38,
+    0.35,
+    0.38
+   ],
+   "at": [
+    0.771,
+    0.22,
+    -0.28
+   ],
+   "color": "team",
+   "shade": "teamDark",
+   "seg": 9
+  },
+  {
+   "bone": "sacB",
+   "shape": "sphere",
+   "size": [
+    0.114,
+    0.114,
+    0.114
+   ],
+   "at": [
+    0.736,
+    0.357,
+    -0.077
+   ],
+   "color": "pale",
+   "seg": 5,
+   "outline": false,
+   "glow": true
+  }
+ ],
+ "anims": {
+  "idle": {
+   "length": 1.8,
+   "tracks": {
+    "pod.scale.y": [
+     [
+      0,
+      1
+     ],
+     [
+      0.9,
+      1.08
+     ],
+     [
+      1.8,
+      1
+     ]
+    ],
+    "pod.scale.x": [
+     [
+      0,
+      1
+     ],
+     [
+      0.9,
+      0.95
+     ],
+     [
+      1.8,
+      1
+     ]
+    ],
+    "pod.scale.z": [
+     [
+      0,
+      1
+     ],
+     [
+      0.9,
+      0.95
+     ],
+     [
+      1.8,
+      1
+     ]
+    ],
+    "sacA.scale.all": [
+     [
+      0,
+      1
+     ],
+     [
+      0.45,
+      1.12
+     ],
+     [
+      0.9,
+      1
+     ],
+     [
+      1.8,
+      1
+     ]
+    ],
+    "sacB.scale.all": [
+     [
+      0,
+      1
+     ],
+     [
+      0.9,
+      1
+     ],
+     [
+      1.35,
+      1.12
+     ],
+     [
+      1.8,
+      1
+     ]
+    ],
+    "glow.scale.all": [
+     [
+      0,
+      0.8
+     ],
+     [
+      0.9,
+      1.25
+     ],
+     [
+      1.8,
+      0.8
+     ]
+    ]
+   }
+  }
+ }
+}

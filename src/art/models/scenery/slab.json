@@ -1,0 +1,87 @@
+{
+ "name": "岩板",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "rock": "#8d877b",
+  "rockDark": "#6d685f",
+  "rockLight": "#a39d90"
+ },
+ "bones": [],
+ "parts": [
+  {
+   "shape": "box",
+   "size": [
+    1.25,
+    0.28,
+    0.85
+   ],
+   "at": [
+    0,
+    0.3,
+    0
+   ],
+   "color": "rock",
+   "rot": [
+    8,
+    22,
+    14
+   ],
+   "round": 0.08,
+   "shade": "rockDark"
+  },
+  {
+   "shape": "box",
+   "size": [
+    1.0,
+    0.22,
+    0.7
+   ],
+   "at": [
+    0.08,
+    0.54,
+    -0.04
+   ],
+   "color": "rockLight",
+   "rot": [
+    10,
+    30,
+    16
+   ],
+   "round": 0.07,
+   "shade": "rock"
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.4,
+    0.3,
+    0.38
+   ],
+   "at": [
+    -0.52,
+    0.13,
+    0.4
+   ],
+   "color": "rockDark",
+   "detail": 0
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.3,
+    0.22,
+    0.3
+   ],
+   "at": [
+    0.56,
+    0.1,
+    0.36
+   ],
+   "color": "rock",
+   "shade": "rockDark",
+   "detail": 0
+  }
+ ],
+ "anims": {}
+}

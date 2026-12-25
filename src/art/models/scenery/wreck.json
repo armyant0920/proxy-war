@@ -1,0 +1,330 @@
+{
+ "name": "燒毀的裝甲車",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "hull": "#4d4943",
+  "hullLight": "#6b645b",
+  "char": "#2a2724",
+  "rust": "#7a5a44",
+  "track": "#35322e",
+  "rock": "#8d877b",
+  "rockDark": "#6d685f"
+ },
+ "bones": [
+  {
+   "id": "hull",
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "rot": [
+    0,
+    24,
+    -4
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    1.55,
+    0.36,
+    0.92
+   ],
+   "at": [
+    0,
+    0.32,
+    0
+   ],
+   "color": "hull",
+   "round": 0.05,
+   "shade": "char"
+  },
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    1.1,
+    0.2,
+    0.78
+   ],
+   "at": [
+    0.12,
+    0.58,
+    0
+   ],
+   "color": "hullLight",
+   "round": 0.05,
+   "shade": "hull"
+  },
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    0.4,
+    0.3,
+    0.86
+   ],
+   "at": [
+    0.72,
+    0.42,
+    0
+   ],
+   "color": "hull",
+   "rot": [
+    0,
+    0,
+    -32
+   ],
+   "round": 0.03
+  },
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    1.62,
+    0.26,
+    0.2
+   ],
+   "at": [
+    0,
+    0.15,
+    0.5
+   ],
+   "color": "track",
+   "round": 0.06
+  },
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    1.62,
+    0.26,
+    0.2
+   ],
+   "at": [
+    0,
+    0.15,
+    -0.5
+   ],
+   "color": "track",
+   "round": 0.06
+  },
+  {
+   "bone": "hull",
+   "shape": "sphere",
+   "size": [
+    0.62,
+    0.42,
+    0.62
+   ],
+   "at": [
+    -0.18,
+    0.66,
+    0.05
+   ],
+   "color": "hull",
+   "cut": 0.5,
+   "rot": [
+    0,
+    30,
+    -14
+   ],
+   "seg": 8,
+   "shade": "char"
+  },
+  {
+   "bone": "hull",
+   "shape": "cyl",
+   "size": [
+    0.05,
+    0.85,
+    0.06
+   ],
+   "at": [
+    0.28,
+    0.7,
+    0.2
+   ],
+   "color": "char",
+   "rot": [
+    0,
+    -25,
+    76
+   ],
+   "seg": 6
+  },
+  {
+   "bone": "hull",
+   "shape": "cyl",
+   "size": [
+    0.15,
+    0.03,
+    0.15
+   ],
+   "at": [
+    -0.26,
+    0.92,
+    -0.06
+   ],
+   "color": "hullLight",
+   "rot": [
+    52,
+    0,
+    0
+   ],
+   "seg": 7
+  },
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    0.5,
+    0.02,
+    0.4
+   ],
+   "at": [
+    0.3,
+    0.69,
+    -0.12
+   ],
+   "color": "rust",
+   "outline": false
+  },
+  {
+   "bone": "hull",
+   "shape": "box",
+   "size": [
+    0.02,
+    0.2,
+    0.5
+   ],
+   "at": [
+    -0.78,
+    0.36,
+    0.1
+   ],
+   "color": "rust",
+   "outline": false
+  },
+  {
+   "bone": "hull",
+   "shape": "sphere",
+   "size": [
+    0.7,
+    0.08,
+    0.6
+   ],
+   "at": [
+    -0.3,
+    0.5,
+    0.2
+   ],
+   "color": "char",
+   "seg": 7,
+   "outline": false
+  },
+  {
+   "bone": "hull",
+   "shape": "cyl",
+   "size": [
+    0.13,
+    0.07,
+    0.13
+   ],
+   "at": [
+    -0.5,
+    0.14,
+    0.62
+   ],
+   "color": "char",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 7
+  },
+  {
+   "bone": "hull",
+   "shape": "cyl",
+   "size": [
+    0.13,
+    0.07,
+    0.13
+   ],
+   "at": [
+    0,
+    0.14,
+    0.62
+   ],
+   "color": "char",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 7
+  },
+  {
+   "bone": "hull",
+   "shape": "cyl",
+   "size": [
+    0.13,
+    0.07,
+    0.13
+   ],
+   "at": [
+    0.5,
+    0.14,
+    0.62
+   ],
+   "color": "char",
+   "rot": [
+    90,
+    0,
+    0
+   ],
+   "seg": 7
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.3,
+    0.2,
+    0.28
+   ],
+   "at": [
+    0.75,
+    0.08,
+    0.7
+   ],
+   "color": "rock",
+   "shade": "rockDark"
+  },
+  {
+   "shape": "box",
+   "size": [
+    0.36,
+    0.05,
+    0.22
+   ],
+   "at": [
+    -0.85,
+    0.04,
+    0.62
+   ],
+   "color": "hullLight",
+   "rot": [
+    0,
+    40,
+    6
+   ]
+  }
+ ],
+ "anims": {}
+}

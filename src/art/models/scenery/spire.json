@@ -1,0 +1,124 @@
+{
+ "name": "岩柱",
+ "by": "Claude Fable 5.2",
+ "date": "2026-12-25",
+ "palette": {
+  "rock": "#8d877b",
+  "rockDark": "#6d685f",
+  "rockLight": "#a39d90"
+ },
+ "bones": [],
+ "parts": [
+  {
+   "shape": "rock",
+   "size": [
+    0.82,
+    0.62,
+    0.76
+   ],
+   "at": [
+    0,
+    0.26,
+    0
+   ],
+   "color": "rock",
+   "shade": "rockDark",
+   "detail": 0
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.58,
+    0.72,
+    0.54
+   ],
+   "at": [
+    0.05,
+    0.76,
+    -0.03
+   ],
+   "color": "rock",
+   "rot": [
+    0,
+    30,
+    8
+   ],
+   "shade": "rockDark",
+   "detail": 0
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.4,
+    0.62,
+    0.38
+   ],
+   "at": [
+    0.0,
+    1.28,
+    0.0
+   ],
+   "color": "rockLight",
+   "rot": [
+    0,
+    10,
+    -6
+   ],
+   "shade": "rock",
+   "detail": 0
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.24,
+    0.3,
+    0.24
+   ],
+   "at": [
+    0.03,
+    1.68,
+    0.02
+   ],
+   "color": "rockLight",
+   "rot": [
+    10,
+    40,
+    0
+   ],
+   "shade": "rock",
+   "detail": 0
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.34,
+    0.26,
+    0.32
+   ],
+   "at": [
+    -0.42,
+    0.12,
+    0.3
+   ],
+   "color": "rockDark",
+   "detail": 0
+  },
+  {
+   "shape": "rock",
+   "size": [
+    0.28,
+    0.2,
+    0.28
+   ],
+   "at": [
+    0.44,
+    0.09,
+    0.2
+   ],
+   "color": "rock",
+   "shade": "rockDark",
+   "detail": 0
+  }
+ ],
+ "anims": {}
+}

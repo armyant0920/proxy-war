@@ -130,7 +130,7 @@ export class App {
   groups = new Map<number, number[]>();
   mode: Mode = { kind: 'normal' };
   camera = new Camera();
-  renderer = new Renderer(canvas, this.camera);
+  renderer = Object.assign(new Renderer(canvas, this.camera), { battlefield: true });
   /** x, y: on the map canvas; wx, wy: in the window (edge scrolling works at the screen edges, over the HUD too). */
   mouse = { x: 0, y: 0, inside: false, wx: -1, wy: -1, inWindow: false };
   /**
@@ -1403,7 +1403,7 @@ export class App {
       debugRevealAll: this.revealAll,
       detLabels: this.detachmentLabels(),
     });
-    renderMinimap(minimap, this.obs, this.camera, this.revealAll);
+    renderMinimap(minimap, this.obs, this.camera, this.revealAll, this.renderer.minimapLook(this.obs));
     this.hud.updateHud();
     if ((this.llm || this.coop) && now - this.panelAt > 250) {
       this.panelAt = now;

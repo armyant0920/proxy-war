@@ -50,7 +50,11 @@ describe('蟲海（單局）', () => {
     // The cards say which key takes them; 2 takes the second (v0.61), and the game goes on.
     expect(await page.locator('#herolab [data-hl="talent:1"] kbd').innerText()).toBe('2');
     const second = await page.locator('#herolab [data-hl="talent:1"] b').first().innerText();
-    await page.keyboard.press('2');
+    // A long frame right after the key (a hitch, a slow phone): the pick still goes through (v0.62.3: it used to be dropped
+    // when the next frame came more than 0.6 s later, and the cards just sat there).
+    const taken = Number(await page.getAttribute('#herolab', 'data-taken'));
+    await page.evaluate(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '2' })); const t = performance.now(); while (performance.now() - t < 900); });
+    await page.waitForFunction((n) => Number(document.querySelector('#herolab')?.getAttribute('data-taken')) === n + 1, taken, { timeout: 5000 });
     // More were owed (several levels came at once): the next three take the cards' place, and 1 1 1… goes through them.
     for (let i = 0; i < 12 && (await page.$('#herolab [data-hl^="talent:"]')); i++) { await page.keyboard.press('1'); await page.waitForTimeout(700); }
     expect(await page.$('#herolab [data-hl^="talent:"]')).toBeNull();

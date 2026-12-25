@@ -12,10 +12,14 @@ const KEY = 'proxy-war:unit-look';
 const ELEVATION = 55;
 /** Sprite size against the art test area's: units are small on the field, and every seat's models are kept in memory. */
 const DETAIL = 0.67;
+/** The scenery's: it is painted into the ground picture at a couple of dozen pixels a tile, once. */
+const SCENERY_DETAIL = 0.4;
 
 export class UnitLook {
   private applied = '';
   private job = 0;
+  /** The battlefield theme whose scenery was last asked for ('': none). */
+  private scene = '';
 
   constructor(private renderer: Renderer) {}
 
@@ -29,6 +33,7 @@ export class UnitLook {
 
   /** Each frame: when the match (its factions, its content) or the choice changed, put the right look on. */
   sync(obs: Observation, artTest: boolean): void {
+    this.scenery(obs);
     if (artTest) { this.applied = 'art-test'; return; }
     const want = this.models ? `models|${obs.factions.join(',')}|${obs.content.hash}` : 'shapes';
     if (want === this.applied) return;
@@ -47,6 +52,30 @@ export class UnitLook {
       } catch (e) {
         console.warn('unit models', e);
         if (job === this.job) this.put(null);
+      }
+    })();
+  }
+
+  /**
+   * The battlefield's scenery (v0.62.2), in the colours of this map's theme: prepared once per
+   * theme (with or without a graphics card, like the units), then painted into the ground. It
+   * does not depend on the units' look: it stands still and costs nothing once painted.
+   */
+  private scenery(obs: Observation): void {
+    const theme = this.renderer.dressingOf(obs)?.theme;
+    const want = theme?.id ?? '';
+    if (want === this.scene) return;
+    this.scene = want;
+    if (!theme) { this.renderer.setScenery(null); return; }
+    void (async () => {
+      try {
+        const [{ ArtSkin }, { sceneryModels }] = await Promise.all([import('../art/bake'), import('../art/scenery')]);
+        const skin = new ArtSkin('toon', ELEVATION, ['#888888'], [{ units: {}, buildings: sceneryModels({ ...theme.stone }) }], SCENERY_DETAIL);
+        await skin.bake(() => 0);
+        if (this.scene === want) this.renderer.setScenery({ theme: want, sprite: (kind) => skin.building(kind, 0, 'idle', 0) });
+      } catch (e) {
+        // (The ground and the rock still read without it.)
+        console.warn('scenery', e);
       }
     })();
   }
