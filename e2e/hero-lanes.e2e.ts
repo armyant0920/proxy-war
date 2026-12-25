@@ -1,0 +1,155 @@
+// 英雄對抗 (v0.63, the lane game) from the title screen, as an everyday player meets it: the card
+// that says what to do, a hero that answers the keys in the very next drawn frame, a target
+// picked with the right button, a skill on a key, an order on an arrow key that reaches the
+// allies through (a stand-in) Claude, a building that falls as the game runs on; a phone's
+// screen with everything in reach; and bodies drawn without a graphics card.
+// The page's clock is in the test's hands (helpers `clock`), so the game can run fast and every
+// run is the same.
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Page } from 'playwright';
+import { closeBrowser, frames, JARGON, openGame } from './helpers';
+
+afterAll(closeBrowser);
+
+const data = (page: Page, k: string): Promise<string> => page.evaluate((kk) => (document.querySelector('#herolab') as HTMLElement).dataset[kk] ?? '', k);
+const feel = async (page: Page) => { const [x, y] = (await data(page, 'feel')).split(',').map(Number); return { x: x!, y: y! }; };
+const key = (page: Page, type: 'keydown' | 'keyup', k: string) => page.evaluate(([t, kk]) => window.dispatchEvent(new KeyboardEvent(t!, { key: kk!, bubbles: true })), [type, k]);
+/** Game time on quickly: three game steps a drawn frame. */
+const fast = (page: Page, seconds: number) => frames(page, Math.ceil((seconds * 1000) / 150), 150);
+
+/** 英雄 on the title screen, then 開始 on the card. */
+async function start(page: Page, tap = false): Promise<void> {
+  await frames(page, 5);
+  if (tap) await page.tap('[data-action=mmHeroLanes]'); else await page.click('[data-action=mmHeroLanes]');
+  for (let i = 0; i < 60 && !(await page.$('#hlHelp [data-hl=help]')); i++) { await frames(page, 3); await page.waitForTimeout(50); }
+  await page.evaluate(() => { (document.querySelector('#herolab') as HTMLElement).dataset.probe = '1'; });
+}
+async function go(page: Page, tap = false): Promise<void> {
+  if (tap) await page.tap('#hlHelp [data-hl=help]'); else await page.click('#hlHelp [data-hl=help]');
+  await frames(page, 20);
+}
+
+describe('英雄對抗: the lane game', () => {
+  it('title screen → 英雄 → a card in plain words → 開始; the hero answers a key in the next drawn frame', async () => {
+    const page = await openGame({ clock: true });
+    expect(await page.$$eval('.mm-nav .mm-role b', (els) => els.map((e) => e.textContent))).toEqual(['隊員', '英雄', '指揮官', '總指揮']);
+    await start(page);
+    const card = await page.innerText('#hlHelp');
+    expect(card).toContain('打掉對方主堡就贏');
+    expect(card).toContain('右鍵點敵人');
+    expect(card).not.toMatch(JARGON);
+    // The game waits while the card is open.
+    const before = await data(page, 'lane');
+    await fast(page, 3);
+    expect(await data(page, 'lane')).toBe(before);
+    await go(page);
+    expect(await page.innerText('#hlMission')).toContain('防禦塔');
+    expect(await page.isVisible('#hlMini')).toBe(true);
+    expect((await page.innerText('#herolab')).replace(/\s+/g, ' ')).not.toMatch(JARGON);
+    // The four skills, their keys, the last one not yet to be had.
+    const keys = await page.$$eval('#hlHud .hl-skill .hl-k', (els) => els.map((e) => e.textContent));
+    expect(keys).toEqual(['左鍵', 'Q', 'E', 'R']);
+    expect(await page.$$eval('#hlHud .hl-skill.locked', (els) => els.length)).toBe(1);
+    // A key down: the hero is drawn further on in the very next frame, and keeps on at its speed.
+    const a = await feel(page);
+    await key(page, 'keydown', 'd');
+    await frames(page, 1);
+    const b = await feel(page);
+    expect(b.x - a.x).toBeGreaterThan(0.03);
+    await frames(page, 29);
+    const c = await feel(page);
+    expect((c.x - b.x) / (29 / 60)).toBeGreaterThan(3.6);
+    // Let go: it stops where it is, and does not come back.
+    await key(page, 'keyup', 'd');
+    await frames(page, 1);
+    const d = await feel(page);
+    await frames(page, 20);
+    const e = await feel(page);
+    expect(e.x).toBeGreaterThanOrEqual(d.x - 0.01);
+    expect(e.x - d.x).toBeLessThan(0.1);
+    await page.context().close();
+  });
+
+  it('an arrow key gives the allies an order through Claude; right button picks a target the hero keeps firing at; Q uses a skill; a building falls as the game runs on', async () => {
+    const page = await openGame({ clock: true, claude: { delay: 20 } });
+    await start(page);
+    await go(page);
+    // ↑: 大家推我這條路 → both allies told to push the captain's lane.
+    await key(page, 'keydown', 'arrowup');
+    for (let i = 0; i < 100 && !(await data(page, 'laneOrders')); i++) { await page.waitForTimeout(30); await frames(page, 2); }
+    const orders = JSON.parse(await data(page, 'laneOrders')) as { kind: string; lane: number }[];
+    expect(orders.map((o) => o.kind)).toEqual(['push', 'push']);
+    expect(await page.evaluate(() => (window as unknown as { __lanePrompts?: number }).__lanePrompts)).toBe(1);
+    expect(await page.innerText('#hlMission')).toBeTruthy();
+    // Up to the north lane and along it until an enemy is in reach.
+    await page.mouse.move(900, 380);
+    await key(page, 'keydown', 'w'); await fast(page, 3.4); await key(page, 'keyup', 'w');
+    await key(page, 'keydown', 'd'); await fast(page, 4.2);
+    let foe: number[] = [];
+    for (let i = 0; i < 200; i++) { await frames(page, 6); foe = (await data(page, 'foe')).split(',').map(Number); if (foe[0] && foe[3]! < 7) break; }
+    await key(page, 'keyup', 'd');
+    await frames(page, 4);
+    foe = (await data(page, 'foe')).split(',').map(Number);
+    expect(foe[3]!, 'an enemy within reach').toBeLessThan(8);
+    // Right button on it: the hero is locked on, and fires with no button held.
+    const casts0 = Number(await data(page, 'casts') || 0);
+    await page.mouse.click(foe[1]!, foe[2]! - 6, { button: 'right' });
+    await frames(page, 4);
+    expect((await data(page, 'hero')).split(',')[2]).toBe(String(foe[0]));
+    await frames(page, 45);
+    expect(Number(await data(page, 'casts') || 0) - casts0).toBeGreaterThanOrEqual(2);
+    // Right button on open ground lets go.
+    await page.mouse.click(640, 700, { button: 'right' });
+    await frames(page, 4);
+    // Q: the grenade (its cooldown starts: the button shows it).
+    const casts1 = Number(await data(page, 'casts') || 0);
+    await key(page, 'keydown', 'q'); await key(page, 'keyup', 'q');
+    await frames(page, 6);
+    expect(Number(await data(page, 'casts') || 0)).toBeGreaterThan(casts1);
+    expect(await page.$$eval('#hlHud .hl-skill.cooling', (els) => els.length)).toBeGreaterThanOrEqual(1);
+    // The game runs on (fast): a building falls on one side or the other, and the screen says so.
+    let fallen = 0;
+    for (let i = 0; i < 120 && !fallen; i++) { await fast(page, 10); const l = (await data(page, 'lane')).split(','); fallen = Number(l[1]) + Number(l[2]); if (l[3] !== '') break; }
+    expect(fallen, 'a building fell within 20 minutes of game time').toBeGreaterThan(0);
+    await page.context().close();
+  }, 300_000);
+
+  it('a phone: the card, then the sticks; every control is on the screen; a drag on the left walks the hero', async () => {
+    const page = await openGame({ clock: true, viewport: { width: 844, height: 390 }, touch: true });
+    await start(page, true);
+    expect(await page.innerText('#hlHelp')).toContain('點一下敵人或敵方建築');
+    await go(page, true);
+    const vw = 844, vh = 390;
+    for (const sel of ['#hlHud .hl-skill[data-slot="0"]', '#hlHud .hl-skill[data-slot="1"]', '#hlHud .hl-skill[data-slot="2"]', '#hlHud .hl-skill[data-slot="3"]', '#hlHud [data-roll]', '#hlTalk .hl-order-btn', '#hlMini', '#hlMission .hl-mtog']) {
+      const box = await page.locator(sel).boundingBox();
+      expect(box, sel).not.toBeNull();
+      expect(box!.x, sel).toBeGreaterThanOrEqual(0);
+      expect(box!.y, sel).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, sel).toBeLessThanOrEqual(vw + 1);
+      expect(box!.y + box!.height, sel).toBeLessThanOrEqual(vh + 1);
+    }
+    // The left thumb: a drag to the right walks the hero right.
+    const a = await feel(page);
+    const client = await page.context().newCDPSession(page);
+    const touch = (type: string, x: number, y: number) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+    await touch('touchStart', 150, 250);
+    await touch('touchMove', 215, 250);
+    await frames(page, 30);
+    const b = await feel(page);
+    expect(b.x - a.x).toBeGreaterThan(1);
+    await touch('touchEnd', 215, 250);
+    await page.context().close();
+  });
+
+  it('without a graphics card: the bodies are painted the plain way, and the game still runs', async () => {
+    const page = await openGame({ clock: true, noGl: true });
+    await start(page);
+    await go(page);
+    await frames(page, 10);
+    expect(await data(page, 'bodies')).toBe('plain');
+    const w0 = Number((await data(page, 'lane')).split(',')[0]);
+    await fast(page, 12);
+    expect(Number((await data(page, 'lane')).split(',')[0])).toBeGreaterThan(w0);
+    await page.context().close();
+  });
+});

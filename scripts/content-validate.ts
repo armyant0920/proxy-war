@@ -65,4 +65,25 @@ if (!files.length) {
     } else console.log(`content/campaign.json: OK  — ${SQUAD_CAMPAIGN.chapters.length} chapters`);
   }
 }
+// Lane games (v0.63): content/lanes.json over the squad content, and every lane level builds (point symmetry, footprints, lanes).
+if (!files.length) {
+  const { LANES_SOURCE, LANE_LEVELS } = await import('../src/content/lanes');
+  const errors = validateContent(LANES_SOURCE);
+  if (errors.length) {
+    bad++;
+    console.log(formatErrors('content/lanes.json (over squad.json)', errors));
+  } else {
+    const { createLanes } = await import('../src/sim/lanes');
+    const c = compileContent(LANES_SOURCE);
+    for (const { id, level } of LANE_LEVELS) {
+      try {
+        const s = createLanes(level, c);
+        console.log(`content/lanes.json + levels/lane-${id}.json: OK  — ${s.map.width}×${s.map.height}, ${s.lanes!.lanes.length} lanes, ${s.buildings.length} buildings, ${s.lanes!.sides[0].heroes.length} heroes a side`);
+      } catch (e) {
+        bad++;
+        console.log(`levels/lane-${id}.json: ${(e as Error).message}`);
+      }
+    }
+  }
+}
 process.exit(bad ? 1 : 0);

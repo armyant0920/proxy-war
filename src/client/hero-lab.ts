@@ -470,6 +470,7 @@ export class HeroLab {
     this.settings.fog = MANUAL(this.mode);
     // (A lane game's map is known from the start: places out of sight are only dimmed.)
     this.renderer.fogExplored = this.laneId ? 110 : MANUAL(this.mode) ? 205 : 120;
+    this.renderer.fogUnseen = this.laneId ? 110 : 240;
     this.aimStick = null;
     // The follow view starts in the dark: only what the hero sees from here.
     if (this.settings.fog && this.scene === 'lab') this.state.vision[0]!.fill(0);
@@ -490,6 +491,8 @@ export class HeroLab {
     if (hu) this.heading = Math.atan2(hu.fy, hu.fx);
     // A phone in a squad mission sees a little further (v0.60: bugs were on you a second after they showed).
     this.cam.zoom = this.touch ? (this.scene === 'squad' ? 24 : 30) : 40;
+    // A lane game is seen from closer (one hero's fight, not a squad's): things cross the screen faster.
+    if (this.laneId) this.cam.zoom = this.touch ? 30 : 50;
     this.setEl(this.el);
   }
 
@@ -630,6 +633,7 @@ export class HeroLab {
     if (this.laneId) this.drawLanes(alpha, t);
     else if (this.scene === 'squad') { this.drawMission(alpha, t); this.renderMission(); }
     this.renderHud();
+    this.heroAt(alpha);
     if (this.root.dataset.probe) this.probe(alpha);
     const drawT = performance.now() - d0;
     pf.draw += drawT;
@@ -681,9 +685,11 @@ export class HeroLab {
     for (const e of this.obs.events) if (e.fx === 'cast' && me && e.shooterId === me.id && heavyShot(this.obs, e.skill)) this.shake = Math.max(this.shake, 7);
     // Damage and healing numbers.
     const before = new Map(this.prev.units.map((u) => [u.id, u.hp]));
+    // A lane game is full of soldiers hurting each other: numbers only for what the player's hero deals and takes.
+    const mine = this.laneId ? this.ownHits(me) : null;
     for (const u of this.obs.units) {
       const h0 = before.get(u.id);
-      if (h0 === undefined) continue;
+      if (h0 === undefined || (mine && !mine.has(u.id))) continue;
       const d = Math.round(h0 - u.hp);
       if (d >= 3) this.floaters.push({ x: u.x, y: u.y, text: String(d), born: now, color: u.owner === 0 ? '#ff8a7a' : '#fff1c2' });
     }
@@ -1333,6 +1339,20 @@ export class HeroLab {
   }
 
   /**
+   * Where the own hero is drawn this frame, for the tools that measure how soon the screen
+   * answers (`data-hero-at`: drawn x, drawn y, game step, the game's x, the hero's shot events
+   * this step, the heading, and when the clip its body plays began; the first six as the lead's
+   * measuring tool reads them).
+   */
+  private heroAt(alpha: number): void {
+    const h = this.hero();
+    if (!h) return;
+    const p = this.prev?.units.find((u) => u.id === h.id);
+    const at = this.aheadOn ? this.lead.pos() : { x: p ? p.x + (h.x - p.x) * alpha : h.x, y: p ? p.y + (h.y - p.y) * alpha : h.y };
+    this.root.dataset.heroAt = [at.x.toFixed(4), at.y.toFixed(4), this.obs.tick, h.x.toFixed(4), this.obs.events.filter((e) => e.shooterId === h.id).length, this.heading.toFixed(3), Math.round(this.h3d.actionOf(h.id)?.at ?? 0)].join(',');
+  }
+
+  /**
    * For measuring how soon the screen answers a press (`npm run feel`; on when the page's
    * `data-probe` is set): where the own hero is drawn this frame, where the game's last two states
    * alone would put it, the way its body faces, and the clip it plays with the moment it began.
@@ -1352,6 +1372,8 @@ export class HeroLab {
     const fs = foe ? this.cam.toScreen(foe.x, foe.y) : null;
     this.root.dataset.foe = foe && fs ? [foe.id, Math.round(r.left + fs.x), Math.round(r.top + fs.y), Math.hypot(foe.x - h.x, foe.y - h.y).toFixed(1), Math.round(foe.hp)].join(',') : '';
     this.root.dataset.hero = [this.obs.hero?.level ?? 0, Math.round(h.hp), h.lock?.id ?? ''].join(',');
+    const L = this.obs.lanes;
+    if (L) this.root.dataset.lane = [L.wave, L.structures.filter((x) => x.side === L.side && !x.standing).length, L.structures.filter((x) => x.side !== L.side && !x.standing).length, L.winner === undefined ? '' : String(L.winner)].join(',');
   }
 
   // ---------- the player's own hero drawn ahead of the game (a lane game; hero-ahead.ts) ----------
@@ -1857,6 +1879,19 @@ export class HeroLab {
   }
 
   // ---------- a lane game (英雄對抗, v0.63): its own panel, messages and marks (lanes-ui.ts) ----------
+  /** The units the player's hero hit this step (its shots that landed, whoever stood in its blasts), and itself. */
+  private ownHits(me: ObsUnit | undefined): Set<number> {
+    const out = new Set<number>();
+    if (!me) return out;
+    out.add(me.id);
+    for (const e of this.obs.events) {
+      if (e.shooterId !== me.id) continue;
+      if (e.fx === 'impact' && e.targetId) out.add(e.targetId);
+      if (e.fx === 'area') for (const u of this.obs.units) if (Math.hypot(u.x - e.x1, u.y - e.y1) <= (e.r ?? 0) + 1) out.add(u.id);
+    }
+    return out;
+  }
+
   /** After each game step: what to tell the player, and the end card. */
   private lanesStep(now: number): void {
     for (const line of this.laneNews.update(this.obs, this.prev, now, this.touch)) this.toast(line);
@@ -1866,11 +1901,12 @@ export class HeroLab {
     if (fb.shake) this.shake = Math.max(this.shake, fb.shake);
     if (fb.hurt) this.hurt = Math.max(this.hurt, fb.hurt);
     for (const f of fb.says) this.floaters.push({ ...f, born: now });
-    // Buildings show what they take too (the numbers over units are the screen's own).
+    // A building the player's hero hits shows what it takes too (the numbers over units are the screen's own).
+    const hit = this.ownHits(this.hero());
     const hpWas = new Map((this.prev?.buildings ?? []).map((b) => [b.id, b.hp]));
     for (const b of this.obs.buildings) {
       const d = Math.round((hpWas.get(b.id) ?? b.hp ?? 0) - (b.hp ?? 0));
-      if (d >= 3) this.floaters.push({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 - 0.5, text: String(d), born: now, color: this.obs.allies.includes(b.owner) ? '#ff8a7a' : '#fff1c2' });
+      if (d >= 3 && hit.has(b.id)) this.floaters.push({ x: b.tx + b.w / 2, y: b.ty + b.h / 2 - 0.5, text: String(d), born: now, color: '#fff1c2' });
     }
     this.bubbles = this.bubbles.filter((b) => b.until > now);
     if (this.obs.over && !this.endShown) {

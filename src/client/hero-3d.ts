@@ -522,7 +522,13 @@ export class Hero3D {
       const own = this.own && this.own.id === u.id ? this.own : null;
       const x = own ? own.x : p ? p.x + (u.x - p.x) * alpha : u.x;
       const y = own ? own.y : p ? p.y + (u.y - p.y) * alpha : u.y;
-      b.root.position.set(x, 0, y);
+      // Just hit: shoved a touch the way the shot flew, rocked back and swollen for a blink (as the bugs are),
+      // so a hit shows on the body itself (v0.63: soldiers and heroes used to take hits without a sign).
+      const since = now - (this.hitAt.get(u.id) ?? -1e9);
+      const flinch = since >= 0 && since < FLINCH_MS ? 1 - since / FLINCH_MS : 0;
+      const dir = flinch ? this.hitDir.get(u.id) : undefined;
+      b.root.position.set(x + (dir?.dx ?? 0) * flinch * flinch * 0.16, 0, y + (dir?.dy ?? 0) * flinch * flinch * 0.16);
+      b.root.scale.setScalar(1 + 0.07 * flinch);
       // Moving (smoothed, so a one-tick stop does not flicker to idle).
       const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
       if (own) b.moving = b.moving * 0.45 + (own.moving ? 1 : 0) * 0.55;
@@ -548,7 +554,7 @@ export class Hero3D {
       // A dodge roll: one quick dive over the way it rolls (about the hips, so it does not sink into the ground).
       b.rollT = own?.rollAt !== undefined && now - own.rollAt < 260 ? own.rollAt : u.rolling ? b.rollT ?? now : undefined;
       const rk = b.rollT !== undefined ? Math.min(1, (now - b.rollT) / 220) : 0;
-      b.model.rotation.x = rk > 0 && rk < 1 ? rk * Math.PI * 2 : 0;
+      b.model.rotation.x = rk > 0 && rk < 1 ? rk * Math.PI * 2 : -0.22 * flinch * flinch;
       if (rk > 0 && rk < 1) b.model.position.y += Math.sin(rk * Math.PI) * 0.45;
       b.seen = now;
       this.byOwner.set(u.owner, b);

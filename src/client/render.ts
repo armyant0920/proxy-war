@@ -213,6 +213,8 @@ export class Renderer {
   buildingBodies: ((type: string) => boolean) | null = null;
   /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
   fogExplored = 120;
+  /** How dark places never seen are (0–255); a game whose whole map is known from the start makes them no darker than the rest out of sight. */
+  fogUnseen = 240;
   /**
    * A unit that sees in a cone, drawn smoothly from where it stands this frame. The tile fog
    * only changes 20 times a second, a tile at a time; while walking that edge jumps. With this
@@ -506,7 +508,7 @@ export class Renderer {
 
   /** What the fog was last built from (a copy: each observation brings a new vision array). */
   private fogSeen: Uint8Array | null = null;
-  private fogKey = { reveal: false, explored: -1 };
+  private fogKey = { reveal: false, explored: -1, unseen: -1 };
   private fogBuf: { a: Float32Array; b: Float32Array; img: ImageData } | null = null;
   /** How many times the fog was rebuilt (the hero test area's frame meter shows it per second). */
   fogBuilds = 0;
@@ -517,12 +519,12 @@ export class Renderer {
     // Rebuilt only when what is seen changed (compared tile by tile: a 48×30 map is 1,440
     // bytes), into buffers made once (rebuilding into new ones made garbage to clear).
     const v = obs.vision, seen = this.fogSeen, k = this.fogKey;
-    let same = !!seen && seen.length === v.length && k.reveal === revealAll && k.explored === this.fogExplored;
+    let same = !!seen && seen.length === v.length && k.reveal === revealAll && k.explored === this.fogExplored && k.unseen === this.fogUnseen;
     if (same) for (let i = 0; i < v.length; i++) if (seen![i] !== v[i]) { same = false; break; }
     if (same) return;
     if (!seen || seen.length !== v.length) this.fogSeen = new Uint8Array(v.length);
     this.fogSeen!.set(v);
-    this.fogKey = { reveal: revealAll, explored: this.fogExplored };
+    this.fogKey = { reveal: revealAll, explored: this.fogExplored, unseen: this.fogUnseen };
     this.fogBuilds++;
     const { width, height } = obs.map;
     const W2 = width * 2, H2 = height * 2;
@@ -533,7 +535,7 @@ export class Renderer {
     const { a, b, img } = this.fogBuf;
     for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
       const t = v[(y >> 1) * width + (x >> 1)];
-      a[y * W2 + x] = revealAll ? 0 : t === VISIBLE ? 0 : t === UNEXPLORED ? 240 : this.fogExplored;
+      a[y * W2 + x] = revealAll ? 0 : t === VISIBLE ? 0 : t === UNEXPLORED ? this.fogUnseen : this.fogExplored;
     }
     let out = a;
     if (!revealAll) {
