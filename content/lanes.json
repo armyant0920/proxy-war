@@ -266,7 +266,7 @@
       "anim": "shotgun",
       "p": {
         "damage": 380,
-        "speed": 60
+        "speed": 160
       },
       "effects": [
         {
@@ -281,8 +281,8 @@
             },
             {
               "do": "knockback",
-              "distance": 0.5,
-              "time": 0.1
+              "distance": 1.4,
+              "time": 0.15
             }
           ]
         }

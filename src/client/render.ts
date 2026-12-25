@@ -190,6 +190,12 @@ export class Renderer {
   private hit = new Map<number, number>();
   private healedAt = new Map<number, number>();
   private decals: { x: number; y: number; r: number }[] = [];
+  /** A blast mark on the ground. One that lands on an older one takes its place: shell after shell
+   *  on the same spot (a lane's front) would otherwise pile up into a black hole under the fight. */
+  private scorch(x: number, y: number, r: number): void {
+    this.decals = this.decals.filter((d) => (d.x - x) * (d.x - x) + (d.y - y) * (d.y - y) > Math.max(d.r, r) * Math.max(d.r, r));
+    this.decals.push({ x, y, r });
+  }
   /** Average render time (ms), for the debug panel and the performance check. */
   frameMs = 0;
   /** Art test: units and buildings drawn from baked model sprites instead of shapes. */
@@ -262,7 +268,7 @@ export class Renderer {
       if (this.fx.add(e, obs, now, this.effects.length)) {
         if (e.fx === 'area' && e.shape === 'circle') {
           for (let i = 0; i < 10; i++) this.debris(e.x1, e.y1, now, 2, i);
-          this.decals.push({ x: e.x1, y: e.y1, r: (e.r ?? 1) * 0.8 });
+          this.scorch(e.x1, e.y1, (e.r ?? 1) * 0.8);
         }
         if (e.fx === 'cast') this.fired.set(e.shooterId, { at: now, x: e.x2, y: e.y2 });
         continue;
@@ -271,7 +277,7 @@ export class Renderer {
         this.effects.push({ kind: 'blast', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 700, r: e.blast });
         this.effects.push({ kind: 'shock', x1: e.x1, y1: e.y1, x2: e.x1, y2: e.y1, owner: 0, born: now, life: 450, r: e.blast * 1.8 });
         for (let i = 0; i < 14; i++) this.debris(e.x1, e.y1, now, 2.2, i);
-        this.decals.push({ x: e.x1, y: e.y1, r: e.blast });
+        this.scorch(e.x1, e.y1, e.blast);
         continue;
       }
       const shooter = obs.units.find((u) => u.id === e.shooterId) ?? obs.buildings.find((b) => b.id === e.shooterId);
@@ -386,7 +392,7 @@ export class Renderer {
       if (this.skin) this.effects.push({ kind: 'collapse', type: b.type, x1: cx, y1: cy, x2: b.w, y2: b.h, owner: b.owner, born: now, life: 1800 });
       for (let i = 0; i < 16; i++) this.debris(cx, cy, now, 2.6, i);
       for (let i = 0; i < 5; i++) this.effects.push({ kind: 'smoke', x1: cx + (i - 2) * 0.4, y1: cy + ((i * 7) % 3 - 1) * 0.4, x2: 0, y2: 0, owner: 0, born: now + i * 60, life: 2200, r: 0.5 + (i % 3) * 0.2 });
-      this.decals.push({ x: cx, y: cy, r: Math.max(b.w, b.h) * 0.7 });
+      this.scorch(cx, cy, Math.max(b.w, b.h) * 0.7);
     }
   }
 

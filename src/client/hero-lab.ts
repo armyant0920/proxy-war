@@ -723,7 +723,7 @@ export class HeroLab {
         return;
       }
       this.held.add(k);
-      if (this.scene === 'squad' && k === 'e') { this.interact(); return; }
+      if (this.scene === 'squad' && !this.laneId && k === 'e') { this.interact(); return; }
       // Orders: hold V to speak, Enter to type.
       if (this.scene === 'squad' && this.talk.padKey(k)) { e.preventDefault(); this.held.delete(k); return; }
       if (this.scene === 'squad' && k === 'v') { this.talk.listen(); return; }
@@ -2293,7 +2293,8 @@ export class HeroLab {
       // Scaled rather than resized: a change of size makes the browser lay the page out again.
       const h = `scaleY(${k.toFixed(2)})`;
       if (cd.style.transform !== h) cd.style.transform = h;
-      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
+      // (No count on a wait of a second or less: on a gun that fires four times a second it only flickers.)
+      set(b.querySelector('.hl-cdn') as HTMLElement, s.readyIn > 0 && !s.reloadIn && def.cooldown > TICK_RATE ? String(Math.ceil(s.readyIn / TICK_RATE)) : '');
       // A magazine: shots left, or reloading (v0.58).
       const am = b.querySelector('.hl-ammo') as HTMLElement | null;
       if (am && s.special !== undefined) { set(am, `剩 ${s.special} 發`); am.classList.toggle('low', s.special <= 3); }

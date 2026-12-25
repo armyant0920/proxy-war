@@ -71,7 +71,7 @@ describe('英雄對抗: the lane game', () => {
     await page.context().close();
   });
 
-  it('an arrow key gives the allies an order through Claude; right button picks a target the hero keeps firing at; Q uses a skill; a building falls as the game runs on', async () => {
+  it('an arrow key gives the allies an order through Claude; right button picks a target the hero keeps firing at; Q and E use skills; a building falls as the game runs on', async () => {
     const page = await openGame({ clock: true, claude: { delay: 20 } });
     await start(page);
     await go(page);
@@ -123,6 +123,12 @@ describe('英雄對抗: the lane game', () => {
     await frames(page, 6);
     expect(Number(await data(page, 'casts') || 0)).toBeGreaterThan(casts1);
     expect(await page.$$eval('#hlHud .hl-skill.cooling', (els) => els.length)).toBeGreaterThanOrEqual(1);
+    // E: the blast in front (the second skill's own button starts its wait; on the mission screen E is "use").
+    const casts2 = Number(await data(page, 'casts') || 0);
+    await key(page, 'keydown', 'e'); await key(page, 'keyup', 'e');
+    await frames(page, 6);
+    expect(Number(await data(page, 'casts') || 0), 'E used a skill').toBeGreaterThan(casts2);
+    expect(await page.$$eval('#hlHud .hl-skill.cooling', (els) => els.length)).toBeGreaterThanOrEqual(2);
     // The game runs on (fast): a building falls on one side or the other, and the screen says so.
     let fallen = 0;
     for (let i = 0; i < 120 && !fallen; i++) { await fast(page, 10); const l = (await data(page, 'lane')).split(','); fallen = Number(l[1]) + Number(l[2]); if (l[3] !== '') break; }

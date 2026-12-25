@@ -138,10 +138,11 @@ async function sequences(dir) {
   const key = (type, k) => page.evaluate(([t, kk]) => window.dispatchEvent(new KeyboardEvent(t, { key: kk, bubbles: true })), [type, k]);
   const box = await page.locator('#hlCanvas').boundingBox();
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const clip = { x: Math.round(cx - 180), y: Math.round(cy - 150), width: 360, height: 300 };
+  const near = { x: Math.round(cx - 180), y: Math.round(cy - 150), width: 360, height: 300 };
   const only = arg('only')?.split(',');
   /** Run `steps` (frame number → what to do), shooting every frame; then lay the frames out as one picture. */
-  const film = async (name, steps, n = 60) => {
+  const wide = { x: Math.round(cx - 270), y: Math.round(cy - 170), width: 540, height: 340 };
+  const film = async (name, steps, n = 60, clip = near) => {
     if (only && !only.includes(name)) { for (let i = 0; i < n; i++) { await steps[i]?.(); await frames(page, 1); } return; }
     const files = [];
     for (let i = 0; i < n; i++) {
@@ -151,7 +152,7 @@ async function sequences(dir) {
       await page.screenshot({ path: f, clip, type: 'jpeg', quality: 80 });
       files.push(f);
     }
-    execFileSync('montage', [...files, '-tile', '10x', '-geometry', '240x200+2+2', '-background', '#111', `${dir}/${name}.png`]);
+    execFileSync('montage', [...files, '-tile', '10x', '-geometry', clip === near ? '240x200+2+2' : '260x164+2+2', '-background', '#111', `${dir}/${name}.png`]);
     for (const f of files) execFileSync('rm', [f]);
     console.log(`  ${dir}/${name}.png`);
     await frames(page, 20);
@@ -170,7 +171,7 @@ async function sequences(dir) {
   await film('concussion', { 5: () => key('keydown', 'e'), 6: () => key('keyup', 'e') });
   await film('roll', { 3: () => key('keydown', 'a'), 10: () => key('keydown', 'shift'), 11: () => key('keyup', 'shift'), 40: () => key('keyup', 'a') });
   // Up to the north lane, then toward whatever enemy is nearest, keeping it in reach and firing
-  // at it by the lock (right button), backing off when hurt: until level 4 (the railgun) or 5 minutes.
+  // at it by the lock (right button), coming back after a fall: until level 4 (the railgun) or some 10 minutes.
   const held = new Set();
   const hold = async (want) => { for (const k of 'wasd') { if (want.includes(k) && !held.has(k)) { held.add(k); await key('keydown', k); } else if (!want.includes(k) && held.has(k)) { held.delete(k); await key('keyup', k); } } };
   const foe = async () => { const f = (await data('foe')).split(',').map(Number); return f[0] ? { id: f[0], x: f[1], y: f[2], d: f[3], dx: f[5], dy: f[6] } : null; };
@@ -192,34 +193,48 @@ async function sequences(dir) {
   await key('keydown', 'p'); await key('keyup', 'p');
   await frames(page, 2);
   await page.click('#hlPerfOff [data-hl="perfoff:gl"]');
-  for (let i = 0; i < 45 && (await hero()).level < 4; i++) {
-    const h = await hero();
-    if (h.hp && h.hp < 320) { await hold('a'); await fast(4); await hold(''); await fast(6); continue; }
-    const f = await approach(6.5, 240);
-    if (f && !h.lock) await page.mouse.click(f.x, f.y - 8, { button: 'right' });
-    await fast(5);
+  /** On its feet (waiting out a fall, then up to the lane again) and within `near` tiles of an enemy. */
+  const ready = async (near) => {
+    for (let i = 0; i < 40; i++) {
+      if (!(await hero()).hp) { await hold(''); while (!(await hero()).hp) await fast(2); await hold('w'); await fast(3.4); await hold(''); }
+      const f = await approach(near, 300);
+      if (f && f.d <= near + 0.5 && (await hero()).hp) return f;
+    }
+    return null;
+  };
+  for (let i = 0; i < 90 && (await hero()).level < 4; i++) {
+    const f = await ready(6.5);
+    if (f && !(await hero()).lock) await page.mouse.click(f.x, f.y - 8, { button: 'right' });
+    await fast(4);
   }
   await page.click('#hlPerfOff [data-hl="perfoff:gl"]');
   await key('keydown', 'p'); await key('keyup', 'p');
   await frames(page, 30);
   console.log(`  (hero: level,hp,lock = ${await data('hero')}; nearest enemy: id,x,y,tiles,hp = ${await data('foe')})`);
   await page.mouse.click(cx, cy + 250, { button: 'right' });
-  let f = await approach(6.5);
+  let f = await ready(4.5);
   if (f) {
-    await film('lock-and-hit', { 5: async () => { f = (await foe()) ?? f; await page.mouse.click(f.x, f.y - 8, { button: 'right' }); } }, 80);
-    f = (await approach(7)) ?? f;
-    await page.mouse.move(f.x, f.y);
-    await film('railgun', { 5: () => key('keydown', 'r'), 6: () => key('keyup', 'r') });
-    f = (await approach(7)) ?? f;
-    await page.mouse.move(f.x, f.y);
-    await film('grenade-hit', { 5: () => key('keydown', 'q'), 6: () => key('keyup', 'q') });
-    f = (await approach(3)) ?? f;
-    await page.mouse.move(f.x, f.y);
-    await film('concussion-hit', { 5: () => key('keydown', 'e'), 6: () => key('keyup', 'e') });
-    // In among them, hands off: what taking hits looks like (and the hero fighting back by itself).
+    await film('lock-and-hit', { 5: async () => { f = (await foe()) ?? f; await page.mouse.click(f.x, f.y - 8, { button: 'right' }); } }, 80, wide);
+    await page.screenshot({ path: `${dir}/fight.png` }); // the whole screen as it is in a fight
     await page.mouse.click(cx, cy + 250, { button: 'right' });
-    await approach(2);
-    await film('taking-hits', {}, 80);
+    f = (await ready(5)) ?? f;
+    await page.mouse.move(f.x, f.y);
+    await film('railgun', { 5: () => key('keydown', 'r'), 6: () => key('keyup', 'r') }, 70, wide);
+    f = (await ready(5)) ?? f;
+    await page.mouse.move(f.x, f.y);
+    await film('grenade-hit', { 5: () => key('keydown', 'q'), 6: () => key('keyup', 'q') }, 60, wide);
+    f = (await ready(2.5)) ?? f;
+    await page.mouse.move(f.x, f.y);
+    const before = [await data('casts'), await data('foe'), await data('hero')];
+    await film('concussion-hit', { 5: () => key('keydown', 'e'), 6: () => key('keyup', 'e') }, 60, wide);
+    console.log(`  (the blast: skills used ${before[0] || 0} → ${(await data('casts')) || 0}; refused: ${(await data('refusedWhy')) || 'nothing'}; enemy before ${before[1]}, after ${await data('foe')}; hero before ${before[2]})`);
+    // In among them, hands off: what taking hits looks like (and the hero fighting back by itself).
+    await ready(2);
+    await film('taking-hits', {}, 80, wide);
+    // The whole screen at the moment the hero falls.
+    for (let i = 0; i < 400 && (await hero()).hp; i++) await frames(page, 6);
+    await frames(page, 20);
+    await page.screenshot({ path: `${dir}/fallen.png` });
   } else console.log('  (no enemy came into reach: the fighting sequences are left out)');
   console.log(`  (after: hero level,hp,lock = ${await data('hero')})`);
   await page.context().close();

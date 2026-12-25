@@ -17,6 +17,9 @@ import { Tracers, type Muzzle } from './tracers-3d';
 /** How long a bug's flinch and blink last after a hit (ms). */
 const FLINCH_MS = 140;
 
+/** How big a kind is drawn against the room it takes (1: as its radius says). A lane's troops are drawn
+ *  smaller than the room they keep, so a melee reads as soldiers and not as one heap, and a hero stands out. */
+const BODY_SIZE: Record<string, number> = { lane_blade: 0.78, lane_gunner: 0.78, lane_siege: 0.9 };
 interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
 
 /** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
@@ -510,7 +513,7 @@ export class Hero3D {
         const root = new THREE.Group();
         root.add(model);
         const r = unitDef(obs, u.type).radius;
-        const s = r * 3;
+        const s = r * 3 * (BODY_SIZE[u.type] ?? 1);
         model.scale.setScalar(s);
         const box = new THREE.Box3().setFromObject(model);
         b = { id: u.id, type: u.type, def, root, model, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
