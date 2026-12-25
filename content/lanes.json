@@ -614,7 +614,7 @@
         }
       ],
       "windup": 0.7,
-      "anim": "aim"
+      "anim": "snipe"
     },
     "es_bolt": {
       "name": "燼火",

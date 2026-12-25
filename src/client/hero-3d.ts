@@ -12,24 +12,21 @@ import { CREATURE_SIZE, CreatureBatch } from './creature-3d';
 import { glDraws, glProbe, Soft3D, type GlProbe } from '../art/soft-3d';
 import { creatureModels } from '../art/heroes';
 import { PROP_MODELS } from '../art/props';
-import { LANE_BUILDINGS, LANE_TALL } from '../art/lane-models';
+import { LANE_BUILDINGS, LANE_HEROES, LANE_TALL, LANE_TROOPS } from '../art/lane-models';
 import { Tracers, type Muzzle } from './tracers-3d';
 
 /** A creature drawn in a batch: what it looks like now (where it faces, what it is doing). */
 /** How long a bug's flinch and blink last after a hit (ms). */
 const FLINCH_MS = 140;
 
-interface Bug { look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
+interface Bug { batch: CreatureBatch; look: string; scale: number; face: number; action: number | null; moving: number; x: number; y: number; dead: number | null; height: number }
 
-/** Models for unit types: the hero test area's own (with the character editor's edits), then the 未來戰爭 set for RTS units. */
+/** Models for unit types: the hero test area's own (with the character editor's edits), the 未來戰爭 set for RTS units, a lane game's heroes. */
 export function labModels(): Record<string, ModelDef> {
   const h = heroModels();
   const grim = defaultModels('grim').units;
-  // Lane games (v0.63) borrow what there is until they have models of their own: the squad's
-  // trooper for the hero, the 未來戰爭 soldiers for the troops (docs/hero-lanes.md lists what is wanted).
-  return { ...grim, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy!, striker: h.trooper!, lane_blade: grim.assault!, lane_gunner: grim.rifleman!, lane_siege: grim.heavy! };
+  return { ...grim, trooper: h.trooper!, trooper_follow: h.trooper!, dummy: h.dummy!, ...LANE_HEROES };
 }
-
 
 interface Body {
   /** 0..1: how far over it lies (down, waiting to be got up). */
@@ -62,6 +59,13 @@ function shade(hex: string, k: number): string {
   return `#${c(16)}${c(8)}${c(0)}`;
 }
 
+/** A colour pulled toward grey by `k` (0: as it is; 1: grey). */
+function mute(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (s: number) => Math.round(((n >> s) & 255) * (1 - k) + 132 * k).toString(16).padStart(2, '0');
+  return `#${c(16)}${c(8)}${c(0)}`;
+}
+
 export class Hero3D {
   canvas = document.createElement('canvas');
   private gl: THREE.WebGLRenderer | null = null;
@@ -91,6 +95,8 @@ export class Hero3D {
   private bugs: CreatureBatch;
   private creatureDefs: Record<string, ModelDef>;
   private bugState = new Map<number, Bug>();
+  /** A lane game's troops: one batch for each seat that owns some (its colours), made when its first troop is seen. */
+  private troops = new Map<number, CreatureBatch>();
   private tracers: Tracers;
   /** When each unit was last hit and the way the shot was flying (the 2D effects keep these): bugs flinch and blink. */
   hitAt: ReadonlyMap<number, number> = new Map();
@@ -225,7 +231,7 @@ export class Hero3D {
 
   /** This unit's body is drawn here (the 2D renderer then only draws its ground marks). */
   has(u: ObsUnit): boolean {
-    return this.usable && (!!this.models[u.type] || (!u.burrowed && !!this.creatureDefs[u.type]));
+    return this.usable && (!!this.models[u.type] || !!LANE_TROOPS[u.type] || (!u.burrowed && !!this.creatureDefs[u.type]));
   }
 
   /** Where a unit's body faces now (radians, as atan2(dx, dy) on the ground), if drawn here. */
@@ -439,7 +445,13 @@ export class Hero3D {
     const live = new Set<number>();
     this.byOwner.clear();
     this.bugs.begin();
+    for (const t of this.troops.values()) { t.coarse = this.bugs.coarse; t.begin(); }
     for (const u of obs.units) {
+      if (LANE_TROOPS[u.type]) {
+        live.add(u.id);
+        this.creature(obs, u, before.get(u.id), alpha, now, dt, this.troopBatch(u.owner));
+        continue;
+      }
       if (!this.models[u.type] && this.creatureDefs[u.type]) {
         if (!u.burrowed) { live.add(u.id); this.creature(obs, u, before.get(u.id), alpha, now, dt); }
         continue;
@@ -458,7 +470,7 @@ export class Hero3D {
         const s = tall ? tall / Math.max(0.1, new THREE.Box3().setFromObject(model).max.y) : unitDef(obs, u.type).radius * 3;
         model.scale.setScalar(s);
         const box = new THREE.Box3().setFromObject(model);
-        b = { id: u.id, type: u.type, def, root, model, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
+        b = { id: u.id, type: u.type, def, root, model, face: this.faceAtStart(obs, u), action: null, dead: null, seen: now, lastX: u.x, lastY: u.y, moving: 0, height: box.max.y };
         this.scene.add(root);
         this.bodies.set(u.id, b);
       }
@@ -515,9 +527,10 @@ export class Hero3D {
       }
       const t = (now - g.dead) / 1000;
       if (t > 1.4) { this.bugState.delete(id); continue; }
-      this.bugs.place(g.look, g.x, g.y, g.face, g.scale * (1 - Math.max(0, t - 0.8) * 0.6), 'idle', 0, Math.max(0, t - 0.5) * 0.5 * g.scale, Math.min(1, t * 4) * 0.5);
+      g.batch.place(g.look, g.x, g.y, g.face, g.scale * (1 - Math.max(0, t - 0.8) * 0.6), 'idle', 0, Math.max(0, t - 0.5) * 0.5 * g.scale, Math.min(1, t * 4) * 0.5);
     }
     this.bugs.end();
+    for (const t of this.troops.values()) t.end();
     // The dead: play the death, lie there, sink away.
     for (const [id, b] of this.bodies) {
       if (live.has(id)) continue;
@@ -588,20 +601,42 @@ export class Hero3D {
     for (const [id, g] of this.built) if (!live.has(id)) { this.scene.remove(g); dispose(g); this.built.delete(id); }
   }
 
-  /** One creature into its kind's batch: smoothed facing, its clip and moment. */
-  private creature(obs: Observation, u: ObsUnit, p: ObsUnit | undefined, alpha: number, now: number, dt: number): void {
+  /** The way a body faces when first seen: east for seat 0 and west for the rest; in a lane game, each side toward the other. */
+  private faceAtStart(obs: Observation, u: ObsUnit): number {
+    const east = obs.lanes ? obs.allies.includes(u.owner) === (obs.lanes.side === 0) : u.owner === 0;
+    return east ? Math.PI / 2 : -Math.PI / 2;
+  }
+
+  /** The batch a seat's lane troops are drawn in (in that seat's colours). */
+  private troopBatch(owner: number): CreatureBatch {
+    let t = this.troops.get(owner);
+    if (!t) {
+      // Troops are quieter than heroes: their side's colour, greyed and a little darker.
+      const c = mute(playerColor(owner), 0.38);
+      t = new CreatureBatch(this.scene, LANE_TROOPS, [c, shade(c, 0.62)]);
+      t.coarse = this.bugs.coarse;
+      this.troops.set(owner, t);
+    }
+    return t;
+  }
+
+  /** One creature (or lane troop) into its kind's batch: smoothed facing, its clip and moment. */
+  private creature(obs: Observation, u: ObsUnit, p: ObsUnit | undefined, alpha: number, now: number, dt: number, batch = this.bugs): void {
     let g = this.bugState.get(u.id);
     if (!g) {
       const size = CREATURE_SIZE[u.type] ?? 1;
-      const scale = unitDef(obs, u.type).radius * 2 * size;
-      g = { look: u.type, scale, face: u.owner === 0 ? Math.PI / 2 : -Math.PI / 2, action: null, moving: 0, x: u.x, y: u.y, dead: null, height: this.bugs.height(u.type) * scale };
+      // A lane troop is drawn to a set height (art/lane-models.ts); a creature by the room it takes.
+      const tall = LANE_TALL[u.type];
+      const scale = tall ? tall / Math.max(0.1, batch.height(u.type)) : unitDef(obs, u.type).radius * 2 * size;
+      // (Troops come out facing the way their side marches.)
+      g = { batch, look: u.type, scale, face: this.faceAtStart(obs, u), action: null, moving: 0, x: u.x, y: u.y, dead: null, height: batch.height(u.type) * scale };
       this.bugState.set(u.id, g);
     }
     g.x = p ? p.x + (u.x - p.x) * alpha : u.x;
     g.y = p ? p.y + (u.y - p.y) * alpha : u.y;
     const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
     g.moving = g.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
-    const len = (this.creatureDefs[g.look]?.anims?.attack?.length ?? 0.6) * 1000;
+    const len = ((LANE_TROOPS[g.look] ?? this.creatureDefs[g.look])?.anims?.attack?.length ?? 0.6) * 1000;
     const acting = g.action !== null && now - g.action < Math.max(600, len);
     if (!acting && p && step > 0.005 && !u.pushed) {
       let d = Math.atan2(u.x - p.x, u.y - p.y) - g.face;
@@ -616,7 +651,7 @@ export class Hero3D {
     const k = since >= 0 && since < FLINCH_MS ? 1 - since / FLINCH_MS : 0;
     const dir = this.hitDir.get(u.id);
     const shove = k * k * 0.14 / Math.max(1, g.scale);
-    this.bugs.place(g.look, g.x + (dir?.dx ?? 0) * shove, g.y + (dir?.dy ?? 0) * shove, g.face, g.scale * (1 + 0.06 * k), clip, t, 0, -0.35 * k * k / Math.max(1, g.scale), k);
+    g.batch.place(g.look, g.x + (dir?.dx ?? 0) * shove, g.y + (dir?.dy ?? 0) * shove, g.face, g.scale * (1 + 0.06 * k), clip, t, 0, -0.35 * k * k / Math.max(1, g.scale), k);
   }
 
   private posed(b: Body, u: ObsUnit, now: number): void {
@@ -647,6 +682,8 @@ export class Hero3D {
   dispose(): void {
     this.reset();
     this.bugs.dispose();
+    for (const t of this.troops.values()) t.dispose();
+    this.troops.clear();
     this.tracers.dispose();
     this.gl?.dispose();
   }
