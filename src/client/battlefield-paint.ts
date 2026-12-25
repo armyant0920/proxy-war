@@ -24,16 +24,41 @@ export function paintBattlefield(g: CanvasRenderingContext2D, base: GroundDef, l
   layers.forEach((l, li) => {
     for (let i = 0; i < l.alpha.length; i++) img.data[i * 4 + 3] = l.alpha[i]!;
     mg.putImageData(img, 0, 0);
+    // Only round where the layer shows (blocks of tiles, a tile to spare for its soft edge): painting,
+    // cutting out and laying down all skip the rest of the map, which is most of it.
+    const where = new Path2D();
+    for (let by = 0; by < height; by += BLOCK) for (let bx = 0; bx < width; bx += BLOCK) {
+      if (shows(l.alpha, width, height, bx - 1, by - 1, bx + BLOCK + 1, by + BLOCK + 1)) where.rect(bx * S, by * S, BLOCK * S, BLOCK * S);
+    }
+    // A layer that only ever shows faintly is painted at half size and stretched: a quarter of the work, and no one can tell.
+    const k = l.alpha.every((a) => a <= FAINT) ? 0.5 : 1;
     lg.globalCompositeOperation = 'source-over';
-    paintGroundLook(lg, look(l.ground), width, height, S, seeded(seed * 7 + (li + 1) * 977 + 1));
+    lg.clearRect(0, 0, layer.width, layer.height);
+    lg.save();
+    lg.scale(k, k);
+    lg.clip(where);
+    lg.scale(1 / k, 1 / k);
+    paintGroundLook(lg, look(l.ground), width, height, S * k, seeded(seed * 7 + (li + 1) * 977 + 1));
     lg.globalCompositeOperation = 'destination-in';
     lg.imageSmoothingEnabled = true;
-    lg.imageSmoothingQuality = 'high';
-    lg.drawImage(mask, 0, 0, layer.width, layer.height);
-    g.drawImage(layer, 0, 0);
+    lg.drawImage(mask, 0, 0, layer.width * k, layer.height * k);
+    lg.restore();
+    g.save();
+    g.clip(where);
+    g.drawImage(layer, 0, 0, layer.width * k, layer.height * k, 0, 0, layer.width, layer.height);
+    g.restore();
   });
   // (Let go of the spare pictures' memory now rather than whenever the browser gets round to it.)
   layer.width = layer.height = mask.width = mask.height = 0;
+}
+
+const BLOCK = 6;
+/** A layer never stronger than this (of 255) counts as faint. */
+const FAINT = 160;
+/** Does the layer show anywhere in these tiles (x0..x1, y0..y1, cut to the map)? */
+function shows(alpha: Uint8Array, width: number, height: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  for (let y = Math.max(0, y0); y < Math.min(height, y1); y++) for (let x = Math.max(0, x0); x < Math.min(width, x1); x++) if (alpha[y * width + x]) return true;
+  return false;
 }
 
 /** A scenery model's picture, once it has been prepared (null: not there, leave it out). */
