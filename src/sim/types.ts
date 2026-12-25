@@ -34,7 +34,7 @@ export type Order =
   /** Hold a post: fight enemies that come within `radius` of it, chase no further, then return. */
   | { type: 'guard'; x: number; y: number; radius: number; auto?: boolean }
   /** Walk straight in a direction (unit vector) until told otherwise: direct (ARPG) control. No pathfinding; walls slide. */
-  | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean }
+  | { type: 'steer'; dx: number; dy: number; ax?: number; ay?: number; autoFire?: boolean; pace?: number }
   /** Wounded: fall back to a haven (own point, else hq) without fighting, heal, then `resume`. Given by the unit itself. */
   | { type: 'retreat'; x: number; y: number; resume: Order | null }
   /** A squad mission: go to a mission spot and work it (flip a switch, plant the bomb). No shooting meanwhile. */

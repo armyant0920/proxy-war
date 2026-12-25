@@ -60,6 +60,14 @@ export class GameSounds {
     const mine = (o: Observation): ObsUnit | undefined => o.hero?.unitId != null ? o.units.find((u) => u.id === o.hero!.unitId) : undefined;
     const h1 = mine(obs), h0 = mine(prev);
     if (h1 && h0 && h1.hp < h0.hp - 2) flat('hero_hit', 0.25);
+    // A lane game (v0.63; it borrows sounds until it has its own): a tower's shot, a building falling, the end.
+    const L = obs.lanes, PL = prev.lanes;
+    if (L && PL) {
+      for (const e of obs.events) if (!e.fx && !e.blast && L.structures.some((st) => st.id === e.shooterId)) at(e.x1, e.y1, 'rot_shell', 0.2, 0.7);
+      for (const st of L.structures) if (!st.standing && PL.structures.find((x) => x.id === st.id)?.standing) at(st.x, st.y, 'hive_break', 0.1);
+      if (L.winner !== undefined && PL.winner === undefined) flat(L.winner === L.side ? 'win' : 'lose');
+      if (obs.hero && prev.hero && obs.hero.respawnIn !== null && prev.hero.respawnIn === null) flat('hero_down');
+    }
     const m = obs.mission, pm = prev.mission;
     if (m && pm) {
       if (m.returning.some((r) => !pm.returning.some((x) => x.player === r.player))) flat('hero_down');

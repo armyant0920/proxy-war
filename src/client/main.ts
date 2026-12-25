@@ -309,14 +309,15 @@ export class App {
 
   /** 更多 → 測試中 → 英雄測試區. */
   /** `level`: straight into that squad level (the one-round game from the menu: `mmArcade`). */
-  async openHeroLab(scene: 'lab' | 'squad' = 'lab', level?: string): Promise<void> {
+  async openHeroLab(scene: 'lab' | 'squad' | 'lanes' = 'lab', level?: string): Promise<void> {
     if (!this.heroLab) {
       const { HeroLab } = await import('./hero-lab');
       this.heroLab = new HeroLab(() => { this.paused = this.pausedBeforeEditor; }, (msg) => this.toast(msg));
     }
     this.pausedBeforeEditor = this.paused;
     this.paused = true;
-    if (level) this.heroLab.openArcade(level);
+    if (scene === 'lanes') this.heroLab.openLanes();
+    else if (level) this.heroLab.openArcade(level);
     else this.heroLab.open(scene);
   }
 
@@ -1945,7 +1946,7 @@ export class App {
     if (this.playback) return '觀看重播';
     if (this.online) return `線上房間 ${this.online.code}`;
     if (this.remote) return '遊戲伺服器上的對局（例如 Claude 桌面版開的）';
-    if (this.heroDrive) return '英雄對抗（你操作英雄，電腦指揮官帶部隊）';
+    if (this.heroDrive) return '英雄隨軍（你操作英雄，電腦指揮官帶部隊）';
     if (this.coop) return '指揮作戰＋AI 分隊';
     return '指揮作戰（你對電腦）';
   }

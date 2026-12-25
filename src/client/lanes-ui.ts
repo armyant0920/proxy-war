@@ -7,6 +7,7 @@ import { TICK_RATE, type Observation, type ObsLanes, type ObsLaneStructure, type
 import { laneMates, laneNear } from '../bots/lane-talk';
 import { nextTarget } from '../bots/lane-orders';
 import { esc } from './html';
+import { heavyShot } from './hero-feel';
 
 /** Colours by seat: our three heroes (blues and greens), theirs (reds), then each side's troops and buildings. */
 export const LANE_COLORS = ['#4da3ff', '#45d1c4', '#8fd66b', '#ff6b57', '#ff9a4d', '#ff6fa8', '#5b8fd6', '#d9574a'];
@@ -24,6 +25,8 @@ export interface LaneView {
   rise(h: number): number;
   unitHeight(u: ObsUnit): number;
   buildingHeight(id: number): number;
+  /** The player's own hero when the screen draws it ahead of the game: where it is drawn. */
+  own?: { id: number; x: number; y: number } | null;
 }
 
 const pct = (v: number): string => `${Math.max(0, Math.round(v * 100))}%`;
@@ -245,7 +248,8 @@ export function drawLaneOver(ctx: CanvasRenderingContext2D, obs: Observation, pr
   for (const u of obs.units) {
     if (!obs.content.units[u.type]?.hero) continue;
     const pu = prev?.units.find((x) => x.id === u.id);
-    const x = pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = pu ? pu.y + (u.y - pu.y) * alpha : u.y;
+    const mine = v.own && v.own.id === u.id ? v.own : null;
+    const x = mine ? mine.x : pu ? pu.x + (u.x - pu.x) * alpha : u.x, y = mine ? mine.y : pu ? pu.y + (u.y - pu.y) * alpha : u.y;
     const p = v.toScreen(x, y);
     const top = p.y - v.rise(v.unitHeight(u)) - z * 0.35 - 6;
     const ally = obs.allies.includes(u.owner);
@@ -311,4 +315,60 @@ export function drawLaneMap(cv: HTMLCanvasElement, obs: Observation, view: { x: 
   g.strokeStyle = 'rgba(255,255,255,0.7)';
   g.lineWidth = 1;
   g.strokeRect(view.x * k + 0.5, view.y * k + 0.5, view.w * k, view.h * k);
+}
+
+/** What a game step should do to the screen so hits are felt (the screen applies it: hero-lab.ts). */
+export interface LaneFeedback {
+  /** Milliseconds everything holds still (a heavy hit landing, a hero or a building brought down). */
+  hold: number;
+  /** How hard the view shakes (pixels). */
+  shake: number;
+  /** 0..1: the red at the screen's edge when the player's hero is hurt. */
+  hurt: number;
+  /** Words that float up from a spot. */
+  says: { x: number; y: number; text: string; color: string }[];
+}
+
+/**
+ * Feedback for this step, from what the player can see: a heavy shot of theirs landing, a blast
+ * of theirs that caught someone, a hit taken, an enemy hero or a building falling in view, a level gained.
+ */
+export function laneFeedback(obs: Observation, prev: Observation | null): LaneFeedback {
+  const out: LaneFeedback = { hold: 0, shake: 0, hurt: 0, says: [] };
+  const L = obs.lanes;
+  if (!L || !prev) return out;
+  const me = obs.hero?.unitId ?? -1;
+  const was = new Map(prev.units.map((u) => [u.id, u]));
+  const foe = (owner: number) => !obs.allies.includes(owner);
+  for (const e of obs.events) {
+    if (e.shooterId !== me) continue;
+    if (e.fx === 'impact' && e.targetId && heavyShot(obs, e.skill)) { out.hold = Math.max(out.hold, 60); out.shake = Math.max(out.shake, 9); }
+    if (e.fx === 'area') {
+      // A blast of the player's: how many enemies it hurt.
+      const hurt = obs.units.filter((u) => foe(u.owner) && (was.get(u.id)?.hp ?? u.hp) > u.hp + 1 && Math.hypot(u.x - e.x1, u.y - e.y1) <= (e.r ?? 0) + 1).length;
+      if (hurt) { out.hold = Math.max(out.hold, 40); out.shake = Math.max(out.shake, Math.min(12, 5 + hurt * 1.5)); }
+    }
+  }
+  const mine = obs.units.find((u) => u.id === me), before = was.get(me);
+  if (mine && before && before.hp - mine.hp >= 3) {
+    const share = (before.hp - mine.hp) / mine.maxHp;
+    out.hurt = Math.min(1, 0.3 + share * 5);
+    out.shake = Math.max(out.shake, Math.min(9, 2.5 + share * 60));
+  }
+  // An enemy hero gone from a place still in sight: it fell.
+  const now = new Set(obs.units.map((u) => u.id));
+  const W = obs.map.width;
+  for (const u of prev.units) {
+    if (now.has(u.id) || !foe(u.owner) || !obs.content.units[u.type]?.hero) continue;
+    if (obs.vision[Math.floor(u.y) * W + Math.floor(u.x)] !== 2) continue;
+    out.says.push({ x: u.x, y: u.y - 1, text: '擊倒！', color: '#ffd166' });
+    out.hold = Math.max(out.hold, 90);
+    out.shake = Math.max(out.shake, 12);
+  }
+  for (const s of L.structures) {
+    const p = prev.lanes?.structures.find((x) => x.id === s.id);
+    if (p?.standing && !s.standing && obs.vision[Math.floor(s.y) * W + Math.floor(s.x)] === 2) { out.hold = Math.max(out.hold, 80); out.shake = Math.max(out.shake, 16); out.says.push({ x: s.x, y: s.y - 1, text: '摧毀！', color: s.side === L.side ? '#ff8a7a' : '#ffd166' }); }
+  }
+  if (mine && obs.hero && prev.hero && obs.hero.level > prev.hero.level) out.says.push({ x: mine.x, y: mine.y - 1.4, text: `升到 ${obs.hero.level} 級！`, color: '#9fe8ff' });
+  return out;
 }

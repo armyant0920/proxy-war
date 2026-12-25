@@ -312,7 +312,7 @@ export function updateUnits(state: GameState): void {
       // Direct control: walk the given way (sliding along walls) and shoot what is
       // already in range, never chasing.
       const o = u.order;
-      if ((o.dx !== 0 || o.dy !== 0) && !rooted(u)) steerStep(state, u, o.dx, o.dy, st.speed / TICK_RATE);
+      if ((o.dx !== 0 || o.dy !== 0) && !rooted(u)) steerStep(state, u, o.dx, o.dy, (st.speed / TICK_RATE) * (o.pace ?? 1));
       // Faces where it aims, else where it walks.
       if (o.ax !== undefined && o.ay !== undefined) {
         u.fx = o.ax;

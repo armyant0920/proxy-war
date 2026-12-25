@@ -80,31 +80,33 @@ describe('plain words on every ordinary screen', () => {
 
   it('hero versus (v0.60): its panel and the game itself', async () => {
     const page = await openGame();
+    await page.click('[data-action=mmPlay]');
     await page.click('[data-action=mmHeroVs]');
-    await noJargon(page, '英雄對抗（說明）');
+    await noJargon(page, '英雄隨軍（說明）');
     await page.click('#mmPanel [data-action=hvStart]');
     await page.waitForSelector('#commands [data-action=hvRoll]', { timeout: 15_000 });
     await page.keyboard.press('g');
     await page.waitForTimeout(400);
-    await noJargon(page, '英雄對抗（對局中）');
+    await noJargon(page, '英雄隨軍（對局中）');
     await page.context().close();
   });
 
   it('hero versus with Claude (v0.62): the game with Claude on both sides, an order to it, a failure and the computer taking over', async () => {
     const page = await openGame({ claude: { mode: { code: 'rate_limited', reason: 'usage_limit', afterTurns: 2 } } });
+    await page.click('[data-action=mmPlay]');
     await page.click('[data-action=mmHeroVs]');
     await page.waitForSelector('#mmPanel #hvOpp option[value=claude]:not([disabled])', { state: 'attached' });
     await page.selectOption('#mmPanel #hvOpp', 'claude');
     await page.selectOption('#mmPanel #hvAide', 'claude');
-    await noJargon(page, '英雄對抗（選了 Claude）');
+    await noJargon(page, '英雄隨軍（選了 Claude）');
     await page.click('#mmPanel [data-action=hvStart]');
     await page.waitForSelector('#commands [data-action=hvRoll]', { timeout: 20_000 });
     await page.waitForFunction(() => document.querySelector('#llmpanel')?.textContent?.includes('往中央推進'), null, { timeout: 30_000 });
     await page.keyboard.press('g');
     await page.waitForTimeout(400);
-    await noJargon(page, '英雄對抗（Claude 副官）');
+    await noJargon(page, '英雄隨軍（Claude 副官）');
     await page.waitForSelector('#sidebanner .sb', { timeout: 60_000 });
-    await noJargon(page, '英雄對抗（Claude 停下來）');
+    await noJargon(page, '英雄隨軍（Claude 停下來）');
     for (;;) {
       const b = await page.$('#sidebanner [data-action=aiToComputer]');
       if (!b) break;
@@ -112,7 +114,7 @@ describe('plain words on every ordinary screen', () => {
       await page.waitForTimeout(300);
     }
     await page.waitForTimeout(600);
-    await noJargon(page, '英雄對抗（電腦接手後）');
+    await noJargon(page, '英雄隨軍（電腦接手後）');
     await page.context().close();
   });
 });

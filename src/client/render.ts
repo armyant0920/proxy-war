@@ -207,6 +207,8 @@ export class Renderer {
   readonly fx = new SkillFx();
   /** Units whose body something else draws (the hero test area's live 3D models): only their ground marks are drawn here. */
   bodies: ((u: ObsUnit) => boolean) | null = null;
+  /** A unit drawn somewhere other than between the game's last two states (the player's own hero, drawn ahead: v0.63); null: as usual. */
+  placeUnit: ((u: ObsUnit) => { x: number; y: number } | null) | null = null;
   /** Buildings whose body something else draws (a lane game's, as live 3D models): left out here altogether. */
   buildingBodies: ((type: string) => boolean) | null = null;
   /** How dark places seen before but not now are (0–255; the follow view makes them much darker). */
@@ -697,6 +699,8 @@ export class Renderer {
     if (r.prev) for (const u of r.prev.units) prevPos.set(u.id, u);
     const placed = obs.units.map((u) => {
       const p = prevPos.get(u.id);
+      const at = this.placeUnit?.(u);
+      if (at) return { u, p, x: at.x, y: at.y };
       return { u, p, x: p ? p.x + (u.x - p.x) * r.alpha : u.x, y: p ? p.y + (u.y - p.y) * r.alpha : u.y };
     }).sort((a, b) => a.y - b.y || a.u.id - b.u.id);
     if (skin) {

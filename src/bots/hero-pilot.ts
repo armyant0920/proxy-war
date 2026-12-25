@@ -96,7 +96,7 @@ export class HeroSide implements Controller {
   constructor(readonly kind: PilotKind, style: BotStyle = STYLES.balanced!) {
     this.commander = new CommanderBot(style);
     this.pilot = new HeroPilot(kind, style);
-    this.name = `英雄對抗（${kind === 'idle' ? '掛機' : '跟主力'}）`;
+    this.name = `英雄隨軍（${kind === 'idle' ? '掛機' : '跟主力'}）`;
   }
 
   decide(obs: Observation): Command[] {

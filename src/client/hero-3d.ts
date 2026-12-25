@@ -101,6 +101,8 @@ interface Body {
   /** Skill or attack clip playing on the upper body, from `at` (ms). */
   action: { clip: string; at: number } | null;
   dead: number | null;
+  /** When the player's press started its clip ahead of the game (ms), until the game's own cast arrives. */
+  local?: number;
   seen: number;
   lastX: number;
   lastY: number;
@@ -133,6 +135,11 @@ export class Hero3D {
   private models: Record<string, ModelDef>;
   /** Where the player is aiming their own hero (ARPG): it faces this point. */
   aim: { id: number; x: number; y: number } | null = null;
+  /**
+   * The player's own hero drawn ahead of the game (v0.63, hero-ahead.ts): where to draw it this
+   * frame, whether it is walking by the input, and when a roll it has just asked for began (ms).
+   */
+  own: { id: number; x: number; y: number; moving: boolean; rollAt?: number } | null = null;
   /** Elevation of the camera in degrees (90: straight down). */
   el = 55;
   failed = false;
@@ -367,7 +374,10 @@ export class Hero3D {
       }
       const b = this.bodies.get(e.shooterId);
       if (b && b.dead === null) {
-        if (e.fx === 'cast') {
+        if (e.fx === 'cast' && b.local !== undefined && now - b.local < 220) {
+          // Started at the press already (the player's own hero): not again.
+          b.local = undefined;
+        } else if (e.fx === 'cast') {
           // The skill's own clip: the one its content names (`anim`), else one named after it.
           const named = e.skill ? obs.content.skills[e.skill]?.anim ?? e.skill : '';
           const clip = named && b.def.anims?.[named] ? named : 'attack';
@@ -380,6 +390,24 @@ export class Hero3D {
       }
       if (e.fx === 'impact' && e.targetId) this.hit(e.targetId, now);
     }
+  }
+
+  /**
+   * The player's own hero starts a skill's clip now, at the press (v0.63), without waiting for the
+   * game step that casts it; the cast's own event, a moment later, does not start it again.
+   */
+  act(id: number, skill: string, obs: Observation, now: number, face: number): void {
+    const b = this.bodies.get(id);
+    if (!b || b.dead !== null) return;
+    const named = obs.content.skills[skill]?.anim ?? skill;
+    b.action = { clip: b.def.anims?.[named] ? named : 'attack', at: now };
+    b.local = now;
+    b.face = face;
+  }
+
+  /** The clip the body is playing on top of its walk (and when it began), for measuring how soon the screen answers. */
+  actionOf(id: number): { clip: string; at: number } | null {
+    return this.bodies.get(id)?.action ?? null;
   }
 
   private hit(id: number, now: number): void {
@@ -490,17 +518,21 @@ export class Hero3D {
         this.bodies.set(u.id, b);
       }
       const p = before.get(u.id);
-      const x = p ? p.x + (u.x - p.x) * alpha : u.x;
-      const y = p ? p.y + (u.y - p.y) * alpha : u.y;
+      // The player's own hero drawn ahead: where the screen has it, walking as soon as the stick says so.
+      const own = this.own && this.own.id === u.id ? this.own : null;
+      const x = own ? own.x : p ? p.x + (u.x - p.x) * alpha : u.x;
+      const y = own ? own.y : p ? p.y + (u.y - p.y) * alpha : u.y;
       b.root.position.set(x, 0, y);
       // Moving (smoothed, so a one-tick stop does not flicker to idle).
       const step = p ? Math.hypot(u.x - p.x, u.y - p.y) : 0;
-      b.moving = b.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
+      if (own) b.moving = b.moving * 0.45 + (own.moving ? 1 : 0) * 0.55;
+      else b.moving = b.moving * 0.8 + (step > 0.005 && !u.pushed ? 1 : 0) * 0.2;
       // Facing: the aim for the player's hero, a fresh action's aim, else where it walks.
       let want = b.face;
       const aimed = !!this.aim && this.aim.id === u.id;
       if (u.rolling && p && step > 0.005) want = Math.atan2(u.x - p.x, u.y - p.y);
-      else if (this.aim && this.aim.id === u.id && !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit')) want = Math.atan2(this.aim.x - x, this.aim.y - y);
+      // (Drawn ahead, the own hero looks where it is aimed even mid-shot: its shots go there anyway, and waiting out the clip made turning feel late.)
+      else if (this.aim && this.aim.id === u.id && (own || !(b.action && now - b.action.at < 500 && b.action.clip !== 'hit'))) want = Math.atan2(this.aim.x - x, this.aim.y - y);
       else if (!(b.action && now - b.action.at < 700) && p && step > 0.005 && !u.pushed) want = Math.atan2(u.x - p.x, u.y - p.y);
       let d = want - b.face;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -514,7 +546,7 @@ export class Hero3D {
       b.model.rotation.z = (b.down ?? 0) * 1.45;
       b.model.position.y = (b.down ?? 0) * 0.12;
       // A dodge roll: one quick dive over the way it rolls (about the hips, so it does not sink into the ground).
-      b.rollT = u.rolling ? b.rollT ?? now : undefined;
+      b.rollT = own?.rollAt !== undefined && now - own.rollAt < 260 ? own.rollAt : u.rolling ? b.rollT ?? now : undefined;
       const rk = b.rollT !== undefined ? Math.min(1, (now - b.rollT) / 220) : 0;
       b.model.rotation.x = rk > 0 && rk < 1 ? rk * Math.PI * 2 : 0;
       if (rk > 0 && rk < 1) b.model.position.y += Math.sin(rk * Math.PI) * 0.45;
