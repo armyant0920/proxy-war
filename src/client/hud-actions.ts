@@ -131,7 +131,8 @@ function menuActions(app: App, el: HTMLElement, a: string | undefined): void {
       return;
     case 'unitLook':
       app.unitLook.toggle();
-      app.openGameMenu();
+      // (Drawn again, not opened again: opening it twice left the game paused after it was closed.)
+      app.renderGameMenu();
       return;
     case 'toMenu':
       app.enterMenu();
@@ -175,7 +176,7 @@ function matchActions(app: App, el: HTMLElement, a: string | undefined): void {
     case 'spectate':
       app.spectate = !app.spectate;
       app.rebuildBots();
-      app.toast(app.spectate ? '觀戰：雙方都由 bot 操控' : '觀戰結束：你重新操控' + PLAYER_NAMES[app.pid]);
+      app.toast(app.spectate ? '觀戰：雙方都由電腦操控' : '觀戰結束：你重新操控' + PLAYER_NAMES[app.pid]);
       if (app.gameMenuOpen) app.renderGameMenu();
       break;
     case 'switch':

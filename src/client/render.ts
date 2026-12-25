@@ -459,6 +459,7 @@ export class Renderer {
       if (d && scene && this.scenePainted !== this.sceneVersion) {
         paintScenery(this.terrainCanvas.getContext('2d')!, d.items, scene.sprite, S);
         this.scenePainted = this.sceneVersion;
+        document.body.dataset.scenery = String(d.items.length);
       }
       return this.terrainCanvas;
     }
@@ -485,6 +486,7 @@ export class Renderer {
     // (How long the ground took to paint and how it is dressed, for problem reports.)
     document.body.dataset.groundMs = String(Math.round(performance.now() - t0));
     document.body.dataset.battlefield = d?.theme.id ?? '';
+    document.body.dataset.scenery = String(d && scene ? d.items.length : 0);
     for (const cv of obs.mission?.crevices ?? []) crevice(g, cv.x * S, cv.y * S, S);
     this.terrainCanvas = c;
     this.terrainRef = obs.map.terrain;
