@@ -3,9 +3,12 @@
 // hit sparks and status marks on units. Reads observations only.
 import type { Observation, ObsUnit, ShotEvent } from '../sim/index';
 import { Camera, playerColor } from './view';
+import { BEAM_MS, FLAME_MS, beamShot, drawBeam, drawFlame, reach, shotWidth, tint } from './beam-fx';
 
 interface Flash {
-  kind: 'area' | 'impact' | 'muzzle' | 'crumble' | 'splat';
+  kind: 'area' | 'impact' | 'muzzle' | 'crumble' | 'splat' | 'beam';
+  /** area: a jet of fire (the skill's `look`), not a flash of the shape. */
+  flame?: boolean;
   /** impact: it hit a bug (ichor sprays out, not sparks). */
   bug?: boolean;
   x: number;
@@ -26,11 +29,6 @@ interface Flash {
 
 const TAU = Math.PI * 2;
 
-/** `#rrggbb` with an opacity. */
-function tint(hex: string, a: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
-}
 
 /** One outline of a skill's shape: a circle, a cone (full angle in degrees) or a line (width). */
 export function shapePath(ctx: CanvasRenderingContext2D, cam: Camera, shape: 'circle' | 'cone' | 'line', x: number, y: number, dx: number, dy: number, r: number, angle = 60, width = 1): void {
@@ -76,7 +74,28 @@ export class SkillFx {
   /** Draw the flash where a shooter fires (false: its 3D model flashes at its own gun). */
   flashFor: (shooterId: number) => boolean = () => true;
 
+  /** Heavy shots already given their beam (by missile id). */
+  private beamed = new Set<number>();
+
+  /** A heavy shot seen for the first time: a beam along the whole line it will fly, from its shooter to the first rock or building. */
+  private beams(obs: Observation, now: number): void {
+    const live = new Set<number>();
+    for (const m of obs.missiles ?? []) {
+      if (!beamShot(obs, m.skill)) continue;
+      live.add(m.id);
+      if (this.beamed.has(m.id)) continue;
+      const d = Math.hypot(m.dx, m.dy) || 1, dx = m.dx / d, dy = m.dy / d;
+      // From the one who fired it (the shot is already tiles away when first seen), if that one is in sight behind it.
+      const range = obs.content.skills[m.skill]?.range ?? 12;
+      const by = obs.units.find((u) => u.owner === m.owner && !!obs.content.units[u.type]?.hero && Math.abs((m.x - u.x) * dy - (m.y - u.y) * dx) < 1 && (m.x - u.x) * dx + (m.y - u.y) * dy > -0.5 && Math.hypot(m.x - u.x, m.y - u.y) < range);
+      const x = by ? by.x + dx * 0.6 : m.x, y = by ? by.y + dy * 0.6 : m.y;
+      this.flashes.push({ kind: 'beam', x, y, dx, dy, r: reach(obs, x, y, dx, dy, range), width: Math.max(0.3, shotWidth(obs, m.skill) * 2), owner: m.owner, born: now, life: BEAM_MS, seed: m.id, color: obs.content.skills[m.skill]?.color });
+    }
+    this.beamed = live;
+  }
+
   reset(): void {
+    this.beamed.clear();
     this.flashes = [];
     this.hitAt.clear();
     this.hitDir.clear();
@@ -91,7 +110,8 @@ export class SkillFx {
     if (e.fx === 'area') {
       // A field that stands and works quietly (a thing thrown down to use, e.g. stasis): no blast each time it acts.
       if (obs.content.skills[e.skill ?? '']?.item) return true;
-      this.flashes.push({ kind: 'area', x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: e.shape === 'circle' ? 650 : 380, seed, color: obs.content.skills[e.skill ?? '']?.color });
+      const flame = e.shape === 'cone' && obs.content.skills[e.skill ?? '']?.look === 'flame';
+      this.flashes.push({ kind: 'area', flame, x: e.x1, y: e.y1, dx, dy, shape: e.shape, r: e.r ?? 1, angle: e.angle, width: e.width, owner, born: now, life: flame ? FLAME_MS : e.shape === 'circle' ? 650 : 380, seed, color: obs.content.skills[e.skill ?? '']?.color });
     } else if (e.fx === 'impact') {
       const t = e.targetId ? obs.units.find((u) => u.id === e.targetId) : undefined;
       const bug = this.ichor && !!t && !obs.allies.includes(t.owner);
@@ -204,6 +224,7 @@ export class SkillFx {
   /** Over the units: shots, grenades in the air, flashes, status marks. */
   drawOver(ctx: CanvasRenderingContext2D, cam: Camera, obs: Observation, prev: Observation | null, alpha: number, now: number): void {
     const z = cam.zoom;
+    this.beams(obs, now);
     if (this.drawShots()) drawMissiles(ctx, cam, obs, prev, alpha);
     // Grenades: an arc through the air, with a shadow on the ground.
     for (const p of obs.pending ?? []) {
@@ -234,7 +255,11 @@ export class SkillFx {
       if (a < 0) continue;
       const k = 1 - a;
       ctx.save();
-      if (f.kind === 'area') {
+      if (f.kind === 'beam') {
+        drawBeam(ctx, cam, { x: f.x, y: f.y, dx: f.dx, dy: f.dy, len: f.r, width: f.width ?? 0.3, color: f.color, seed: f.seed }, a, now);
+      } else if (f.kind === 'area' && f.flame) {
+        drawFlame(ctx, cam, f, a);
+      } else if (f.kind === 'area') {
         if (f.shape === 'circle') {
           // An explosion: bright core, fire ring, smoke.
           const c = cam.toScreen(f.x, f.y);
@@ -417,6 +442,7 @@ function drawMissiles(ctx: CanvasRenderingContext2D, cam: Camera, obs: Observati
   const z = cam.zoom;
   const before = new Map((prev?.missiles ?? []).map((m) => [m.id, m]));
   for (const m of obs.missiles ?? []) {
+    if (beamShot(obs, m.skill)) continue; // drawn as a beam
     const p = before.get(m.id);
     const x = p ? p.x + (m.x - p.x) * alpha : m.x;
     const y = p ? p.y + (m.y - p.y) * alpha : m.y;

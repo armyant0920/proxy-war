@@ -757,7 +757,8 @@
     },
     "flamer": {
       "name": "火焰噴射器",
-      "text": "a special weapon picked up: a short cone of fire that burns hard; 80 bursts, then it is gone",
+      "text": "a special weapon picked up: a short jet of fire that burns hard and sets what it touches alight for 3 more seconds; 80 bursts, then it is gone",
+      "look": "flame",
       "kind": "effects",
       "target": "direction",
       "range": 4,
@@ -767,7 +768,8 @@
       "p": {
         "damage": 20,
         "radius": 4,
-        "angle": 40
+        "angle": 40,
+        "burn": 3
       },
       "effects": [
         {
@@ -782,6 +784,11 @@
             {
               "do": "damage",
               "amount": "$damage"
+            },
+            {
+              "do": "status",
+              "id": "burning",
+              "duration": "$burn"
             }
           ]
         }
@@ -790,7 +797,8 @@
     "stasis_field": {"name": "靜滯電場", "text": "a consumable picked up: thrown to a point, a wide field that slows every bug in it to a crawl for 8 seconds; 2 uses", "kind": "effects", "target": "point", "range": 10, "cooldown": 1.5, "unlock": 1, "p": {"radius": 5.5, "hold": 16, "every": 0.5, "slow": 0.8}, "effects": [{"do": "lob", "speed": 12, "onLand": [{"do": "area", "shape": "circle", "radius": "$radius", "repeat": "$hold", "every": "$every", "structures": 0, "onHit": [{"do": "status", "id": "stasis", "duration": "$slow"}]}]}], "weapon": true, "item": true},
     "railgun": {
       "name": "磁軌砲",
-      "text": "a special weapon picked up: a slug that goes straight through everything in a long line, hitting very hard; 10 shots, then it is gone",
+      "text": "a special weapon picked up: a beam that goes straight through everything in a long line, hitting very hard; 10 shots, then it is gone",
+      "look": "beam",
       "kind": "effects",
       "target": "direction",
       "range": 18,
@@ -805,7 +813,7 @@
         {
           "do": "projectile",
           "speed": "$speed",
-          "width": 0.3,
+          "width": 0.45,
           "pierce": true,
           "onHit": [
             {

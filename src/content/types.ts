@@ -211,6 +211,11 @@ export interface SkillDef {
   anim?: string;
   /** Picture only (v0.64): the colour its bolts, blasts and aiming marks are drawn in ("#rrggbb"), so skills can be told apart. */
   color?: string;
+  /**
+   * Picture only (v0.64.1): a look of its own. "beam": its shot is drawn as a beam along the whole line it flies,
+   * as wide as what it hits (a wide projectile gets this anyway). "flame": its cone is a rolling jet of fire.
+   */
+  look?: 'beam' | 'flame';
 }
 
 /** A talent adds to or multiplies numbers of the hero ('hero') or of one of its skills (skill id). */

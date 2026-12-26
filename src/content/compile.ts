@@ -396,6 +396,7 @@ export function validateContent(src: unknown): ContentError[] {
     if (sk.item !== undefined && typeof sk.item !== 'boolean') err(`${p}.item`, 'must be true or false');
     str(`${p}.anim`, sk.anim, true);
     if (sk.color !== undefined && !(typeof sk.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(sk.color))) err(`${p}.color`, 'must be a colour like "#ff8a3c"');
+    if (sk.look !== undefined && sk.look !== 'beam' && sk.look !== 'flame') err(`${p}.look`, 'must be "beam" or "flame"');
     if (sk.kind === 'effects') {
       effectsOk(`${p}.effects`, sk.effects, isObj(sk.p) ? sk.p : {}, 0);
       num(`${p}.windup`, sk.windup, 0, 10, true);
