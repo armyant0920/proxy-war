@@ -256,7 +256,7 @@ export class SkillFx {
       const k = 1 - a;
       ctx.save();
       if (f.kind === 'beam') {
-        drawBeam(ctx, cam, { x: f.x, y: f.y, dx: f.dx, dy: f.dy, len: f.r, width: f.width ?? 0.3, color: f.color, seed: f.seed }, a, now);
+        drawBeam(ctx, cam, { x: f.x, y: f.y, dx: f.dx, dy: f.dy, len: f.r, width: f.width ?? 0.3, color: f.color, seed: f.seed, lift: this.impactLift(z) }, a, now);
       } else if (f.kind === 'area' && f.flame) {
         drawFlame(ctx, cam, f, a);
       } else if (f.kind === 'area') {

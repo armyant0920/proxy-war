@@ -41,29 +41,33 @@ export const BEAM_MS = 460;
 /** How long one burst of a flame rolls on (ms); bursts overlap into a steady jet. */
 export const FLAME_MS = 480;
 
-export interface BeamLook { x: number; y: number; dx: number; dy: number; len: number; width: number; color?: string; seed: number }
+export interface BeamLook {
+  x: number; y: number; dx: number; dy: number; len: number; width: number; color?: string; seed: number;
+  /** Pixels up from the ground it is drawn at (the height of the gun, where bodies stand in 3D). */
+  lift?: number;
+}
 
 /** A beam `a` (0..1) of the way through its life. */
 export function drawBeam(ctx: CanvasRenderingContext2D, cam: Camera, f: BeamLook, a: number, now: number): void {
   const z = cam.zoom, k = 1 - a;
   const p0 = cam.toScreen(f.x, f.y), p1 = cam.toScreen(f.x + f.dx * f.len, f.y + f.dy * f.len);
+  p0.y -= f.lift ?? 0; p1.y -= f.lift ?? 0;
   const L = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
   const ux = (p1.x - p0.x) / L, uy = (p1.y - p0.y) / L;
   const col = f.color ?? BEAM_COLOR;
-  // As wide as what it hits for the first tenth of its life, then thinning; a fast flicker all along.
-  const w = Math.max(4, f.width * z) * (a < 0.12 ? 1 : 0.25 + 0.75 * k) * (1 + 0.1 * Math.sin(now / 16 + f.seed));
+  // As wide as what it hits for the first quarter of its life, then thinning; a fast flicker all along.
+  const w = Math.max(4, f.width * z) * (a < 0.25 ? 1 : 0.2 + 0.8 * (k / 0.75)) * (1 + 0.1 * Math.sin(now / 16 + f.seed));
   const line = (width: number, style: string): void => {
     ctx.strokeStyle = style; ctx.lineWidth = width;
     ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
   };
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.globalCompositeOperation = 'lighter';
-  line(w * 2.8, tint(col, 0.14 * k));
-  line(w * 1.7, tint(col, 0.3 * k));
-  line(w, tint(col, 0.7 * k));
-  ctx.globalCompositeOperation = 'source-over';
-  line(Math.max(1.5, w * 0.4), `rgba(255,255,255,${Math.min(1, k * 1.5)})`);
+  // (Its own colour laid over the ground, not added to it: on pale ground an added glow is just white.)
+  line(w * 2.6, tint(col, 0.16 * k));
+  line(w * 1.6, tint(col, 0.34 * k));
+  line(w, tint(col, 0.9 * Math.min(1, k * 1.6)));
+  line(Math.max(1.5, w * 0.38), `rgba(255,255,255,${Math.min(1, k * 1.5)})`);
   // Rings running out along it.
   ctx.strokeStyle = `rgba(255,255,255,${0.55 * k})`;
   ctx.lineWidth = Math.max(1, z * 0.04);
@@ -97,24 +101,24 @@ export function drawFlame(ctx: CanvasRenderingContext2D, cam: Camera, f: FlameLo
   const z = cam.zoom, k = 1 - a;
   const base = Math.atan2(f.dy, f.dx), half = ((f.angle ?? 40) * Math.PI) / 360;
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 12; i++) {
+  // Far, cooler puffs first, so the hot ones near the gun lie over them.
+  for (let i = 11; i >= 0; i--) {
     const ang = base + (rnd(f.seed * 31 + i * 17) * 2 - 1) * half * 0.95;
-    // Each puff a little ahead of or behind the others, slowing as it goes.
-    const t = Math.min(1, a * 1.2 + rnd(f.seed * 13 + i * 29) * 0.3);
-    const d = f.r * (0.14 + 0.86 * (1 - (1 - t) * (1 - t)));
+    // Each puff a little ahead of or behind the others (the higher its number, the further), slowing as it goes.
+    const t = Math.min(1, a * 1.15 + (i / 11) * 0.35 * (0.4 + 0.6 * rnd(f.seed * 13 + i * 29)));
+    const d = f.r * (0.16 + 0.84 * (1 - (1 - t) * (1 - t)));
     const c = cam.toScreen(f.x + Math.cos(ang) * d, f.y + Math.sin(ang) * d);
     c.y -= z * 0.3 * (1 - t * 0.6); // from the gun's height down toward the ground
-    const r = Math.max(2, z * (0.15 + 0.5 * t) * (0.75 + 0.5 * rnd(f.seed * 7 + i * 3)));
-    const rgb = t < 0.3 ? '255,240,180' : t < 0.65 ? '255,150,40' : '225,70,20';
+    const r = Math.max(2, z * (0.16 + 0.5 * t) * (0.75 + 0.5 * rnd(f.seed * 7 + i * 3)));
+    const rgb = t < 0.2 ? '255,236,150' : t < 0.6 ? '255,138,28' : '214,52,14';
     const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
-    g.addColorStop(0, `rgba(${rgb},${0.62 * k})`);
+    g.addColorStop(0, `rgba(${rgb},${0.85 * k})`);
+    g.addColorStop(0.55, `rgba(${rgb},${0.55 * k})`);
     g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, TAU); ctx.fill();
   }
   // Smoke where it thins out.
-  ctx.globalCompositeOperation = 'source-over';
   if (a > 0.45) {
     for (let i = 0; i < 4; i++) {
       const ang = base + (rnd(f.seed * 5 + i * 11) * 2 - 1) * half;
