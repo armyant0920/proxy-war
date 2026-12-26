@@ -526,7 +526,7 @@ code.say { background: #0f120c; border: 1px solid #3c4634; border-radius: 4px; p
 #herolab .hl-radio { position: absolute; z-index: 4; top: 86px; left: 50%; transform: translateX(-50%); max-width: min(540px, 72%); background: rgba(14,18,12,0.88); border: 1px solid #a6c46a; border-radius: 10px; padding: 6px 12px; color: #f1ead2; font-size: 14px; line-height: 1.5; }
 #herolab .hl-radio[hidden] { display: none; }
 /* The 3D layer is not there: said in plain words, with what to try. */
-#herolab .hl-glnote { position: absolute; z-index: 6; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; max-width: min(640px, 92%); background: rgba(40,26,10,0.94); border: 1px solid #c98a2b; border-radius: 10px; padding: 8px 12px; color: #f1ead2; font-size: 13.5px; line-height: 1.5; }
+#herolab .hl-glnote { position: absolute; z-index: 6; left: 50%; bottom: 190px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; max-width: min(640px, 92%); background: rgba(40,26,10,0.94); border: 1px solid #c98a2b; border-radius: 10px; padding: 8px 12px; color: #f1ead2; font-size: 13.5px; line-height: 1.5; }
 #herolab .hl-glnote small { display: block; color: #c9b88a; font-size: 12px; }
 #herolab .hl-glnote button { flex: none; font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid #c98a2b; background: #3a2a12; color: #ffe2a8; }
 #herolab .hl-radio b { color: #a6c46a; margin-right: 8px; }

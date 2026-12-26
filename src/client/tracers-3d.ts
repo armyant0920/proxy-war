@@ -3,6 +3,7 @@
 import { THREE } from '../art/rig';
 import type { Observation } from '../sim/index';
 import { heavyShot } from './hero-feel';
+import { reach } from './beam-fx';
 
 type ObsMissile = Observation['missiles'][number];
 
@@ -19,16 +20,6 @@ const AFTER = 160;
 /** The flash of a heavy shot: the whole line it will fly, lit at once the moment it leaves the gun, gone in `ms`. */
 const FLASH = { ms: 200, width: 1.0 };
 
-/** How far a shot from (x, y) along (dx, dy) can fly before rock or a building, up to `max` tiles (for the flash only). */
-function reach(obs: Observation, x: number, y: number, dx: number, dy: number, max: number): number {
-  const { width, height, terrain } = obs.map;
-  for (let d = 0.5; d < max; d += 0.25) {
-    const tx = Math.floor(x + dx * d), ty = Math.floor(y + dy * d);
-    if (tx < 0 || ty < 0 || tx >= width || ty >= height || terrain[ty * width + tx] !== 0) return d;
-    for (const b of obs.buildings) if (tx >= b.tx && tx < b.tx + b.w && ty >= b.ty && ty < b.ty + b.h) return d;
-  }
-  return max;
-}
 const PLAIN = 0xfff2b0;
 
 /** How thick a skill's bolt is drawn: the width of its first projectile (tiles). */

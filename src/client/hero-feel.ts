@@ -3,6 +3,7 @@
 // weapon buttons (the special weapon picked up, the dodge roll) so those never move.
 import type { Observation, ObsUnit } from '../sim/index';
 import { esc } from './html';
+import { beamShot } from './beam-fx';
 
 /** On a phone, the aim swings onto an enemy this close to where the thumb points (cos of the angle: about 13°). */
 const ASSIST_COS = 0.974;
@@ -27,8 +28,7 @@ export function aimAssist(obs: Observation, from: { x: number; y: number }, ax: 
 
 /** A shot heavy enough to shake the view and draw as a beam: a wide projectile (the railgun). */
 export function heavyShot(obs: Observation, skill: string | undefined): boolean {
-  const fx = skill ? obs.content?.skills[skill]?.effects : undefined;
-  return !!fx?.some((e) => e.do === 'projectile' && Number(e.width ?? 0) >= 0.3);
+  return beamShot(obs, skill);
 }
 
 /** The special weapon's own button (its slot and weapon number), apart from the regular ones. */
